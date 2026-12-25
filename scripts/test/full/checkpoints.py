@@ -1,7 +1,7 @@
 """Saved points of real play for the full set: work RAM images with a manifest, made by a recorded playthrough.
 
-They hold game data, so they are not in the repository. GSR_TEST_CHECKPOINTS names their folder; without one the suites
-that need them report "skipped". save_from() puts a memory image into a save file of the game's own format, so the game
+They hold game data, so they are not in the repository. `run.py full --checkpoints` names their folder; without one the
+suites report "skipped". save_from() puts a memory image into a save file of the game's own format, so the game
 loads it from its own title screen and Continue menu."""
 import glob
 import json
@@ -9,7 +9,7 @@ import os
 import re
 import struct
 
-CHECKPOINTS = os.path.abspath(os.path.expanduser(os.environ.get("GSR_TEST_CHECKPOINTS", "checkpoints")))
+CHECKPOINTS = ""                                        # set by cases() in __init__.py
 
 
 def checkpoints():

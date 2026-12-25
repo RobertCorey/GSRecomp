@@ -1,0 +1,64 @@
+# Builds the engine, the launcher and the tools on each system and runs the tests that need no ROM.
+# The tests that play the game need one and run on a developer's own computer: scripts/test/README.md.
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: {CC: gcc-15, CXX: g++-15}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-15 g++-15 ninja-build libsdl2-dev zlib1g-dev libgl-dev
+      - run: python3 scripts/test/run.py engine
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: {name: logs-linux, path: The Broken Seal/build/tests/*.log}
+
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja sdl2
+      - run: python3 scripts/test/run.py engine
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: {name: logs-mac, path: The Broken Seal/build/tests/*.log}
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run: {shell: 'msys2 {0}'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-SDL2
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-python
+      - run: python scripts/test/run.py engine
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: {name: logs-windows, path: The Broken Seal/build/tests/*.log}

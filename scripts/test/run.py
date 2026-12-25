@@ -24,13 +24,14 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import build  # noqa: E402
 import game  # noqa: E402
+import scenes  # noqa: E402
 
 # Must be among the tests that ran: they vanish without a word when their files are missing.
 ENGINE_TESTS = {"test_rom_arm", "test_rom_thumb", "codegen_tests", "armv4t_tests", "thumb_tests", "public_repository_audit"}
 
 
 def show(row):
-    word = "SKIP" if row.get("skipped") else "ok  " if row["ok"] else "FAIL"
+    word = "SKIP" if row.get("skipped") else "KNOWN" if row.get("known") else "ok  " if row["ok"] else "FAIL"
     print(f"{word} {row['name']} ({row['seconds']:.1f} s)" + (f"\n       {row['detail']}" if row["detail"] else ""), flush=True)
     return row
 
@@ -50,7 +51,7 @@ def engine():
     out = os.path.join(build.OUT, "ctest.xml")
     if os.path.exists(out):
         os.remove(out)
-    subprocess.run(["ctest", "--test-dir", build.TOOLS, "--parallel", build.JOBS, "--timeout", "300", "--output-junit", out],
+    subprocess.run(["ctest", "--test-dir", build.TOOLS, "--parallel", build.JOBS, "--timeout", "120", "--output-junit", out],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for case in xml.parse(out).getroot().iter("testcase"):
         ok = case.get("status") == "run"
@@ -63,18 +64,28 @@ def engine():
 
 
 def one(case):
-    name, scene, *args = case
+    name, scene, view = case
+    if scene is None:
+        return show(dict(name=name, ok=True, skipped=True, detail=view, seconds=0))
     marks, start = [], time.time()
+    game.ours.started = []
 
     def mark(label, g):
         marks.append([label, g.state()])
     try:
-        wrong, skipped = list(scene(*args, mark) or []), False
+        wrong = list(scene(view, mark) or [])
     except Exception as e:
         wrong = [f"{type(e).__name__}: {e}"]
         if not isinstance(e, RuntimeError):
             wrong.append(traceback.format_exc(limit=-2))
-    return show(dict(name=name, ok=not wrong, detail="\n       ".join(map(str, wrong)), seconds=time.time() - start, marks=marks))
+    for g in game.ours.started:                             # a test that gave up early leaves its game running
+        g.kill()
+    known = scenes.KNOWN.get(name)
+    if known and not wrong:
+        wrong = [f"passes now: take it out of KNOWN in scenes.py ({known})"]
+        known = None
+    return show(dict(name=name, ok=not wrong, known=bool(known), detail="\n       ".join(map(str, wrong)),
+                     seconds=time.time() - start, marks=marks))
 
 
 def play(cases, jobs):
@@ -127,7 +138,6 @@ def main():
             return subprocess.run(["xvfb-run", "-a", sys.executable, os.path.abspath(__file__), *sys.argv[1:]]).returncode
         exe = a.exe or build.game(os.path.abspath(a.rom))
         game.setup(exe, a.rom, a.work)
-        import scenes
         cases = list(scenes.SCENES)
         if a.what == "full":
             import full
@@ -137,15 +147,18 @@ def main():
             print(f"No check is called {a.only}.")
             return 3
         rows = play(cases, a.jobs)
-    bad, skipped = [r for r in rows if not r["ok"]], [r for r in rows if r.get("skipped")]
+    skipped, known = ([r for r in rows if r.get(k)] for k in ("skipped", "known"))
+    bad = [r for r in rows if not r["ok"] and not r.get("known")]
     report = os.path.join(a.work, a.what + ".json")
     with open(report, "w") as f:
         json.dump(dict(system=f"{platform.system()} {platform.machine()}", what=a.what, rows=rows), f, indent=1)
     changed = subprocess.run(["git", "-C", build.ROOT, "status", "--porcelain", "--", HERE], capture_output=True, text=True).stdout
     if changed.strip():
         print("Note: the tests themselves have uncommitted changes:\n" + changed.rstrip())
-    print(f"{'FAILED' if bad else 'PASSED'}: {len(rows) - len(bad) - len(skipped)} of {len(rows)} passed"
-          + (f", {len(skipped)} skipped" if skipped else "") + f" in {time.time() - start:.0f} s. Report: {report}"
+    if len(skipped) == len(rows):
+        bad = rows
+    print(f"{'FAILED' if bad else 'PASSED'}: {len(rows) - len(bad) - len(skipped) - len(known)} of {len(rows)} passed"
+          + (f", {len(skipped)} skipped" if skipped else "") + (f", {len(known)} known bugs" if known else "") + f" in {time.time() - start:.0f} s. Report: {report}"
           + (f", pictures: {os.path.join(a.work, 'out')}" if bad and a.what != "engine" else ""))
     return int(bool(bad))
 

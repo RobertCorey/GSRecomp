@@ -18,8 +18,8 @@ import zlib
 EXE = ROM = WORK = ""                                   # set by setup()
 KEYS = dict(A=1, B=2, SE=4, ST=8, R=16, L=32, U=64, D=128, RB=256, LB=512)
 BATTLE, WORLD = 0x1FE, 2
-LIMIT = 300                                              # seconds one copy of the game may run
-STARTED = []
+LIMIT = int(os.environ.get("GSR_TEST_LIMIT", 300))          # seconds one copy of the game may run
+ours = threading.local()                                 # .started: the copies this thread's test has started
 
 
 def setup(exe, rom, work):
@@ -69,6 +69,8 @@ class Game:
                     [exe or EXE, "--no-window", "--tcp", str(self.port), "--rom", ROM, "--save-path", self.save_path,
                      "--view-width", w, "--view-height", h, *args], cwd=self.dir, env=e, stdout=log, stderr=subprocess.STDOUT)
             atexit.register(self.kill)
+            if hasattr(ours, "started"):
+                ours.started.append(self)
             if self.connect():
                 break
         else:
@@ -79,7 +81,6 @@ class Game:
         self.timer = threading.Timer(LIMIT, self.stop_late)
         self.timer.daemon = True
         self.timer.start()
-        STARTED.append(self)
 
     def connect(self):
         end = time.time() + 30

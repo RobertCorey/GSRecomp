@@ -201,6 +201,29 @@ def savestate(view, mark):
     return wrong
 
 
+def menu_state(view, mark):
+    """A savestate made with a menu open looks the same in a newly started game, where the room behind was never drawn."""
+    with Game(view) as g:
+        g.new_game(skip_opening=True)
+        g.tap("SE", 60)
+        g.tap("A", 60)
+        path = g.save_path + ".st"
+        g.store(path)
+        g.run(30)
+        want = g.shot("menu-state-before")[2]
+        wrong = g.complaints()
+    with Game(view) as g:
+        g.run(30)
+        g.load(path)
+        g.run(30)
+        have = g.shot("menu-state-after")[2]
+        wrong += g.complaints()
+    off = sum(max(abs(a - b) for a, b in zip(want[i:i + 3], have[i:i + 3])) > 8 for i in range(0, len(want), 3))
+    if off > len(want) // 60:
+        wrong.append(f"{off} of {len(want) // 3} pixels differ after loading (menu-state-before.png, menu-state-after.png)")
+    return wrong
+
+
 def sound(view, mark):
     """The world map has music: it sounds, without gaps or clipping. Not whether it sounds right: only an ear can."""
     with Game(view) as g:
@@ -223,3 +246,8 @@ def sound(view, mark):
 NORMAL, WIDE = "240x160", ("360x240", "480x320")
 SCENES = [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound)] + [
     (f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)]
+SCENES += [(f"menu_state {v}", menu_state, v) for v in (NORMAL, *WIDE)]
+
+# Bugs that are known and not fixed yet: name and what is wrong. They run and are listed, but do not fail the run.
+# Take the line out with the fix.
+KNOWN = {f"menu_state {v}": "the room or map round an open menu is lost after loading in a new copy of the game" for v in WIDE}
