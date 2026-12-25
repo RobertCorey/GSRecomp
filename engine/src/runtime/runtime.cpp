@@ -2259,7 +2259,10 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 shown.data(), ppu.render_width(), ppu.render_height());
             return stepped;
         };
-        if (tcp_present) ctx.shown_picture = [&] { return shown.empty() ? nullptr : shown.data(); };
+        // Null when no frame was composed since a state was loaded, or the view changed size.
+        if (tcp_present) ctx.shown_picture = [&]() -> const uint8_t* {
+            return shown.empty() || shown.size() != ppu.render_bytes() ? nullptr : shown.data();
+        };
         ctx.step_inst = step_once;
         ctx.savestate_save = [&](const std::string& p, std::string& e) -> bool {
             if (!park_and_wait(2000)) {
@@ -2273,6 +2276,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 e = "core not parked (running/wedged) — pause first";
                 return false;
             }
+            shown.clear();
             return do_savestate_load(p, e);
         };
         ctx.fp_save = [](const std::string& p) {

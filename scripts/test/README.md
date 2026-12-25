@@ -9,9 +9,10 @@ python3 scripts/test/run.py full --rom GAME.gba --checkpoints DIR      before a 
 ```
 
 It prints a line for each check and, for one that failed, what the game did and what was expected.
-Exit code 0: everything passed. 1: something failed. 3: it could not run (no ROM).
+Exit code 0: everything passed. 1: something failed. 3: it could not run (no ROM, no
+checkpoints).
 `--only fight` runs the checks whose name holds that word. Needs Python 3.10, CMake, Ninja and what the game's own
-build needs (GCC 15 on Linux and Windows).
+build needs (GCC 15 on Linux and Windows). On a Mac it needs a tree that builds there.
 
 | Set | What it does | Time |
 |---|---|---|
@@ -23,7 +24,9 @@ Times are from an 18-core Mac. On Linux the drawing is done by the graphics card
 slower; without a screen the tests start `xvfb-run` themselves.
 
 `game` needs no save: it starts at the title screen. `full` needs a folder of checkpoints, which hold game data and are
-not in this repository; without them its suites say SKIP. A run made only of skips fails.
+not in this repository; without them it does not run (exit code 3).
+
+One run at a time in a checkout: they share the build folders.
 
 ## Did two builds do the same?
 

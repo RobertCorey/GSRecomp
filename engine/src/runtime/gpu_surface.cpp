@@ -1383,9 +1383,11 @@ bool GpuSurface::finish_texture_readback(int width, int height,
         return false;
     }
     // Queued a frame ago, so normally already done. A GPU that is still
-    // busy after 50 ms gets the caller's synchronous read instead.
+    // busy after 50 ms gets the caller's synchronous read instead. That is
+    // the next frame already, so tests, which compare pictures, wait longer.
+    static const bool test = gbarecomp::env_flag("GBARECOMP_TCP_PRESENT");
     const GLenum waited = glClientWaitSync(slot.fence, kSyncFlushCommandsBit,
-                                           50'000'000ull);
+                                           test ? 20'000'000'000ull : 50'000'000ull);
     glDeleteSync(slot.fence);
     slot.fence = nullptr;
     if (waited != kAlreadySignaled && waited != kConditionSatisfied)

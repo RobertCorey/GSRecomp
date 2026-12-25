@@ -248,6 +248,7 @@ SCENES = [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savest
     (f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)]
 SCENES += [(f"menu_state {v}", menu_state, v) for v in (NORMAL, *WIDE)]
 
-# Bugs that are known and not fixed yet: name and what is wrong. They run and are listed, but do not fail the run.
-# Take the line out with the fix.
-KNOWN = {f"menu_state {v}": "the room or map round an open menu is lost after loading in a new copy of the game" for v in WIDE}
+# Bugs that are known and not fixed yet: the check, and what it says because of the bug (any other complaint still
+# fails). They run and are listed, but do not fail the run. Take the line out with the fix.
+# menu_state: the room or map round an open menu is lost when a savestate is loaded in a new copy of the game.
+KNOWN = {f"menu_state {v}": r"^\d+ of \d+ pixels differ after loading" for v in WIDE}

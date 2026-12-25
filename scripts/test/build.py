@@ -17,6 +17,22 @@ JOBS = os.environ.get("GSR_TEST_JOBS") or str(max(1, (os.cpu_count() or 4) - 2))
 GBA_TESTS = "https://github.com/jsmolka/gba-tests.git", "a7113b67e63f83a9b321696ddd7042ccfad6c881"
 
 
+def lock():
+    """One run at a time in a checkout: they share the build folders. Held until the program ends."""
+    os.makedirs(OUT, exist_ok=True)
+    f = open(os.path.join(OUT, "run.lock"), "w")
+    try:
+        if WINDOWS:
+            import msvcrt
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise Failed("another run is going on in this checkout")
+    return f
+
+
 class Failed(Exception):
     pass
 
@@ -78,6 +94,8 @@ def game(rom):
             key.update(f.read())
     key, stamp = key.hexdigest(), os.path.join(OUT, "corpus.key")
     if not os.path.exists(stamp) or open(stamp).read() != key:
+        if os.path.exists(stamp):                           # first, or a failure below would leave it vouching for nothing
+            os.remove(stamp)
         shutil.rmtree(corpus, ignore_errors=True)
         compiler = os.environ.get("GSR_TEST_TOOLCHAIN", "/usr")
         step("game-translate", [sources[0], "--rom", rom, "--data", os.path.join(GAME, "config"), "--work", work,

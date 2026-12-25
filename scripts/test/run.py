@@ -11,7 +11,9 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -23,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import build  # noqa: E402
+import full  # noqa: E402
 import game  # noqa: E402
 import scenes  # noqa: E402
 
@@ -41,7 +44,7 @@ def engine():
     build.configure_tools()
     rows = []
     # Apart, so that a launcher that does not build still leaves the engine's tests to run.
-    for name, targets in (("engine", ["gbarecomp_build/all"]), ("launcher", ["all"])):
+    for name, targets in (("engine", ["gbarecomp_build/all"]), ("launcher", ["GoldenSunCollection", "all"])):
         start, detail = time.time(), ""
         try:
             build.tools("build-" + name, *targets)
@@ -54,8 +57,8 @@ def engine():
     subprocess.run(["ctest", "--test-dir", build.TOOLS, "--parallel", build.JOBS, "--timeout", "120", "--output-junit", out],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for case in xml.parse(out).getroot().iter("testcase"):
-        ok = case.get("status") == "run"
         text = (case.findtext("system-out") or "").strip().splitlines()
+        ok = case.get("status") == "run" and not any("SKIPPED" in line for line in text)
         rows.append(show(dict(name=case.get("name"), ok=ok, seconds=float(case.get("time") or 0),
                               detail="" if ok else "\n       ".join(text[-15:]) or "was not built or did not run")))
     for name in sorted(ENGINE_TESTS - {r["name"] for r in rows}):
@@ -65,8 +68,6 @@ def engine():
 
 def one(case):
     name, scene, view = case
-    if scene is None:
-        return show(dict(name=name, ok=True, skipped=True, detail=view, seconds=0))
     marks, start = [], time.time()
     game.ours.started = []
 
@@ -82,8 +83,11 @@ def one(case):
         g.kill()
     known = scenes.KNOWN.get(name)
     if known and not wrong:
-        wrong = [f"passes now: take it out of KNOWN in scenes.py ({known})"]
-        known = None
+        wrong, known = [f"passes now: take it out of KNOWN in scenes.py ({known})"], None
+    elif known and not all(re.search(known, str(w)) for w in wrong):
+        known = None                                        # something else is wrong as well
+    if len(wrong) == 1 and isinstance(wrong[0], full.Skip):
+        return show(dict(name=name, ok=True, skipped=True, detail=str(wrong[0]), seconds=time.time() - start))
     return show(dict(name=name, ok=not wrong, known=bool(known), detail="\n       ".join(map(str, wrong)),
                      seconds=time.time() - start, marks=marks))
 
@@ -125,7 +129,10 @@ def main():
         return compare(a.reports)
     if a.reports:
         ap.error("unexpected: " + " ".join(a.reports))
-    start = time.time()
+    signal.signal(signal.SIGTERM, lambda *_: (game.stop_all(), os._exit(1)))
+    start, held = time.time(), None
+    if not (sys.platform == "linux" and os.environ.get("GSR_TEST_LOCKED")):
+        held = build.lock()                                 # noqa: F841
     if a.what == "engine":
         rows = engine()
         a.work = build.OUT
@@ -135,13 +142,17 @@ def main():
             return 3
         if sys.platform == "linux" and not os.environ.get("DISPLAY") and shutil.which("xvfb-run"):
             # The graphics card's drawing needs a screen; on a server a virtual one with software drawing does.
-            return subprocess.run(["xvfb-run", "-a", sys.executable, os.path.abspath(__file__), *sys.argv[1:]]).returncode
+            return subprocess.run(["xvfb-run", "-a", sys.executable, os.path.abspath(__file__), *sys.argv[1:]],
+                                  env=dict(os.environ, GSR_TEST_LOCKED="1")).returncode
         exe = a.exe or build.game(os.path.abspath(a.rom))
         game.setup(exe, a.rom, a.work)
         cases = list(scenes.SCENES)
         if a.what == "full":
-            import full
-            cases += full.cases(a.checkpoints)
+            more = full.cases(a.checkpoints)
+            if not more:
+                print("The full set needs a folder of checkpoints: name it with --checkpoints.")
+                return 3
+            cases += more
         cases = [c for c in cases if a.only in c[0]]
         if not cases:
             print(f"No check is called {a.only}.")
@@ -155,8 +166,8 @@ def main():
     changed = subprocess.run(["git", "-C", build.ROOT, "status", "--porcelain", "--", HERE], capture_output=True, text=True).stdout
     if changed.strip():
         print("Note: the tests themselves have uncommitted changes:\n" + changed.rstrip())
-    if len(skipped) == len(rows):
-        bad = rows
+    if not any(r["ok"] and not r.get("skipped") for r in rows):
+        bad = rows                                          # nothing passed at all
     print(f"{'FAILED' if bad else 'PASSED'}: {len(rows) - len(bad) - len(skipped) - len(known)} of {len(rows)} passed"
           + (f", {len(skipped)} skipped" if skipped else "") + (f", {len(known)} known bugs" if known else "") + f" in {time.time() - start:.0f} s. Report: {report}"
           + (f", pictures: {os.path.join(a.work, 'out')}" if bad and a.what != "engine" else ""))

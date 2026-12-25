@@ -5,6 +5,7 @@ are a player's presses in a real room: doors, scenes, menus, texts, random fight
 reports missing code, no picture has undrawn parts, the picture never freezes for good, and when the presses run into a
 fight, it is fought to its end, pays, and leaves the hero where he was."""
 from game import BATTLE, WORK, Game
+from . import Skip
 from .checkpoints import checkpoints, film, memory, save_from
 
 FRAMES = 15000
@@ -13,7 +14,7 @@ FRAMES = 15000
 def one(name, row, base, view):
     keys, _ = film(row, FRAMES)
     if not keys:
-        return []
+        return [Skip("no recorded presses after this checkpoint")]
     g, wrong = Game(view, save=save_from(memory(base), f"{WORK}/run/on-{name}-{view}.sav")), []
     if not g.resume():
         return ["did not load"]
@@ -41,10 +42,20 @@ def one(name, row, base, view):
         g.run(420)
         before = g.party()
         g.strengthen()
-        if g.fight() is None:
-            wrong.append("a fight that does not end")
-        elif not lesson and sum(u["exp"] for u in g.party()) <= sum(u["exp"] for u in before):
-            wrong.append("a fight without experience")
+        menu = g.dir + "/menu.st"
+        g.store(menu)
+        for key in ("", "L", "R"):                          # a press held as the fight began may have moved to Flee or Status
+            g.load(menu)
+            if key:
+                g.tap(key)
+            if g.fight(30000 if key == "R" else 6000) is None:
+                fault = "a fight that does not end"
+            elif not lesson and sum(u["exp"] for u in g.party()) <= sum(u["exp"] for u in before):
+                fault = "a fight without experience"
+            else:
+                break
+        else:
+            wrong.append(fault)
         for _ in range(90):
             if g.mode() == "free":
                 break

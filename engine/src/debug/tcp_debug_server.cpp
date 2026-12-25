@@ -644,11 +644,12 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
             emit_error(out, "bus unavailable");
             return;
         }
+        const auto held = static_cast<uint16_t>(keyinput & 0x03FFu);
+        if (keys && count == 0) ctx.bus->io().set_keyinput(held);
         uint64_t completed = 0;
         for (; completed < count; ++completed) {
             // As in a window, the game's own menus see the keys first.
             if (keys) {
-                const auto held = static_cast<uint16_t>(keyinput & 0x03FFu);
                 ctx.bus->io().set_keyinput(
                     ctx.keyinput_filter ? ctx.keyinput_filter(held) : held);
             }
