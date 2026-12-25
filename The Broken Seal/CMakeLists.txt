@@ -95,15 +95,19 @@ target_include_directories(gsr_effect_sources_test PRIVATE src "${CMAKE_SOURCE_D
 add_test(NAME effect_sources COMMAND gsr_effect_sources_test)
 
 find_package(Python3 3.10 COMPONENTS Interpreter REQUIRED)
-add_test(
-    NAME symbol_corpus_validation
-    COMMAND ${Python3_EXECUTABLE} -m unittest discover
-            -s ${CMAKE_SOURCE_DIR}/tests
-            -p test_*.py
-)
-set_tests_properties(symbol_corpus_validation PROPERTIES
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-)
+# The public checkout has no Python tests; unittest calls finding none a failure.
+file(GLOB_RECURSE gsr_python_tests CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/test_*.py")
+if(gsr_python_tests)
+    add_test(
+        NAME symbol_corpus_validation
+        COMMAND ${Python3_EXECUTABLE} -m unittest discover
+                -s ${CMAKE_SOURCE_DIR}/tests
+                -p test_*.py
+    )
+    set_tests_properties(symbol_corpus_validation PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
+endif()
 
 add_test(
     NAME public_repository_audit

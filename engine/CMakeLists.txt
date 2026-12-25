@@ -774,8 +774,9 @@ target_include_directories(gen_codegen_tests PRIVATE
     src/armv4t)
 target_link_libraries(gen_codegen_tests PRIVATE gbarecomp_armv4t)
 
+# Not named codegen_tests: on Linux and macOS that is the program's own path.
 set(CODEGEN_TESTS_OUTDIR
-    ${CMAKE_CURRENT_BINARY_DIR}/codegen_tests)
+    ${CMAKE_CURRENT_BINARY_DIR}/codegen_tests_gen)
 set(CODEGEN_TESTS_GENFILE
     ${CODEGEN_TESTS_OUTDIR}/test_funcs.cpp)
 
