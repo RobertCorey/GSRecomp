@@ -18,7 +18,7 @@ build needs (GCC 15 on Linux and Windows). On a Mac it needs a tree that builds 
 |---|---|---|
 | `engine` | builds the engine, the launcher and the ROM tools; runs every CTest test, with the recompiled processor tests of [gba-tests](https://github.com/jsmolka/gba-tests) (MIT, fetched once) | about 1 minute from nothing, then half a minute |
 | `game` | builds The Broken Seal from your ROM and plays: New Game, the world map, walking into Vale, the menu, a random fight and Cure, saving and Continue, a savestate, sound, and the wide views | 2 minutes from nothing, then 20 s |
-| `full` | also plays from recorded checkpoints through the whole story: every place, boss, summon, level-ups | see below |
+| `full` | also plays from recorded checkpoints through the whole story: every place, boss, summon, level-ups | 35 minutes; 19 at one size (`--only 480x320`) |
 
 Times are from an 18-core Mac. On Linux the drawing is done by the graphics card, or without one in software, which is
 slower; without a screen the tests start `xvfb-run` themselves.
