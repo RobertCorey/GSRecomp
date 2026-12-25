@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""One command that says whether a change broke something. See README.md here.
+
+  run.py engine                     no ROM: builds the engine, the launcher and the tools, and runs their tests
+  run.py game --rom GAME.gba        builds The Broken Seal from your ROM and plays a few scenes (add --exe to skip the build)
+  run.py full --rom GAME.gba --checkpoints DIR     everything, before a release
+  run.py compare A.json B.json      two reports of `game`: did both builds do exactly the same?
+
+Prints one line for each check and what went wrong. Exit code 0: all passed. 1: something failed. 3: could not be run."""
+import argparse
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as xml
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import build  # noqa: E402
+import game  # noqa: E402
+
+# Must be among the tests that ran: they vanish without a word when their files are missing.
+ENGINE_TESTS = {"test_rom_arm", "test_rom_thumb", "codegen_tests", "armv4t_tests", "thumb_tests", "public_repository_audit"}
+
+
+def show(row):
+    word = "SKIP" if row.get("skipped") else "ok  " if row["ok"] else "FAIL"
+    print(f"{word} {row['name']} ({row['seconds']:.1f} s)" + (f"\n       {row['detail']}" if row["detail"] else ""), flush=True)
+    return row
+
+
+def engine():
+    build.gba_tests()
+    build.configure_tools()
+    rows = []
+    # Apart, so that a launcher that does not build still leaves the engine's tests to run.
+    for name, targets in (("engine", ["gbarecomp_build/all"]), ("launcher", ["all"])):
+        start, detail = time.time(), ""
+        try:
+            build.tools("build-" + name, *targets)
+        except build.Failed as e:
+            detail = str(e)
+        rows.append(show(dict(name=f"the {name} builds", ok=not detail, detail=detail, seconds=time.time() - start)))
+    out = os.path.join(build.OUT, "ctest.xml")
+    if os.path.exists(out):
+        os.remove(out)
+    subprocess.run(["ctest", "--test-dir", build.TOOLS, "--parallel", build.JOBS, "--timeout", "300", "--output-junit", out],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for case in xml.parse(out).getroot().iter("testcase"):
+        ok = case.get("status") == "run"
+        text = (case.findtext("system-out") or "").strip().splitlines()
+        rows.append(show(dict(name=case.get("name"), ok=ok, seconds=float(case.get("time") or 0),
+                              detail="" if ok else "\n       ".join(text[-15:]) or "was not built or did not run")))
+    for name in sorted(ENGINE_TESTS - {r["name"] for r in rows}):
+        rows.append(show(dict(name=name, ok=False, seconds=0, detail="is no longer among the tests")))
+    return rows
+
+
+def one(case):
+    name, scene, *args = case
+    marks, start = [], time.time()
+
+    def mark(label, g):
+        marks.append([label, g.state()])
+    try:
+        wrong, skipped = list(scene(*args, mark) or []), False
+    except Exception as e:
+        wrong = [f"{type(e).__name__}: {e}"]
+        if not isinstance(e, RuntimeError):
+            wrong.append(traceback.format_exc(limit=-2))
+    return show(dict(name=name, ok=not wrong, detail="\n       ".join(map(str, wrong)), seconds=time.time() - start, marks=marks))
+
+
+def play(cases, jobs):
+    with ThreadPoolExecutor(jobs) as pool:
+        return list(pool.map(one, cases))
+
+
+def compare(paths):
+    a, b = (json.load(open(p)) for p in paths)
+    marks = [{(r["name"], label): state for r in x["rows"] for label, state in r.get("marks", [])} for x in (a, b)]
+    if not marks[0] or marks[0].keys() != marks[1].keys():
+        print("FAIL the reports do not hold the same scenes")
+        return 1
+    bad = 0
+    for key, state in marks[0].items():
+        off = [k for k in state if state[k] != marks[1][key][k]]
+        bad += bool(off)
+        print(f"{'FAIL' if off else 'ok  '} {key[0]}, {key[1]}" + (f": differs in {', '.join(off)}" if off else ""))
+    print(f"{len(marks[0]) - bad} of {len(marks[0])} moments are the same in {a['system']} and {b['system']}")
+    return int(bool(bad))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=("engine", "game", "full", "compare"))
+    ap.add_argument("reports", nargs="*", help="for compare")
+    ap.add_argument("--rom", default=os.environ.get("GSR_TEST_ROM", os.path.join(build.ROOT, "ROMs", "The Broken Seal.gba")))
+    ap.add_argument("--exe", help="test this program instead of building one")
+    ap.add_argument("--checkpoints", help="folder of recorded play, for full")
+    ap.add_argument("--only", default="", help="only checks whose name holds this")
+    ap.add_argument("--work", default=os.path.join(build.OUT, "work"), help="where saves, pictures and reports go")
+    ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
+    a = ap.parse_args()
+    if a.what == "compare":
+        if len(a.reports) != 2:
+            ap.error("compare needs two reports")
+        return compare(a.reports)
+    if a.reports:
+        ap.error("unexpected: " + " ".join(a.reports))
+    start = time.time()
+    if a.what == "engine":
+        rows = engine()
+        a.work = build.OUT
+    else:
+        if not os.path.isfile(a.rom):
+            print(f"No ROM at {a.rom}. Name yours with --rom or GSR_TEST_ROM.")
+            return 3
+        if sys.platform == "linux" and not os.environ.get("DISPLAY") and shutil.which("xvfb-run"):
+            # The graphics card's drawing needs a screen; on a server a virtual one with software drawing does.
+            return subprocess.run(["xvfb-run", "-a", sys.executable, os.path.abspath(__file__), *sys.argv[1:]]).returncode
+        exe = a.exe or build.game(os.path.abspath(a.rom))
+        game.setup(exe, a.rom, a.work)
+        import scenes
+        cases = list(scenes.SCENES)
+        if a.what == "full":
+            import full
+            cases += full.cases(a.checkpoints)
+        cases = [c for c in cases if a.only in c[0]]
+        if not cases:
+            print(f"No check is called {a.only}.")
+            return 3
+        rows = play(cases, a.jobs)
+    bad, skipped = [r for r in rows if not r["ok"]], [r for r in rows if r.get("skipped")]
+    report = os.path.join(a.work, a.what + ".json")
+    with open(report, "w") as f:
+        json.dump(dict(system=f"{platform.system()} {platform.machine()}", what=a.what, rows=rows), f, indent=1)
+    changed = subprocess.run(["git", "-C", build.ROOT, "status", "--porcelain", "--", HERE], capture_output=True, text=True).stdout
+    if changed.strip():
+        print("Note: the tests themselves have uncommitted changes:\n" + changed.rstrip())
+    print(f"{'FAILED' if bad else 'PASSED'}: {len(rows) - len(bad) - len(skipped)} of {len(rows)} passed"
+          + (f", {len(skipped)} skipped" if skipped else "") + f" in {time.time() - start:.0f} s. Report: {report}"
+          + (f", pictures: {os.path.join(a.work, 'out')}" if bad and a.what != "engine" else ""))
+    return int(bool(bad))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except build.Failed as e:
+        print(f"FAILED: {e}")
+        sys.exit(1)

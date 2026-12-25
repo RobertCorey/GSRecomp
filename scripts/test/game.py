@@ -1,0 +1,352 @@
+"""Drives the game over its debug connection: presses buttons, reads its memory, takes its picture.
+
+No window, no sound and no waiting: a second of play takes a few milliseconds, and the same presses give the same game
+every time. Everything is written to a work folder; no real save, setting or log is touched."""
+import atexit
+import json
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import zlib
+
+EXE = ROM = WORK = ""                                   # set by setup()
+KEYS = dict(A=1, B=2, SE=4, ST=8, R=16, L=32, U=64, D=128, RB=256, LB=512)
+BATTLE, WORLD = 0x1FE, 2
+LIMIT = 300                                              # seconds one copy of the game may run
+STARTED = []
+
+
+def setup(exe, rom, work):
+    global EXE, ROM, WORK
+    EXE, ROM, WORK = (os.path.abspath(p) for p in (exe, rom, work))
+    for d in ("run", "out"):                                # the last run's saves and pictures go
+        shutil.rmtree(os.path.join(WORK, d), ignore_errors=True)
+        os.makedirs(os.path.join(WORK, d), exist_ok=True)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def png(path, w, h, rgb):
+    rows = b"".join(b"\0" + rgb[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    def part(t, b): return struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+                part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
+
+
+class Game:
+    def __init__(self, view="240x160", save=None, env=None, args=(), exe=None):
+        w, h = view.split("x")
+        self.dir = tempfile.mkdtemp(dir=os.path.join(WORK, "run"))
+        self.save_path = os.path.join(self.dir, "game.sav")
+        if save:
+            shutil.copy(save, self.save_path)
+        # What the launcher sets for a player, and settings of the tester's own shell kept out.
+        e = {k: v for k, v in os.environ.items() if not k.startswith(("GBARECOMP_", "GSR_"))}
+        e.update(GBARECOMP_TCP_PRESENT="1", GBARECOMP_EXPERIMENTAL_FIXES="1", GBARECOMP_AUDIO_STEREO="1",
+                 GSR_HOST_EFFECTS="1", GSR_GPU_FIELD="1", GSR_GPU_FIELD_ONLY="1", GSR_GPU_FIELD_WIDE="1",
+                 GSR_UNPACKER_CATCH="1", GBARECOMP_LOG_DIR=self.dir, GBARECOMP_CONTROLS_DIR=self.dir,
+                 GBARECOMP_STATE_BASE=os.path.join(self.dir, "state"), GBARECOMP_HEAL_CACHE=os.path.join(self.dir, "heal"),
+                 # Judges by the clock on the wall, which means nothing at this speed; a hang fails by time instead.
+                 GBARECOMP_HANG_WATCHDOG="0", SDL_AUDIODRIVER="dummy", SDL_MAC_BACKGROUND_APP="1")
+        e.update(env or {})
+        self.log_path = os.path.join(self.dir, "log.txt")
+        self.p = None
+        for attempt in range(3):                            # another program may take the port first
+            self.port = free_port()
+            with open(self.log_path, "w") as log:
+                self.p = subprocess.Popen(
+                    [exe or EXE, "--no-window", "--tcp", str(self.port), "--rom", ROM, "--save-path", self.save_path,
+                     "--view-width", w, "--view-height", h, *args], cwd=self.dir, env=e, stdout=log, stderr=subprocess.STDOUT)
+            atexit.register(self.kill)
+            if self.connect():
+                break
+        else:
+            raise RuntimeError(f"the game did not start (exit {self.p.poll()}): " + self.log()[-600:])
+        self.f = self.s.makefile("r")
+        # A frozen game never answers: stop it, so that the waiting test fails instead of hanging.
+        self.timed_out = False
+        self.timer = threading.Timer(LIMIT, self.stop_late)
+        self.timer.daemon = True
+        self.timer.start()
+        STARTED.append(self)
+
+    def connect(self):
+        end = time.time() + 30
+        while time.time() < end and self.p.poll() is None:
+            try:
+                self.s = socket.create_connection(("127.0.0.1", self.port), timeout=LIMIT + 30)
+                return True
+            except OSError:
+                time.sleep(0.02)
+        self.kill()
+        return False
+
+    def stop_late(self):
+        self.timed_out = True
+        self.kill()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def c(self, **k):
+        self.s.sendall((json.dumps(k, separators=(",", ":")) + "\n").encode())
+        line = self.f.readline()
+        if not line:
+            self.p.wait(20)
+            if self.timed_out:
+                raise RuntimeError(f"the game was still busy after {LIMIT} s and was stopped (frozen?)")
+            raise RuntimeError(f"the game stopped (exit {self.p.poll()}): " + self.log()[-600:])
+        r = json.loads(line)
+        if r.get("ok") is False or "error" in r:
+            raise RuntimeError(f"{k.get('cmd')}: {r}")
+        return r
+
+    def run(self, n, keys=""):
+        v = 0x3FF
+        for k in keys.split("+"):
+            if k:
+                v &= ~KEYS[k]
+        return self.c(cmd="run_frames", n=n, keyinput=v)
+
+    def tap(self, keys, after=20, held=4):
+        self.run(held, keys)
+        self.run(after)
+
+    def read(self, a, n):
+        cmd, base = {2: ("read_ewram", 0x02000000), 3: ("read_iwram", 0x03000000), 7: ("read_oam", 0x07000000)}[a >> 24]
+        out = b""
+        while len(out) < n:
+            k = min(n - len(out), 0x8000)
+            out += bytes.fromhex(self.c(cmd=cmd, offset=a - base + len(out), addr=a + len(out), len=k, size=k, count=k)["data"])
+        return out
+
+    def u8(self, a): return self.read(a, 1)[0]
+    def u16(self, a): return struct.unpack("<H", self.read(a, 2))[0]
+    def u32(self, a): return struct.unpack("<I", self.read(a, 4))[0]
+    def room(self): return self.u16(0x02000400)
+    def flag(self, n): return bool(self.u8(0x02000040 + (n >> 3)) >> (n & 7) & 1)
+    def coins(self): return self.u32(0x02000250)
+
+    def hero(self):
+        """(x, y, height, layer), or None when no room is up."""
+        w = self.u32(0x03001EBC)
+        if not 0x02000000 <= w < 0x0203FF00:
+            return None
+        a = self.u32(w + 0x14)
+        if not 0x02000000 <= a < 0x0203FF00:
+            return None
+        b = self.read(a, 0x24)
+        x, z, y = struct.unpack_from("<iii", b, 8)
+        return x >> 16, y >> 16, z >> 16, b[0x22]
+
+    def mode(self):
+        """battle, menu (the field menu), busy (text, a scene, a door) or free, by the game's own flags. After skipping the
+        opening the menu's flag stays set until a menu has been opened once."""
+        if self.room() == BATTLE:
+            return "battle"
+        b = self.read(0x02000060, 2)
+        if b[0] >> 6 & 1:
+            return "menu"
+        if b[0] >> 4 & 1 or b[0] >> 3 & 1 or not self.hero():
+            return "busy"
+        return "free"
+
+    def until(self, test, frames, step=10, keys=""):
+        for _ in range(0, frames, step):
+            if test():
+                return True
+            self.run(step, keys)
+        return test()
+
+    def unit(self, i):
+        r = self.read(0x02000500 + 332 * i, 332)
+        u = lambda o, f: struct.unpack_from("<" + f, r, o)
+        return dict(name=r[:15].split(b"\0")[0].decode("latin1"), lv=r[15], hpmax=u(0x34, "h")[0], ppmax=u(0x36, "h")[0],
+                    hp=u(0x38, "h")[0], pp=u(0x3A, "h")[0], held=u(0xF8, "4I"), set=u(0x108, "4I"), exp=u(0x124, "I")[0])
+
+    def members(self):
+        """Who is in the party, in order: flags 0 to 7 say who has joined, the list keeps those who left."""
+        joined = self.u8(0x02000040)
+        return [i for i in dict.fromkeys(self.read(0x02000438, 4)) if joined >> i & 1]
+
+    def party(self): return [self.unit(i) for i in self.members()]
+
+    def poke(self, writes):
+        """[(work RAM address, bytes, or (keep, set) bits of one byte)], by way of a savestate: the game has no other door."""
+        path = self.dir + "/poke.st"
+        self.store(path)
+        with open(path, "rb") as f:
+            b = bytearray(f.read())
+        ram = self.read(0x02000000, 0x40000)
+        o = b.find(ram)
+        if o < 0:
+            raise RuntimeError("work RAM not found in the savestate")
+        for a, d in writes:
+            a += o - 0x02000000
+            if isinstance(d, tuple):
+                d = bytes([b[a] & d[0] | d[1]])
+            b[a:a + len(d)] = d
+        with open(path, "wb") as f:
+            f.write(b)
+        self.load(path)
+
+    def play(self, keys, writes={}, stop=None, every=30):
+        """Recorded presses, one key mask a frame. Ends early when stop() says so, asked every `every` frames."""
+        i = 0
+        while i < len(keys):
+            if i in writes:
+                self.poke(writes[i])
+            n = 1
+            while i + n < len(keys) and keys[i + n] == keys[i] and (i + n) % every and i + n not in writes:
+                n += 1
+            self.c(cmd="run_frames", n=n, keyinput=0x3FF & ~keys[i])
+            i += n
+            if stop and i % every == 0 and stop():
+                break
+        return i
+
+    def listen(self, n, keys=""):
+        """Runs n frames and returns what the player would have heard: 65536 Hz, 16 bit, left and right in turn."""
+        v, out = 0x3FF, b""
+        for k in keys.split("+"):
+            if k:
+                v &= ~KEYS[k]
+        for _ in range(n):
+            self.c(cmd="run_frames", n=1, keyinput=v)
+            out += bytes.fromhex(self.c(cmd="audio_samples", stereo=1, count=8192)["data"])
+        return out
+
+    def foes(self):
+        """The enemies' [HP, most HP] in a battle."""
+        out = []
+        p = self.u32(0x03001F28)
+        for i in range(5):
+            a = p + 332 * i
+            if 0x02000000 <= a < 0x0203F000:
+                r = self.read(a, 332)
+                hpmax, _, hp = struct.unpack_from("<hhh", r, 0x34)
+                if hpmax > 0:
+                    out.append([hp, hpmax])
+        return out
+
+    def warp(self, room, entrance):
+        """Crafted, not reached by playing: tells the game's own scene code to go to a room by an entrance, or with room
+        BATTLE to fight a formation, after which the party is back where it was."""
+        field = self.u32(0x03001EBC)
+        here = self.read(0x02000400, 4)
+        writes = [(0x02000400, struct.pack("<HH", room, entrance)), (field + 0x170, struct.pack("<H", 999))]
+        if room == BATTLE:
+            writes.append((0x02000408, here))
+        self.poke(writes)
+
+    def strengthen(self):
+        """What the recording did in its fights: numbers that cannot lose. Rewards stay the game's own."""
+        writes = []
+        for i in self.members():
+            b = 0x02000500 + 332 * i
+            for o, v in ((16, 3000), (18, 600), (24, 600), (26, 600), (28, 600), (52, 9999), (54, 999), (56, 9999),
+                         (58, 999), (60, 999), (62, 999), (64, 999)):
+                writes.append((b + o, struct.pack("<H", v)))
+        self.poke(writes)
+
+    def fight(self, frames=30000):
+        """Attacks with everyone until the battle is over. Returns the frames it took, None when it did not end."""
+        for i in range(0, frames, 24):
+            if self.room() != BATTLE:
+                return i
+            self.tap("A", 20)
+        return None
+
+    def load(self, path):
+        r = self.c(cmd="savestate_load", path=path)
+        if not r.get("ok"):
+            raise RuntimeError(f"state {path}: {r}")
+
+    def store(self, path):
+        r = self.c(cmd="savestate_save", path=path)
+        if not r.get("ok"):
+            raise RuntimeError(f"state {path}: {r}")
+
+    def picture(self):
+        r = self.c(cmd="screenshot")
+        return r["w"], r["h"], bytes.fromhex(r["data"])
+
+    def state(self):
+        """Hashes of the console's whole memory, by region. Two builds given the same presses must agree on them."""
+        r = self.c(cmd="state_hash")
+        return {k: r[k] for k in ("iwram", "ewram", "vram", "pal", "oam", "cycles")}
+
+    def shot(self, name):
+        p = self.picture()
+        png(os.path.join(WORK, "out", re.sub(r"[^\w.-]+", "-", name) + ".png"), *p)
+        return p
+
+    def new_game(self, skip_opening):
+        """From power-on through the title screen, the names and the New Game questions, by the buttons a player
+        presses. With skip_opening the game starts on the world map outside Vale, with Garet; else in Isaac's bed."""
+        self.run(700)
+        last = "D A ST" if skip_opening else "ST"           # Last choices: tick the second row, then Continue
+        for k in f"ST A D A A ST A {last} A".split():       # name, others' names: No, Normal, nothing random, whole party
+            self.tap(k, 60, 6)
+        self.run(400)
+
+    def resume(self):
+        """From power-on through the title screen and Continue into file 1, by the buttons a player presses."""
+        self.run(700)
+        for k in ("ST", "ST", "ST"):
+            self.tap(k, 100, 6)
+        for _ in range(12):
+            if self.until(lambda: self.hero() is not None and self.room() not in (0, 1), 120):
+                break
+            self.tap("A", 60, 6)
+        else:
+            return False
+        self.run(200)
+        return True
+
+    def log(self):
+        try:
+            return open(self.log_path, errors="replace").read()
+        except OSError:
+            return ""
+
+    def complaints(self):
+        """What the game itself reported going wrong. Code met at an address the translation did not foresee
+        ("dispatch-miss") is run by the interpreter and is no fault while it is little; much of it would be slow."""
+        out = {l.strip()[:200] for l in self.log().splitlines() if re.search(
+            r"refused \d+ frame|[Ee]rror|FATAL|declined|hang|failed=[1-9]|dispatch-miss\] reason=(?!not-healed)", l)}
+        out = {l for l in out if "previous run ended" not in l}   # another copy running beside this one
+        for n in re.findall(r"interpreted_insns=(\d+)", self.log()):
+            if int(n) > 200000:
+                out.add(f"{n} instructions interpreted")
+        # The same complaint with another count is one complaint.
+        return sorted({re.sub(r"\d+", "N", l): l for l in sorted(out)}.values())[:6]
+
+    def close(self):
+        self.timer.cancel()
+        try:
+            self.s.sendall(b'{"cmd":"quit"}\n')
+            self.p.wait(20)
+        except Exception:
+            self.kill()
+
+    def kill(self):
+        if getattr(self, "timer", None):
+            self.timer.cancel()
+        if self.p.poll() is None:
+            self.p.kill()
+            self.p.wait()
