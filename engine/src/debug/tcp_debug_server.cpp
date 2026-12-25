@@ -213,8 +213,14 @@ void cmd_audio_samples(gba::GbaBus& bus, std::string_view req,
     }
     if (max_samples > 16384) max_samples = 16384;
 
+    // "stereo":1 drains what the player hears (needs GBARECOMP_AUDIO_STEREO):
+    // left, right, left, ...; "count" still counts single values.
+    uint64_t stereo = 0;
+    extract_uint(req, "\"stereo\"", stereo);
     std::vector<int16_t> samples(static_cast<std::size_t>(max_samples));
-    std::size_t n = bus.audio().drain_samples(samples.data(), samples.size());
+    std::size_t n = stereo
+        ? bus.audio().drain_stereo_fallback_samples(samples.data(), samples.size() / 2) * 2
+        : bus.audio().drain_samples(samples.data(), samples.size());
     std::vector<uint8_t> bytes(n * 2);
     for (std::size_t i = 0; i < n; ++i) {
         uint16_t u = static_cast<uint16_t>(samples[i]);
@@ -633,16 +639,19 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
             return;
         }
         uint64_t keyinput = 0;
-        if (extract_uint(req, "\"keyinput\"", keyinput)) {
-            if (!ctx.bus) {
-                emit_error(out, "bus unavailable");
-                return;
-            }
-            ctx.bus->io().set_keyinput(
-                static_cast<uint16_t>(keyinput & 0x03FFu));
+        const bool keys = extract_uint(req, "\"keyinput\"", keyinput);
+        if (keys && !ctx.bus) {
+            emit_error(out, "bus unavailable");
+            return;
         }
         uint64_t completed = 0;
         for (; completed < count; ++completed) {
+            // As in a window, the game's own menus see the keys first.
+            if (keys) {
+                const auto held = static_cast<uint16_t>(keyinput & 0x03FFu);
+                ctx.bus->io().set_keyinput(
+                    ctx.keyinput_filter ? ctx.keyinput_filter(held) : held);
+            }
             if (!ctx.step()) {
                 step_failed = true;
                 break;
@@ -885,7 +894,9 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
         if (!ctx.bus || !ctx.ppu) { emit_error(out, "ppu unavailable"); return; }
         const uint8_t* rgb = nullptr;
         std::vector<uint8_t> live;
-        if (ctx.ppu->has_latched_framebuffer()) {
+        if (ctx.shown_picture && ctx.shown_picture()) {
+            rgb = ctx.shown_picture();
+        } else if (ctx.ppu->has_latched_framebuffer()) {
             rgb = ctx.ppu->latched_framebuffer();
         } else {
             live.assign(ctx.ppu->render_bytes(), 0);

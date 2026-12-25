@@ -44,6 +44,12 @@ inline constexpr char kLocalMusicFolderSeparator = ':';
 void local_music_playback(bool active, bool paused, float gain,
                           bool restart = false);
 
+// For GBARECOMP_TCP_PRESENT, which draws without a window: makes an OpenGL
+// context on a window that is never shown and leaves it current on this
+// thread, for the card's renderer to attach to as it does to the window's.
+// Nothing to do on macOS, where that renderer makes a context of its own.
+bool hidden_gl_context();
+
 class HostWindow {
 public:
     // A fixed logical framebuffer mode exposed by the in-game Visual page.

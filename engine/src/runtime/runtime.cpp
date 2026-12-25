@@ -2232,6 +2232,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         ctx.runtime_trace_copy = runtime_trace_copy_recent;
         ctx.bus = &bus;
         ctx.ppu = &ppu;
+        if (opts.keyinput_filter) ctx.keyinput_filter = opts.keyinput_filter;
+        // GBARECOMP_TCP_PRESENT=1: `screenshot` returns the picture a window
+        // would show, with the graphics card's drawing and the game's menus.
+        const bool tcp_present = gbarecomp::env_flag("GBARECOMP_TCP_PRESENT");
+        std::vector<uint8_t> shown;
+        if (tcp_present) hidden_gl_context();
         // Synchronous step: drive ONE frame on the game thread and wait for it.
         // Same observable semantics as the old in-line step (the WRAM trace fires
         // on the game thread inside step). Oracle lockstep scripts are unaffected.
@@ -2241,8 +2247,19 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             ctl_state     = RS_STEP;
             ctl_cv.notify_all();
             ctl_cv.wait(lk, [&] { return ctl_step_done; });
-            return ctl_step_ok;
+            if (!tcp_present) return ctl_step_ok;
+            const bool stepped = ctl_step_ok;
+            lk.unlock();
+            // The game thread is parked again: compose the frame as the
+            // window's present does, on this one thread (it owns the card).
+            shown.resize(ppu.render_bytes());
+            if (ppu.has_latched_framebuffer())
+                std::memcpy(shown.data(), ppu.latched_framebuffer(), shown.size());
+            gbarecomp::invoke_frame_present_override_hook(
+                shown.data(), ppu.render_width(), ppu.render_height());
+            return stepped;
         };
+        if (tcp_present) ctx.shown_picture = [&] { return shown.empty() ? nullptr : shown.data(); };
         ctx.step_inst = step_once;
         ctx.savestate_save = [&](const std::string& p, std::string& e) -> bool {
             if (!park_and_wait(2000)) {
@@ -2304,6 +2321,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         ctx.last_step_cycles = &last_step_cycles;
         ctx.sync_frames = &vblank_count;
         bool ok = server.run(args.tcp_port, ctx);
+        if (tcp_present) gbarecomp::notify_frame_present_shutdown();
         // Server returned (client sent `quit`). Stop the game thread. If it is
         // wedged in a freeze it will not observe RS_QUIT until the frame returns
         // (it never will), but a clean quit is always issued while parked, so

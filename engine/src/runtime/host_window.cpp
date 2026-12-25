@@ -4484,3 +4484,20 @@ HostWindow::Events HostWindow::pump() {
 }  // namespace gbarecomp
 
 #endif  // GBARECOMP_HAVE_SDL2
+
+namespace gbarecomp {
+
+bool hidden_gl_context() {
+#if defined(GBARECOMP_HAVE_SDL2) && !defined(__APPLE__)
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO) == 0) {
+        SDL_Window* window = SDL_CreateWindow("", 0, 0, 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+        if (window && SDL_GL_CreateContext(window)) return true;  // until the program ends
+    }
+    std::fprintf(stderr, "[tcp-present] no OpenGL without a window: %s\n", SDL_GetError());
+    return false;
+#else
+    return true;
+#endif
+}
+
+}  // namespace gbarecomp

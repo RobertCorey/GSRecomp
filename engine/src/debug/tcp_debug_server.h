@@ -62,6 +62,11 @@ public:
         StepFn            step_inst;  // advances one CPU instruction
         SnapshotFn        savestate_save;  // write full machine state
         SnapshotFn        savestate_load;  // restore full machine state
+        // The picture last composed for a window (GBARECOMP_TCP_PRESENT), or
+        // null: `screenshot` then returns the console's own frame.
+        std::function<const uint8_t*()> shown_picture;
+        // The game's own menus (RunOptions::keyinput_filter), or null.
+        std::function<uint16_t(uint16_t)> keyinput_filter;
         FpSaveFn          fp_save;          // dump fingerprint ring to a file
         RuntimeTraceCopyFn runtime_trace_copy;
         // Mirror of the host's counters so `counters` queries can
