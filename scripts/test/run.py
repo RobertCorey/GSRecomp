@@ -54,6 +54,8 @@ def engine():
     out = os.path.join(build.OUT, "ctest.xml")
     if os.path.exists(out):
         os.remove(out)
+    if build.WINDOWS and shutil.which("g++"):               # ram_heal_tests looks in C:/msys64 only
+        os.environ.setdefault("GBARECOMP_HEAL_CXX", shutil.which("g++").replace("\\", "/"))
     subprocess.run(["ctest", "--test-dir", build.TOOLS, "--parallel", build.JOBS, "--timeout", "120", "--output-junit", out],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for case in xml.parse(out).getroot().iter("testcase"):

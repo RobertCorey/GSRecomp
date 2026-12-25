@@ -58,6 +58,7 @@ jobs:
             mingw-w64-x86_64-SDL2
             mingw-w64-x86_64-zlib
             mingw-w64-x86_64-python
+      - run: git config --global --add safe.directory "*"   # the checkout was made by another Git
       - run: python scripts/test/run.py engine
       - uses: actions/upload-artifact@v4
         if: failure()
