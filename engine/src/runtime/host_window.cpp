@@ -65,6 +65,11 @@
 #include <windows.h>
 #include <dwmapi.h>
 #endif
+#if defined(__APPLE__)
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <SDL_syswm.h>
+#endif
 #if defined(__ANDROID__)
 #include "android_display.h"
 #endif
@@ -3977,6 +3982,28 @@ HostWindow::Events HostWindow::pump() {
     }
     if (ev.quit && game_option_get(kOptionConfirmQuit, 1) != 0) {
         if (b->cfg_ready) {
+            // Quit from the Dock or taskbar while minimized or hidden: the
+            // game stops for an answer, so the question must be seen.
+            if (b->cfg.quit_confirmation != Confirmation::Open) {
+                if (SDL_GetWindowFlags(b->window) & SDL_WINDOW_MINIMIZED)
+                    SDL_RestoreWindow(b->window);
+#if defined(__APPLE__)
+                // Raising a window leaves a hidden app hidden, and macOS may
+                // refuse to bring an app to the front that the player is not
+                // using: unhide it and put the window in front of the others.
+                using Send = id (*)(id, SEL);
+                const auto send = reinterpret_cast<Send>(objc_msgSend);
+                send(send(reinterpret_cast<id>(objc_getClass("NSApplication")),
+                          sel_registerName("sharedApplication")),
+                     sel_registerName("unhideWithoutActivation"));
+                SDL_SysWMinfo info;
+                SDL_VERSION(&info.version);
+                if (SDL_GetWindowWMInfo(b->window, &info) && info.subsystem == SDL_SYSWM_COCOA)
+                    send(reinterpret_cast<id>(info.info.cocoa.window),
+                         sel_registerName("orderFrontRegardless"));
+#endif
+                SDL_RaiseWindow(b->window);
+            }
             b->cfg.quit_dont_ask_again = false;
             b->cfg.quit_confirmation = Confirmation::Open;
             ev.quit = false;

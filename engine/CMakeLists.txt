@@ -387,6 +387,9 @@ endif()
 if(UNIX)
     # overlay_compile loads healed code with dlopen.
     target_link_libraries(gbarecomp_runtime PUBLIC ${CMAKE_DL_LIBS})
+    if(APPLE)
+        target_link_libraries(gbarecomp_runtime PUBLIC objc)  # host_window.cpp unhides the app
+    endif()
 endif()
 
 # ─────────────────────────────────────────────────────────────────────────────
