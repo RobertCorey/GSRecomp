@@ -1227,7 +1227,9 @@ const char* kBackgroundFragment =
 //   [2] lift box (console pixels: x0, y0, x1, y1)
 // flags: 1 semi-transparent, 2 lifted copy, 4 held inside the console
 // screen, 8 8-bit colour, 16 h-flip, 32 v-flip, 64 rotated/scaled,
-// 128 margins only, bits 8-12 the transform group (u_transforms).
+// 128 margins only, bits 8-12 the transform group (u_transforms). For a
+// lifted copy, bits 13-17 the lifter's transform group, bit 18 when the
+// lifter is rotated/scaled, bit 19 when its box is twice its size.
 // kObjectRecords is how many records one draw holds: 48 * 3 ivec4 plus the
 // 32 transforms and the 4-row matrix is 180 of the 256 vertex uniform
 // vectors OpenGL ES 3.0 guarantees.
@@ -1252,6 +1254,7 @@ const char* kObjectVertex =
     "flat out ivec4 v_rec1;\n"
     "flat out ivec4 v_rec2;\n"
     "flat out vec4 v_pd;\n"
+    "flat out vec4 v_lift_pd;\n"
     "void main() {\n"
     "#ifdef GSR_OBJECT_SINGLE\n"
     "  v_rec0 = u_rec[0];\n"
@@ -1264,6 +1267,7 @@ const char* kObjectVertex =
     "  v_rec2 = u_rec[r + 2];\n"
     "#endif\n"
     "  v_pd = u_transforms[(v_rec0.y >> 8) & 31];\n"
+    "  v_lift_pd = u_transforms[(v_rec0.y >> 13) & 31];\n"
     // a_uv carries the pixel offset inside the sprite.
     "  v_local = a_uv;\n"
     // a_pos is this vertex's OUTPUT pixel, top-down, the same space the
@@ -1398,6 +1402,7 @@ const char* kObjectFragment =
     // The lifted copy stays inside the lifting object's box in console pixels.
     "#define u_lift ((v_rec0.y >> 1) & 1)\n"
     "#define u_lift_box vec4(v_rec2)\n"
+    "flat in vec4 v_lift_pd;\n"
     "\n"
     "void main() {\n"
     "  ivec2 console_px = object_console_pixel();\n"
@@ -1422,6 +1427,17 @@ const char* kObjectFragment =
     "        float(console_px.y) < u_lift_box.y ||\n"
     "        float(console_px.x) >= u_lift_box.z ||\n"
     "        float(console_px.y) >= u_lift_box.w) discard;\n"
+    // A rotated lifter lifts only where its transform lands inside it, the
+    // same arithmetic as sample_object's.
+    "    if (((v_rec0.y >> 18) & 1) != 0) {\n"
+    "      vec2 box = u_lift_box.zw - u_lift_box.xy;\n"
+    "      vec2 size = ((v_rec0.y >> 19) & 1) != 0 ? box * 0.5 : box;\n"
+    "      vec2 d = vec2(console_px) - u_lift_box.xy - box * 0.5;\n"
+    "      vec2 at = floor(vec2(dot(v_lift_pd.xy, d), dot(v_lift_pd.zw, d))\n"
+    "                      + size * 0.5);\n"
+    "      if (at.x < 0.0 || at.y < 0.0 || at.x >= size.x || at.y >= size.y)\n"
+    "        discard;\n"
+    "    }\n"
     "  }\n"
     "  int index = sample_object(console_px, dispcnt);\n"
     "  if (u_eight_bit == 0) index += u_bank * 16;\n"
@@ -5143,8 +5159,12 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         if (L) {
             rec[8] = L->x;
             rec[9] = L->y;
-            rec[10] = L->x + L->width;
-            rec[11] = L->y + L->height;
+            const int twice = L->affine && L->double_size ? 2 : 1;
+            rec[10] = L->x + L->width * twice;
+            rec[11] = L->y + L->height * twice;
+            if (L->affine)
+                rec[1] |= ((std::max(0, L->affine_index) & 31) << 13) | (1 << 18) |
+                          (twice == 2 ? 1 << 19 : 0);
         }
 
         quad.depth = static_cast<float>(key) / 1024.0f;
@@ -5261,18 +5281,17 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                     if (O.priority != prio) continue;
                     draw_object(slot, second_pass, -1, nullptr);
                     // Then what this object lifts: the earlier objects under
-                    // it, the one in front first. Unrotated lifters only: a
-                    // rotated one lifts only where its transform lands inside
-                    // the sprite, which a box cannot say.
-                    if (O.affine) continue;
+                    // it, the one in front first.
+                    const int ow = O.affine && O.double_size ? O.width * 2 : O.width;
+                    const int oh = O.affine && O.double_size ? O.height * 2 : O.height;
                     for (int from = prio + 1; from < 4; ++from) {
                         for (int j = 0; j < slot; ++j) {
                             const SceneObject& U = scene.objects[j];
                             if (!U.present || U.window || U.priority != from) continue;
                             const int uw = U.affine && U.double_size ? U.width * 2 : U.width;
                             const int uh = U.affine && U.double_size ? U.height * 2 : U.height;
-                            if (O.x >= U.x + uw || U.x >= O.x + O.width ||
-                                O.y >= U.y + uh || U.y >= O.y + O.height) continue;
+                            if (O.x >= U.x + uw || U.x >= O.x + ow ||
+                                O.y >= U.y + uh || U.y >= O.y + oh) continue;
                             draw_object(j, second_pass, slot, nullptr);
                         }
                     }

@@ -62,12 +62,14 @@ def pixels(a, b, most=12):
 
 
 class Pair:
-    def __init__(self, which, warm=900, pictures=0, name="", **more):
-        """pictures: compare them too, every so many frames. name: of the pictures it leaves where something differs."""
+    def __init__(self, which, warm=900, pictures=0, name="", card=False, **more):
+        """pictures: compare them too, every so many frames. card: those that the graphics card draws,
+        a frame behind the console's. name: of the pictures it leaves where something differs."""
         self.name, self.broken = name, False
         self.which, self.pictures, self.drawn, self.streak, self.unlike = which, pictures, 0, 0, []
         self.previous = self.last = b"", b""
-        if pictures:
+        self.card, self.seen = card and bool(pictures), None    # seen: the original's picture of the frame before
+        if pictures and not card:
             more["env"] = {**PLAIN, **(more.get("env") or {})}
         self.g = (game.Game if which == "tbs" else game.LostAge)(options=ORIGINAL_WAY, **more)
         self.o = (Original if which == "tbs" else OriginalLostAge)()
@@ -216,6 +218,7 @@ class Pair:
         """One frame in both. Returns the differences, [] when there are none, None when they cannot be compared now: one
         is in the middle of its work, or needed more refreshes for it."""
         self.g.run(1, keys)
+        self.seen = self.o.picture() if self.card else None
         self.chance = self.o.run(1, keys)["chances"] > 0
         self.frames += 1
         a = self.ram(self.g)
@@ -245,7 +248,7 @@ class Pair:
         if not self.pictures or self.frames - self.drawn < (1 if self.streak else self.pictures):
             return
         self.drawn = self.frames
-        off = set(pixels(self.g.picture(), self.o.picture()))
+        off = set(pixels(self.g.picture(), self.seen or self.o.picture()))
         if self.g.mode() == "menu":                         # the Quality of Life page has its own icon in place of Sleep's
             off = {(x, y) for x, y in off if not (60 <= x <= 82 and 68 <= y <= 90)}
         self.off = off & self.off if self.streak else off
@@ -257,14 +260,17 @@ class Pair:
             self.unlike.append((self.frames, self.g.room(), len(off), (min(xs), min(ys), max(xs), max(ys))))
             name = f"{self.name or self.which}-frame-{self.frames}"
             self.g.shot(name + "-here")
-            self.o.shot(name + "-original")
+            game.png(os.path.join(game.WORK, "out", game.plain(name) + "-original.png"), *(self.seen or self.o.picture()))
 
     def leap(self, keys, n):
         """n frames with the same keys in one go. True when nothing differs after them; else both are back at the start."""
         if not self.level or self.streak:
             return False
-        for x in (self.g, self.o):
-            x.run(n, keys)
+        self.g.run(n, keys)
+        if self.card:
+            self.o.run(n - 1, keys)
+            self.seen = self.o.picture()
+        self.o.run(1 if self.card else n, keys)
         a = self.ram(self.g)
         if not self.early and self.pc_g == REST[self.which]:
             b = self.ram(self.o)

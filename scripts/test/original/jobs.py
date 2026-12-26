@@ -189,14 +189,14 @@ def names(which, kinds):
     return [j for j in out if j[0] in kinds]
 
 
-def play(which, kind, what, frames, pictures, broken, title):
+def play(which, kind, what, frames, pictures, broken, title, card=False):
     """Plays one job and returns its Pair; both games are still open."""
     rng, more = random.Random(f"{which} {kind} {what}"), {}
     if kind == "story":
         from full import checkpoints
         base = next(b for n, _, b in checkpoints.checkpoints() if n == what)
         more["save"] = checkpoints.save_from(checkpoints.memory(base), os.path.join(game.WORK, "run", what + ".sav"))
-    pair = Pair(which, pictures=pictures, name=title, **more)
+    pair = Pair(which, pictures=pictures, name=title, card=card, **more)
     pair.broken = broken
     KINDS[kind](pair, what, rng, frames or FRAMES[kind])
     return pair
