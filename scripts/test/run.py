@@ -95,6 +95,12 @@ def engine():
         ok = case.get("status") == "run" and not any("SKIPPED" in line for line in text)
         rows.append(show(dict(name=case.get("name"), ok=ok, seconds=float(case.get("time") or 0),
                               detail="" if ok else "\n       ".join(text[-15:]) or "was not built or did not run")))
+    try:
+        import board_check
+        wrong = board_check.wrong()
+    except Exception:
+        wrong = [traceback.format_exc(limit=-2)]
+    rows.append(show(dict(name="scoreboard_tests", ok=not wrong, seconds=0, detail="\n       ".join(wrong))))
     for name in sorted(ENGINE_TESTS - {r["name"] for r in rows}):
         rows.append(show(dict(name=name, ok=False, seconds=0, detail="is no longer among the tests")))
     return rows
@@ -227,7 +233,7 @@ def about(found):
     def git(*args):
         return subprocess.run(["git", "-C", build.ROOT, *args], capture_output=True, text=True).stdout.strip()
     return dict(system=build.ON.capitalize() or f"{platform.system()} {platform.machine()}", commit=git("rev-parse", "HEAD"),
-                changed=bool(git("status", "--porcelain", "-uno")), code=code(), tests=board.test_files(),
+                changed=bool(git("status", "--porcelain", "-uno")), code=code(), tests=board.TESTS,
                 when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), roms={which: sha1(rom) for which, rom in found.items()})
 
 
@@ -256,7 +262,7 @@ def main(argv):
         print("\n".join(c[0] for which in NAMES for c in cases_of(which)))
         return 0
     signal.signal(signal.SIGTERM, lambda *_: (game.stop_all(), os._exit(1)))
-    start, held, found = time.time(), build.lock(), {}      # noqa: F841
+    start, held, found, begun = time.time(), build.lock(), {}, code()   # noqa: F841
     if a.what == "engine":
         rows = engine()
         a.work = build.OUT
@@ -298,7 +304,8 @@ def main(argv):
     bad = [r for r in rows if not r["ok"] and not r.get("known")]
     report = os.path.join(a.work, a.what + ".json")
     with open(report, "w", encoding="utf-8") as f:
-        json.dump(dict(about(found), what=a.what, rows=[shareable(r) for r in rows], other_program=bool(a.exe)), f, indent=1)
+        json.dump(dict(about(found), what=a.what, rows=[shareable(r) for r in rows],
+                       other_program=bool(a.exe) or begun != code()), f, indent=1)
     changed = subprocess.run(["git", "-C", HERE, "status", "--porcelain", "--", HERE], capture_output=True, text=True).stdout
     if changed.strip():
         print("Note: the tests themselves have uncommitted changes:\n" + changed.rstrip())

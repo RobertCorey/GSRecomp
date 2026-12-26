@@ -78,6 +78,9 @@ def test_files():
     return out
 
 
+TESTS = test_files()                                        # as they were when this program started: what it plays with
+
+
 def files_of(what, name):
     """The test files that a row of a report depends on."""
     if what == "engine":
@@ -216,18 +219,27 @@ def box(feature, which, where, rows):
                 failed=bad, missing=missing, checks=used)
 
 
-def now():
-    """The whole state, as written to state.json."""
-    collect()
-    code, files, features = run.code(), test_files(), rules()
-    store, rows = load(path_of(code), {}), {}
+def valid(store, files):
+    """{(set, system, game, name): result} of the results whose test files are as they were then."""
+    out = {}
     for key, r in store.items():
         what, where, name = key.split("|", 2)
         if all(files.get(f) == h for f, h in r["tests"].items()):
-            rows[(what, where, *plain(what, name))] = r
-    about = run.about({})
-    boxes = [dict(feature=f["name"], label=f["label"], game=which, system=where, **box(f, which, where, rows))
-             for f in features for where in SYSTEMS for which in run.NAMES]
+            out[(what, where, *plain(what, name))] = r
+    return out
+
+
+def boxes_of(features, rows):
+    return [dict(feature=f["name"], label=f["label"], game=which, system=where, **box(f, which, where, rows))
+            for f in features for where in SYSTEMS for which in run.NAMES]
+
+
+def now():
+    """The whole state, as written to state.json."""
+    collect()
+    code, features, about = run.code(), rules(), run.about({})
+    rows = valid(load(path_of(code), {}), test_files())
+    boxes = boxes_of(features, rows)
     stable, beta = ([b["state"] for b in boxes if b["label"] == w] for w in ("stable", "beta"))
     score = dict(stable=dict(passed=stable.count("pass"), failed=stable.count("fail"), untested=stable.count("untested"), of=len(stable)),
                  beta=dict(passed=beta.count("pass"), failed=beta.count("fail"), untested=beta.count("untested"), of=beta.count("pass") + beta.count("fail")))
@@ -243,7 +255,7 @@ def items(feature):
     return sorted(" ".join(map(str, s)) for s in feature["shown"] if s[1])
 
 
-def worse(state, old, agreed):
+def worse(state, old, agreed, features, files):
     """What stands in the way of keeping: (worse, not yet played with this code)."""
     bad, waiting = [], []
     here = {(b["feature"], b["game"], b["system"]): b for b in state["boxes"]}
@@ -255,7 +267,7 @@ def worse(state, old, agreed):
             bad.append(f"{key} passed when it was kept: {b['failed'][0]}")
         elif b["state"] == "untested":
             waiting.append(key)
-    features = {f["name"]: f for f in rules()}
+    features = {f["name"]: f for f in features}
     for name, was in old.get("features", {}).items():
         f = features.get(name)
         if name in agreed:
@@ -266,7 +278,6 @@ def worse(state, old, agreed):
             if f["label"] != was["label"]:
                 bad.append(f"{name} was {was['label']} and is {f['label']} now")
             bad += [f"{name} no longer asks for `{gone}`" for gone in was["shown"] if gone not in items(f)]
-    files = test_files()
     bad += [f"scripts/test/{f} " + ("changed" if f in files else "is gone") for f, h in old.get("tests", {}).items() if files.get(f) != h and f not in agreed]
     return bad, waiting
 
@@ -306,7 +317,11 @@ def table(state, more):
                 seen.add((text, b["system"], b["game"]))
                 out.append(f"FAIL {b['system']}, {run.NAMES[b['game']]}: {text}")
     if more:
-        out += [f"untested {b['feature']}, {b['system']}, {b['game']}: " + "; ".join(b["missing"]) for b in state["boxes"] if b["missing"]]
+        lacks = {}
+        for b in state["boxes"]:
+            for text in b["missing"]:
+                lacks.setdefault((b["feature"], text), []).append(f"{b['system']} {b['game']}")
+        out += [f"untested {f}: {text}: " + ("everywhere" if len(where) == len(SYSTEMS) * len(run.NAMES) else ", ".join(where)) for (f, text), where in lacks.items()]
     return "\n".join(out)
 
 
@@ -367,7 +382,7 @@ def main(argv):
     with open(os.path.join(FOLDER, "board.html"), "w", encoding="utf-8") as f:
         f.write(page(state))
     print(table(state, a.all))
-    bad, waiting = worse(state, old, set(a.agreed))
+    bad, waiting = worse(state, old, set(a.agreed), rules(), test_files())
     for text in bad:
         print("WORSE  " + text)
     if waiting:

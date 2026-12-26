@@ -43,7 +43,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: stable
 - Rule: It plays as the original does: walking, talk, menus, shops, fights, events, from New Game to the end. HP, items, coins, flags,
   positions and random numbers are the same after every frame.
-- Shown by: `game: travel`, `tbs game: opening`, `tla game: places`, `game: fight`, `original: rooms * x190`, `original: people * x190`,
+- Shown by: `tbs game: travel`, `tbs game: opening`, `tla game: places`, `game: fight`, `original: rooms * x190`, `original: people * x190`,
   `original: events * x190`, `original: menus * x190`, `original: battles * x370`, `tla original: ship * x64`,
   `tla original: recorded * x45`, `tbs full: playon: * x600`, `tbs full: bosses: * x70`, `tbs full: summons: * x48`,
   `tbs full: levels: * x12`, `tla full: playon: *`
