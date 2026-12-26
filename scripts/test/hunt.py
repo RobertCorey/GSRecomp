@@ -121,7 +121,7 @@ def play(which, rooms, entrance, jobs, found):
         for w in waits:
             w.result()
     with open(work + "/about.json", "w") as f:
-        json.dump(dict(rooms=rooms, entrance=entrance), f)
+        json.dump(dict(rooms=rooms, entrance=entrance, code=run.code()), f)
 
 
 def off(a, b):
@@ -199,6 +199,10 @@ def compare(which, jobs):
     with open(work + "/leads.txt", "w") as f:
         for _, room, out in sorted(bad, reverse=True):
             f.write(f"room {room}\n" + "".join(f"    {text}\n" for _, text in out))
+    about = json.load(open(work + "/about.json"))
+    about["leads"] = {str(room): [n for n, _ in out] for room, out in rows if out}
+    with open(work + "/leads.json", "w") as f:
+        json.dump(about, f)
     print(open(work + "/leads.txt").read())
     print(f"{len(rooms) - len(bad)} of {len(rooms)} rooms agree in every set-up. Leads: {work}/leads.txt")
 

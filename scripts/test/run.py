@@ -11,6 +11,7 @@
   run.py prove                  a change: what failed before it and passes after it, and that nothing else changed
   run.py compare A.json B.json  two reports of `game`, from two builds or computers: did both do exactly the same?
   run.py hunt rooms tbs|tla     looks for bugs nobody has reported: every room, in set-ups that must agree
+  run.py score [--keep]         bugs fixed with proof and rooms without a lead; says what got worse since it was last kept
   run.py diverge TEST           the first frame and address at which the two builds of `prove` part
 
 ROMs: --rom FILE (again for the second game), GSR_TEST_ROM, or the checkout's ROMs folder.
@@ -188,20 +189,33 @@ def compare(paths):
     return int(bool(bad))
 
 
+def code():
+    """One hash over the code under test, without these tests: was a result made with the code as it is now? The same
+    before and after a commit."""
+    names = subprocess.run(["git", "-C", build.ROOT, "ls-files", "-c", "-o", "--exclude-standard", "-z"], capture_output=True).stdout
+    key = hashlib.sha1()
+    for name in sorted(n for n in set(names.decode().split("\0")) if n and not n.startswith("scripts/test/")):
+        path = os.path.join(build.ROOT, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                key.update(name.encode() + b"\0" + hashlib.sha1(f.read()).digest())
+    return key.hexdigest()
+
+
 def about(found):
     """What a report says of where it was made. No name, path or game data."""
     def git(*args):
         return subprocess.run(["git", "-C", build.ROOT, *args], capture_output=True, text=True).stdout.strip()
     return dict(system=f"{platform.system()} {platform.machine()}", commit=git("rev-parse", "HEAD"),
-                changed=bool(git("status", "--porcelain", "-uno")), roms={which: sha1(rom) for which, rom in found.items()})
+                changed=bool(git("status", "--porcelain", "-uno")), code=code(), roms={which: sha1(rom) for which, rom in found.items()})
 
 
 def main(argv):
-    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt"):
+    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score"):
         import importlib
         return importlib.import_module(argv[0]).main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt"), metavar="what")
+    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
     ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order")

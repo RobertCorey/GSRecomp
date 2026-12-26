@@ -187,6 +187,8 @@ def main(argv):
     print(f"{words.count('same')} checks are exactly the same in both")
     for name in [r[1] for r in rows if r[0] in ("BROKE", "CHANGED")][:3]:
         print(f"Where it parts: run.py diverge \"{name}\"    pictures: {FOLDER}/before/moments and {FOLDER}/after/moments")
+    with open(os.path.join(FOLDER, "verdicts.json"), "w") as f:     # for run.py score
+        json.dump(dict(base=base, code=after["code"], verdicts={name: word for word, name, _ in rows}, whole=not a.only), f)
     good = "FIXED" in words and not {"BROKE", "CHANGED"} & set(words)
     print("PROVED: it fixes what failed and changes nothing else that is checked." + (f" Only {a.only!r} was played." if a.only else "") if good else
           "NOT PROVED: " + ("something else is not as it was." if {"BROKE", "CHANGED"} & set(words) else
