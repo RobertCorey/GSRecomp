@@ -108,6 +108,9 @@ bool sha1_file(const fs::path& path, std::string* out) {
     *out = hex;
     return true;
 #else
+    // Linux opens a folder like a file, and says it is 2^63 bytes long.
+    std::error_code ec;
+    if (fs::is_directory(path, ec)) return false;
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     if (!input) return false;
     std::vector<char> bytes(std::size_t(input.tellg()));

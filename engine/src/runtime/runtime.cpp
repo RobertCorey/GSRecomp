@@ -331,6 +331,14 @@ std::string resolve_config_path(const std::filesystem::path& base,
 
 bool read_file(const std::string& path, std::vector<uint8_t>* out,
                std::string* err) {
+#ifndef _WIN32
+    // Linux opens a folder like a file, and says it is 2^63 bytes long.
+    std::error_code ec;
+    if (std::filesystem::is_directory(path, ec)) {
+        if (err) *err = "is a folder, not a file: " + path;
+        return false;
+    }
+#endif
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f) {
         if (err) *err = "could not open " + path;

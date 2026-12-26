@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <thread>
 
 #if defined(__ANDROID__)
@@ -179,6 +180,14 @@ void FramePacer::wait_for_next_frame() {
 
 std::vector<unsigned char> read_file(const std::string& path, std::string* error) {
     std::vector<unsigned char> out;
+#ifndef _WIN32
+    // Linux opens a folder like a file, and says it is 2^63 bytes long.
+    std::error_code ec;
+    if (std::filesystem::is_directory(path, ec)) {
+        if (error) *error = "is a folder, not a file: " + path;
+        return out;
+    }
+#endif
     std::FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) {
         if (error) *error = "open failed: " + path;
