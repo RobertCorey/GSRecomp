@@ -39,6 +39,8 @@
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
 #  include <windows.h>
+#else
+#  include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -1571,7 +1573,12 @@ int main() {
     setenv("GBARECOMP_SELFHEAL_RAM", "1", 1);
 #endif
     const std::string cache_root =
-        (fs::temp_directory_path() / "gbarecomp_ram_heal_test_cache").string();
+        (fs::temp_directory_path() / ("gbarecomp_ram_heal_test_cache_" +
+#ifdef _WIN32
+         std::to_string(GetCurrentProcessId()))).string();
+#else
+         std::to_string(getpid()))).string();  // two checkouts may test at once
+#endif
     std::error_code ec;
     fs::remove_all(cache_root, ec);  // start clean every run
     const std::string frame_events =
@@ -1653,6 +1660,8 @@ int main() {
         std::printf("ram_heal_test: %d failure(s)\n", g_failures);
         return 1;
     }
+    gbarecomp::overlay_loader_shutdown();
+    fs::remove_all(cache_root, ec);
     std::printf("ram_heal_test: PASS\n");
     return 0;
 }
