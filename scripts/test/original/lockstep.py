@@ -17,11 +17,11 @@ REFRESHES = {"tbs": 0x03001800, "tla": 0x03001100}         # the game's count of
 REST = {"tbs": 0x08003324, "tla": 0x0801353A}              # here it waits for the next refresh, its frame's work done
 SEED = {"tbs": 0x03001CB4, "tla": 0x030011BC}
 LEFTOVERS = {"tbs": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)], "tla": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)]}
-# What goes by refreshes and not by frames of play: the sound, and the counts of refreshes.
+# What goes by refreshes and not by frames of play: the sound, the counts of refreshes, and how far a frame's work gets.
 BY_REFRESH = {"tbs": [(0x02003000, 0x02005000), (0x03000990, 0x030009B0), (0x03000DF8, 0x03001804), (0x03001CCC, 0x03001CD4), (0x03001D28, 0x03001D2C),
                       (0x03001E44, 0x03001E48), (0x03001B00, 0x03001B04)],
               "tla": [(0x02003000, 0x02007800), (0x03000990, 0x030009B0), (0x03000AE8, 0x03000D40), (0x03001100, 0x03001104),
-                      (0x030011D4, 0x030011DC), (0x03001138, 0x0300113C), (0x03001230, 0x03001234), (0x03001158, 0x0300117C), (0x03006FC0, 0x03007800)]}
+                      (0x030011D4, 0x030011DC), (0x03001138, 0x03001144), (0x03001184, 0x03001188), (0x03001230, 0x03001234), (0x03001158, 0x0300117C), (0x03006FC0, 0x03007800)]}
 # The list of save files: the recompiled game's has nine and its own autosave, so while it is open nothing is compared.
 FILE_BOX = {"tbs": (0x08020244, 0x080207C0), "tla": (0x08043CD8, 0x08044340)}
 QUALITY = struct.pack("<II", 0x514F4C4D, 0xFFFFFFFF ^ 0x514F4C4D)  # on the stack while its Quality of Life page, in place of Sleep, is open

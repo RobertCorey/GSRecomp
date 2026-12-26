@@ -3,6 +3,7 @@ same job is the same play every time.
 
   rooms     enters a room by number and walks, talks, opens menus and doors for a while
   people    walks up to everybody in a room and answers whatever they say: shops, inns, healers, talks
+  events    enters a room by another door with many story flags set, no real game's mixture, so that its scenes play
   menus     opens the menu with a whole party that has many levels, items, Psynergy and Djinn, and uses what it finds
   battles   fights a group of enemies with such a party
   story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint"""
@@ -14,10 +15,10 @@ import game
 
 from .lockstep import Pair
 
-ROOMS = {"tbs": range(3, 202), "tla": range(3, 325)}
-OWN = {"tla": {312}, "tbs": set()}                         # the battle arena: the recompiled game asks its own questions there
+ROOMS = {"tbs": range(3, 201), "tla": range(3, 325)}
+OWN = {"tla": {312}, "tbs": {190}}                         # the battle arenas: the link cable, and the recompiled game's own questions
 GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
-FRAMES = {"rooms": 2000, "people": 400, "menus": 2500, "battles": 1500, "story": 2000}
+FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "story": 2000}
 # A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
 SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189)],
          "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400)]}
@@ -91,12 +92,26 @@ def people(pair, room, rng, frames):
                 break
 
 
+def events(pair, room, rng, frames):
+    g = pair.g
+    pair.new_game(skip_opening=True)
+    share = rng.choice([.15, .5, .85])
+    flags = bytes(sum((rng.random() < share) << bit for bit in range(8)) for _ in range(0x180))
+    g.poke([(g.FLAGS + 0x80, flags)])                       # from 0x400 on; below are who has joined, Djinn and how the game runs
+    g.warp(room, rng.randrange(1, 9))
+    if not pair.together():
+        return
+    pair.play(talking(rng, frames // 3) + exploring(rng, frames - frames // 3))
+
+
 def party(g, rng):
     """What to write for a whole party of many levels, each with random items, Psynergy and Djinn."""
     tbs, put, out = g.which == "tbs", struct.pack, []
     many = 4 if tbs else 8
     order = list(range(many))
     rng.shuffle(order)
+    djinn = [(e, b) for e in range(4) for b in range(7 if tbs else 18)]
+    rng.shuffle(djinn)                                      # each has one owner, and nobody more than the game allows
     for i in range(many):
         at = g.UNITS + 332 * i
         out.append((at + 15, bytes([rng.choice([5, 20, 40, 60])])))
@@ -106,10 +121,8 @@ def party(g, rng):
         out.append((at + 0x58, b"".join(put("<I", rng.randrange(3, 390 if tbs else 700)) for _ in range(32))))     # Psynergy
         items = [rng.randrange(1, 60 if tbs else 100) | 0x200] + [rng.randrange(1, 268 if tbs else 460) for _ in range(14)]
         out.append((at + 0xD8, put("<15H", *items)))
-        djinn = [0] * 4
-        djinn[i % 4] = 0x7F if tbs else rng.randrange(1 << 17)
-        count = [bin(d).count("1") for d in djinn] * 2
-        out += [(at + 0xF8, put("<8I", *djinn, *djinn)), (at + 0x118, bytes(count))]
+        own = [sum(1 << b for e, b in djinn[i::many] if e == element) for element in range(4)]
+        out += [(at + 0xF8, put("<8I", *own, *own)), (at + 0x118, bytes([bin(d).count("1") for d in own] * 2))]
     return [(g.FLAGS, bytes([(1 << many) - 1])), (g.PARTY, bytes(order))], out
 
 
@@ -164,12 +177,12 @@ def story(pair, name, rng, frames):
         pair.play(["+".join(k for k, bit in game.KEYS.items() if m & bit) for m in masks] or exploring(rng, frames))
 
 
-KINDS = {f.__name__: f for f in (rooms, people, menus, battles, story)}
+KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, story)}
 
 
 def names(which, kinds):
     """[(kind, number or name)] of all there is."""
-    out = [(k, r) for k in ("rooms", "people", "menus") for r in ROOMS[which] if r not in OWN[which]] + [("battles", r) for r in GROUPS[which]]
+    out = [(k, r) for k in ("rooms", "people", "events", "menus") for r in ROOMS[which] if r not in OWN[which]] + [("battles", r) for r in GROUPS[which]]
     if which == "tbs" and "story" in kinds:
         from full import checkpoints
         out += [("story", n) for n, _, _ in checkpoints.checkpoints()]

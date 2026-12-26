@@ -187,6 +187,7 @@ uint32_t GbaBus::prefetch_word(uint32_t pc, bool thumb) const {
 uint8_t GbaBus::read8(uint32_t addr) {
     auto region = classify(addr);
     auto off    = resolve_offset(addr, region);
+    if (region == Region::Io && off >= kIoSize) region = Region::OpenBus;  // no register there
     switch (region) {
         case Region::Bios:
             if (bios_ && bios_access_enabled_)
@@ -239,6 +240,7 @@ uint8_t GbaBus::read8(uint32_t addr) {
 uint16_t GbaBus::read16(uint32_t addr) {
     auto region = classify(addr);
     auto off    = resolve_offset(addr, region);
+    if (region == Region::Io && off >= kIoSize) region = Region::OpenBus;  // no register there
     switch (region) {
         case Region::Bios:
             if (bios_ && bios_access_enabled_)
@@ -291,6 +293,7 @@ uint32_t GbaBus::read32(uint32_t addr) {
     auto region = classify(addr);
     auto off    = resolve_offset(addr, region);
     uint32_t v = 0;
+    if (region == Region::Io && off >= kIoSize) region = Region::OpenBus;  // no register there
     switch (region) {
         case Region::Bios:
             if (bios_ && bios_access_enabled_) {
