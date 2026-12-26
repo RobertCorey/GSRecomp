@@ -474,7 +474,7 @@ def main(argv):
     if a.what == "table":
         table(a.more)
         return 0
-    fuzz.SLOW = 240                                         # a busy computer and the checked build are no hang
+    fuzz.SLOW, game.LIMIT = 240, 10 ** 5                    # the checked build is slow; fuzz.Run.watched ends what hangs
     found = run.roms(a.rom)
     if a.what == "run":
         found = {w: r for w, r in found.items() if not a.more or w in a.more}
