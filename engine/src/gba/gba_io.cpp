@@ -702,6 +702,37 @@ void GbaIo::warn_unhandled(uint32_t off, uint32_t value, bool is_write, uint8_t 
 // Reads
 // ─────────────────────────────────────────────────────────────────────
 
+namespace {
+
+// What a register gives back of what was written to it. Unused bits read as 0, and
+// so do the ones that can only be written (sound length and frequency, DMA count).
+// Registers that can only be written as a whole are not in here.
+uint16_t readable_bits(uint32_t off) {
+    switch (off & ~1u) {
+        case 0x008: case 0x00A: return 0xDFFFu;  // BG0CNT, BG1CNT
+        case 0x048: case 0x04A: return 0x3F3Fu;  // WININ, WINOUT
+        case 0x050: return 0x3FFFu;              // BLDCNT
+        case 0x052: return 0x1F1Fu;              // BLDALPHA
+        case 0x060: return 0x007Fu;              // SOUND1CNT_L
+        case 0x062: case 0x068: return 0xFFC0u;  // SOUND1CNT_H, SOUND2CNT_L
+        case 0x064: case 0x06C: case 0x074: return 0x4000u;  // SOUNDxCNT_X, SOUND2CNT_H
+        case 0x070: return 0x00E0u;              // SOUND3CNT_L
+        case 0x072: return 0xE000u;              // SOUND3CNT_H
+        case 0x078: return 0xFF00u;              // SOUND4CNT_L
+        case 0x07C: return 0x40FFu;              // SOUND4CNT_H
+        case 0x080: return 0xFF77u;              // SOUNDCNT_L
+        case 0x082: return 0x770Fu;              // SOUNDCNT_H
+        case 0x0B8: case 0x0C4: case 0x0D0: case 0x0DC: return 0u;  // DMAxCNT_L
+        case 0x0BA: case 0x0C6: case 0x0D2: return 0xF7E0u;  // DMA0-2CNT_H
+        case 0x0DE: return 0xFFE0u;              // DMA3CNT_H
+        case 0x102: case 0x106: case 0x10A: case 0x10E: return 0x00C7u;  // TMxCNT_H
+        case 0x132: return 0xC3FFu;              // KEYCNT
+        default: return 0xFFFFu;
+    }
+}
+
+}  // namespace
+
 uint8_t GbaIo::read8(uint32_t off) {
     if (off >= kIoSize) { warn_unhandled(off, 0, false, 1); return 0; }
     // POSTFLG: low bit is the boot flag, as last written (0 on cold boot).
@@ -724,7 +755,7 @@ uint8_t GbaIo::read8(uint32_t off) {
         if (ppu_->vcount() == target) flags |= 0x04u;
         return (base & 0xF8u) | flags;
     }
-    return io_[off];
+    return io_[off] & static_cast<uint8_t>(readable_bits(off) >> (off & 1u) * 8u);
 }
 
 uint16_t GbaIo::read16(uint32_t off) {
@@ -745,7 +776,7 @@ uint16_t GbaIo::read16(uint32_t off) {
         int timer = static_cast<int>((off - 0x100u) / 4u);
         return timer_counter_[timer];
     }
-    return load_u16(&io_[off]);
+    return load_u16(&io_[off]) & readable_bits(off);
 }
 
 uint32_t GbaIo::read32(uint32_t off) {

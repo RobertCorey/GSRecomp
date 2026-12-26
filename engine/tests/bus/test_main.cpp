@@ -688,6 +688,25 @@ void test_host_section() {
     for (const std::string& path : {without, with}) std::filesystem::remove(path, ec);
 }
 
+// The Lost Age keeps the blend register's value while it shows a picture; the
+// bits the console does not have must not come back with it.
+void test_unused_register_bits_read_as_zero() {
+    gba::GbaIo io;
+    struct { uint32_t off; uint16_t expect; } reads[] = {
+        {0x008, 0xDFFF}, {0x00C, 0xFFFF}, {0x048, 0x3F3F}, {0x04A, 0x3F3F},
+        {0x050, 0x3FFF}, {0x052, 0x1F1F}, {0x064, 0x4000}, {0x0C4, 0x0000},
+        {0x132, 0xC3FF},
+    };
+    for (const auto& r : reads) {
+        io.write16(r.off, 0xFFFFu);
+        check_eq("unused_bits", "read16", io.read16(r.off), r.expect);
+        check_eq("unused_bits", "read8 low", io.read8(r.off), r.expect & 0xFFu);
+        check_eq("unused_bits", "read8 high", io.read8(r.off + 1u), r.expect >> 8);
+    }
+    check_eq("unused_bits", "raw keeps what was written",
+             static_cast<uint16_t>(io.raw()[0x50] | io.raw()[0x51] << 8), 0xFFFFu);
+}
+
 }  // namespace
 
 int main() {
@@ -711,6 +730,7 @@ int main() {
     test_mem_cost_table_tracks_waitcnt();
     test_fast_ewram_write_observer();
     test_ram_image_common_bus_writer();
+    test_unused_register_bits_read_as_zero();
     if (failures) {
         std::printf("\n%d failure(s)\n", failures);
         return 1;
