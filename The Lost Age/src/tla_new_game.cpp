@@ -447,6 +447,9 @@ const gsr::run_sheet::Game& sheet_game() {
     return g;
 }
 
+// The entries a question holds the game at.
+const std::uint32_t kNamingPc = TLA_ROM(0x080382F8u), kImportQuestionPc = TLA_ROM(0x08038040u), kOpeningRequestPc = TLA_ROM(0x080D2AA4u);
+
 gsr::new_game::Flow g_flow;
 bool g_transferred = false;       // data from Golden Sun: no randomizing, no challenge
 unsigned long long g_row_since = 0;
@@ -1103,6 +1106,42 @@ void tla_new_game_reset() {
     g_names = Names::Unasked;
     rw::reset();
     gsr::name_scroll::reset();
+}
+
+// The question and the choices still to be done, for a savestate. The answers given before the transfer question
+// (g_chosen) do not go in: without them they are asked at the usual place.
+gsr::HeldQuestion tla_new_game_held_question() {
+    gsr::HeldQuestion q;
+    if (g_hold == Hold::Resuming) q.wait = q.kResuming;
+    else if (g_hold == Hold::Waiting) q.wait = flow_open() ? q.kOpen : q.kAnswered;
+    q.pc = g_hold_pc;
+    std::copy_n(g_args, 4, q.args.begin());
+    q.back = g_return;
+    q.names = static_cast<std::uint8_t>(g_names);
+    q.pending = static_cast<std::uint8_t>(g_skip_opening_pending | g_levels_pending << 1 | g_weapons_pending << 2 |
+                                          g_before_import << 3 | g_imported_run_set << 4);
+    if (g_imported_run_set) q.run = g_imported_run;
+    return q;
+}
+// A state was loaded (after tla_new_game_reset): ask an open question again, from its first page.
+void tla_new_game_take_held_question(const gsr::HeldQuestion& q) {
+    g_names = static_cast<Names>(q.names);
+    g_skip_opening_pending = q.pending & 1u;
+    g_levels_pending = q.pending & 2u;
+    g_weapons_pending = q.pending & 4u;
+    g_imported_run_set = q.pending & 16u;
+    if (g_imported_run_set) g_imported_run = q.run;
+    const bool naming = q.pc == kNamingPc;
+    if (q.wait == q.kNone || (!naming && q.pc != kImportQuestionPc && q.pc != kOpeningRequestPc)) return;
+    std::copy_n(q.args.begin(), 4, g_args);
+    g_return = q.back;
+    g_hold_pc = q.pc;
+    g_before_import = q.pending & 8u;
+    if (q.wait == q.kOpen) {
+        open_flow(naming);
+        g_early = g_before_import;
+    }
+    g_hold = q.wait == q.kResuming ? Hold::Resuming : Hold::Waiting;
 }
 
 // Fresh-only choices: a randomizer or a challenge

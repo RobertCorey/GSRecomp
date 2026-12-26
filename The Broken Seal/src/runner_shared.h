@@ -26,6 +26,7 @@
 #include "obj_recorder.h"
 #include "relocatable_identity.h"
 #include "relocatable_writer_policy.h"
+#include "../../shared_game/held_question.h"
 #include "../../shared_game/settings_help.h"
 #include "../../shared_game/custom_battle_panel.h"
 #include "../../shared_game/field_psynergy_options.h"
@@ -408,6 +409,8 @@ extern std::uint16_t g_cheat_window_palette[16];
 extern bool g_cheat_window_palette_known;
 extern bool g_hard_prompt_open;
 extern QuestionHold g_question_hold;
+gsr::HeldQuestion held_question();
+void take_held_question(const gsr::HeldQuestion& q);
 extern SeamlessPhase g_seamless_phase;
 extern const gbarecomp::GameOptionSwitch kGameSwitches[];
 extern const int kGameSwitchCount;

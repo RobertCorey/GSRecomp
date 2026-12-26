@@ -7280,6 +7280,7 @@ struct RoomBehindMenu {
     std::shared_ptr<gsr::GpuFieldCapture> world;
 };
 RoomBehindMenu g_loaded_room;
+gsr::HeldQuestion g_loaded_question;
 
 void save_room_behind_menu(gbarecomp::debug::SnapshotWriter& w) {
     namespace rb = gsr::room_behind_menu;
@@ -7299,12 +7300,14 @@ void save_room_behind_menu(gbarecomp::debug::SnapshotWriter& w) {
     const gba::GbaBus* bus = gbarecomp::active_bus();
     const bool covered = bus && (game_window_open() || (bus->io().raw()[0] & 7u) != 2u);
     rb::write_world(w, covered ? g_world_hold.settled() : nullptr);
+    held_question().write(w);
 }
 
 // Null: the state has none.
 void load_room_behind_menu(gbarecomp::debug::SnapshotReader* r) {
     namespace rb = gsr::room_behind_menu;
     g_loaded_room = {};
+    g_loaded_question = {};
     if (!r || r->u32() != rb::kVersion) return;
     RoomBehindMenu in;
     if (r->boolean()) {
@@ -7317,6 +7320,7 @@ void load_room_behind_menu(gbarecomp::debug::SnapshotReader* r) {
     }
     in.world = rb::read_world<gsr::GpuFieldCapture>(*r);
     if (r->ok()) g_loaded_room = std::move(in);
+    g_loaded_question = gsr::HeldQuestion::read(*r);
 }
 
 // From the savestate-load hook: the loaded game is in memory.
@@ -9080,8 +9084,7 @@ int main(int argc, char** argv) {
         gsr::custom_battle::tbs::reset();
         gsr::random_weapons::tbs::reset();
         gsr::name_scroll::reset();
-        g_hard_prompt_open = false;
-        g_question_hold = QuestionHold::Off;
+        take_held_question(g_loaded_question);
         gsr::intro_music::choices.on_load();
         gsr::intro_music::music.update(true);
         g_gpu_readback.invalidate();
@@ -9089,7 +9092,6 @@ int main(int argc, char** argv) {
         take_loaded_room();
         g_gpu_field_capture.reset();
         g_settings_screen_text = false;
-        g_hard_prompt_open = false;
         g_seamless_phase = SeamlessPhase::Off;
         gbarecomp::set_screen_veil(false, true);
         // The camera inset keys off the map number taken at the last room

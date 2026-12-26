@@ -379,6 +379,36 @@ void question_hold_frame_entry() {
     g_question_hold = QuestionHold::Resuming;
 }
 
+// The question and the choices still to be done, for a savestate.
+gsr::HeldQuestion held_question() {
+    gsr::HeldQuestion q;
+    if (g_question_hold == QuestionHold::Resuming) q.wait = q.kResuming;
+    else if (g_question_hold == QuestionHold::Waiting) q.wait = g_hard_prompt_open ? q.kOpen : q.kAnswered;
+    q.pc = g_question_pc;
+    std::copy_n(g_question_args, 4, q.args.begin());
+    q.back = g_question_return;
+    q.names = static_cast<std::uint8_t>(g_names);
+    q.pending = static_cast<std::uint8_t>(g_skip_opening_pending | g_challenge_levels_pending << 1 |
+                                          g_random_weapons_pending << 2);
+    return q;
+}
+// A state was loaded: ask an open question again, from its first page.
+void take_held_question(const gsr::HeldQuestion& q) {
+    const bool naming = q.pc == GS_ROM(0x08020BD8u);
+    g_hard_prompt_open = false;
+    g_question_hold = QuestionHold::Off;
+    g_names = static_cast<Names>(q.names);
+    g_skip_opening_pending = q.pending & 1u;
+    g_challenge_levels_pending = q.pending & 2u;
+    g_random_weapons_pending = q.pending & 4u;
+    if (q.wait == q.kNone || (!naming && q.pc != gsr::hard_mode::kNewGameEntryPc)) return;
+    std::copy_n(q.args.begin(), 4, g_question_args);
+    g_question_return = q.back;
+    g_question_pc = q.pc;
+    if (q.wait == q.kOpen) prompt_open(naming);
+    g_question_hold = q.wait == q.kResuming ? QuestionHold::Resuming : QuestionHold::Waiting;
+}
+
 SeamlessPhase g_seamless_phase = SeamlessPhase::Off;
 }  // namespace gsr_runner
 namespace {

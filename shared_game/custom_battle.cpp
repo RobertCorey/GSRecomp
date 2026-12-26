@@ -816,6 +816,12 @@ void on_entry(std::uint32_t pc) {
         g_in_picker = false;
         return;
     }
+    if (pc == g_game.wait_frames_pc && lr == g_game.menu_wait_return &&
+        g_cpu.R[g_game.menu_key_reg] == g_game.menu_keys_blind) {
+        // A savestate made with the panel up: the panel is gone, and her menu would stay blind for good. It gets its keys back,
+        // and answers as her own "battle a monster?": Yes asks the questions again, No leaves.
+        g_cpu.R[g_game.menu_key_reg] = g_game.menu_keys_live;
+    }
     if (p.skip_select_sound && pc == g_game.sound_pc && lr == g_game.menu_select_return &&
         g_cpu.R[0] == kSelectSound) {
         p.skip_select_sound = false;

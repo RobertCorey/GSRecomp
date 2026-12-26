@@ -573,6 +573,7 @@ struct RoomBehindMenu {
     std::shared_ptr<Capture> world;
 };
 RoomBehindMenu g_loaded_room;
+gsr::HeldQuestion g_loaded_question;
 
 bool window_open_now(gba::GbaBus* bus) {
     return game_window_open(bus, std::vector<std::uint8_t>(bus->io().raw(),
@@ -603,12 +604,14 @@ void save_room_behind_menu(gbarecomp::debug::SnapshotWriter& w) {
     gba::GbaBus* bus = gbarecomp::active_bus();
     const bool covered = bus && (window_open_now(bus) || (bus->io().raw()[0] & 7u) != 2u);
     rb::write_world(w, covered ? g_world_hold.settled() : nullptr);
+    tla_new_game_held_question().write(w);
 }
 
 // Null: the state has none.
 void load_room_behind_menu(gbarecomp::debug::SnapshotReader* r) {
     namespace rb = gsr::room_behind_menu;
     g_loaded_room = {};
+    g_loaded_question = {};
     if (!r || r->u32() != rb::kVersion) return;
     RoomBehindMenu in;
     if (r->boolean()) {
@@ -631,6 +634,7 @@ void load_room_behind_menu(gbarecomp::debug::SnapshotReader* r) {
     }
     in.world = rb::read_world<Capture>(*r);
     if (r->ok()) g_loaded_room = std::move(in);
+    g_loaded_question = gsr::HeldQuestion::read(*r);
 }
 
 // From the savestate-load hook: the loaded game is in memory.
@@ -1029,6 +1033,8 @@ void tla_install_gpu_field() {
         gsr::autosave::reset();
         tla_save_files_reset();
         tla_new_game_reset();
+        tla_new_game_take_held_question(g_loaded_question);
+        tla_gs_save_import_reset();
         tla_sprite_memory_restore();
         tla_widescreen_on_savestate_load();
     });
