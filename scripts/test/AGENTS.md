@@ -8,6 +8,7 @@ open. Details for people: `README.md` here.
 | know whether you can build and test here | `doctor` |
 | check a change to engine, launcher or tools | `engine` |
 | check a change to a game, the engine or `shared_game` | `game` |
+| check a change to the window, input, full screen, the F1 menu or quitting | `window` (Mac only), or one part: `window "tbs quitting"` |
 | see what a player sees | `play start tbs` or `tla`, then `play press "U*80 SE"`, `play look`; open the picture it names |
 | find where the game keeps a number | `play find 77`, change it in the game, `play narrow 71` |
 | know what code is running | `play where` |

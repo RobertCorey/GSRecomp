@@ -2052,6 +2052,9 @@ std::function<bool()> g_frame_present_hook;
 // monitor from becoming the guest clock while avoiding a sleep on the IRQ
 // stack itself.
 extern "C" uint32_t g_runtime_frame_pace_pending = 0;
+// Set by the frame hook when the runner must regain control at a clean dispatch
+// boundary (a savestate load); the runner clears it.
+extern "C" uint32_t g_runtime_frame_unwind_request = 0;
 // Sticky quit: once the present hook requests exit, EVERY subsequent yield must
 // unwind (return true) so the guest's whole host call stack pops back to the
 // runner; one return only frees one frame. Cleared when a hook is (re)set.
@@ -2061,6 +2064,13 @@ void runtime_set_frame_present_hook(std::function<bool()> h) {
     g_frame_present_hook = std::move(h);
     g_frame_present_quit = false;
     g_runtime_frame_pace_pending = 0;
+}
+
+// The frame hook wants the runner back (a savestate load is waiting). A host
+// call into the guest cannot be unwound, so the hook's next frame asks again.
+static std::uint32_t g_guest_call_depth = 0;
+static bool frame_unwind_requested(void) {
+    return g_runtime_frame_unwind_request && g_guest_call_depth == 0u;
 }
 
 // Decides whether the guest must yield; runtime_should_yield() below turns a
@@ -2098,7 +2108,7 @@ static bool runtime_should_yield_decide(void) {
         bool quit = g_frame_present_hook();
         g_frame_present_in_progress = false;
         if (quit) g_frame_present_quit = true;
-        return quit;
+        return quit || frame_unwind_requested();
     }
 
     bool halted = bus && bus->io().halted();
@@ -2129,7 +2139,7 @@ static bool runtime_should_yield_decide(void) {
                 // An active IRQ must reach its guest iret before the host can
                 // unwind for quit. The callback defers that decision.
                 if (!in_irq && quit) g_frame_present_quit = true;
-                return !in_irq && quit;
+                return !in_irq && (quit || frame_unwind_requested());
             }
             return true;
         }
@@ -2199,7 +2209,6 @@ extern "C" void runtime_idle_while_halted(void) {
 // gbarecomp::guest_call / guest_return_now (runtime.h). While a host call
 // runs, nothing unwinds the guest: a HALT is waited out in place and frame
 // yields are skipped (the windowed runner still presents in place).
-static std::uint32_t g_guest_call_depth = 0;
 static bool g_return_now = false;
 static std::uint32_t g_return_now_pc = 0;
 static std::uint32_t g_return_now_value = 0;

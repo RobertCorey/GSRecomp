@@ -19,6 +19,7 @@ passed. 1: something failed. 3: it could not run. `--only fight` runs the checks
 | `engine` | builds the engine, the launcher and the ROM tools; runs every CTest test, with the recompiled processor tests of [gba-tests](https://github.com/jsmolka/gba-tests) (MIT, fetched once) | about 1 minute from nothing, then half a minute |
 | `game` | builds the games and plays: New Game, the world map, a town, the menu, a random fight, saving and Continue, a savestate, sound, the wide views, and a check for each old bug | 5 minutes from nothing, then 1 |
 | `full` | also plays The Broken Seal from recorded checkpoints through the whole story: every place, boss, summon, level-ups | 35 minutes; 19 at one size (`--only 480x320`) |
+| `window` | Mac only: both games in a real window, started as the launcher starts them: keys, a controller, full screen, sizes, view sizes, the F1 menu, pauses, quitting, a minute of steady play. `window keyboard` runs one check, `--launcher APP` adds the launcher of a packaged app | 20 minutes; leave its windows alone |
 
 Times are from an 18-core Mac. `full` needs `--checkpoints DIR`, a folder of savestates and recorded presses. They hold game data and
 are not in this repository.

@@ -65,6 +65,11 @@
 #include <windows.h>
 #include <dwmapi.h>
 #endif
+#if defined(__APPLE__)
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <SDL_syswm.h>
+#endif
 #if defined(__ANDROID__)
 #include "android_display.h"
 #endif
@@ -504,6 +509,8 @@ struct Backend {
     ConfigUiState  cfg{};
     bool           cfg_ready = false;
     uint16_t       menu_held_keys = 0; // menu presses wait for release before gameplay
+    uint16_t       tapped_keys = 0;    // just pressed, even if already let go (see pump())
+    uint64_t       tapped_frame = 0;   // the guest frame of that press
     SDL_GameController* pad = nullptr;    // first attached controller
     int            pad_bind[10];          // SDL_GameControllerButton per bit
     int            pad_bind_alt[10] = {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
@@ -519,6 +526,7 @@ struct Backend {
     int          scale = 3;             // current integer window scale
     bool         fullscreen = false;
     bool         preferred_fullscreen = false;
+    uint32_t     fullscreen_set_ms = 0; // when set_fullscreen last changed it
     // The window came from give_window(): never destroyed here, and its
     // size, position and fullscreen state are not changed automatically.
     bool         given_window = false;
@@ -2662,6 +2670,7 @@ void HostWindow::set_fullscreen(bool on) {
     if (SDL_SetWindowFullscreen(b->window,
                                 on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0) == 0) {
         b->fullscreen = on;
+        b->fullscreen_set_ms = SDL_GetTicks();
         // Record which panel/mode the cadence data now runs on.
         log_display_mode(b->window, on ? "fullscreen" : "windowed");
     }
@@ -3524,6 +3533,15 @@ HostWindow::Events HostWindow::pump() {
         if (autoopen && !applied) { applied = true; config_ui_set_visible(true); }
     }
 
+#if !defined(__ANDROID__)
+    // The system can change fullscreen without us (macOS's green button and
+    // View menu, a window manager's key). Follow the window, or the next
+    // toggle would ask for the state it is already in and do nothing. Not
+    // right after our own change: some systems animate into it.
+    if (SDL_GetTicks() - b->fullscreen_set_ms > 2000u)
+        b->fullscreen = (SDL_GetWindowFlags(b->window) & SDL_WINDOW_FULLSCREEN) != 0;
+#endif
+
     // Publish current host state into the UI before it draws, so the widgets
     // show what is actually in effect rather than a stale copy.
     //
@@ -3857,6 +3875,22 @@ HostWindow::Events HostWindow::pump() {
             b->pad = open_first_controller();
             if (b->pad) controller_connected(b);
         }
+        // One pressed and let go between two readings of the keys (a quick tap
+        // in a slow frame) would be lost: hold it until the guest has had a
+        // whole frame to read it.
+        const uint16_t tapped_before = b->tapped_keys;
+        if (e.type == SDL_KEYDOWN && e.key.repeat == 0) {
+            for (int bit = 0; bit < 10; ++bit)
+                if (b->bind_sc[bit] != SDL_SCANCODE_UNKNOWN &&
+                    b->bind_sc[bit] == e.key.keysym.scancode)
+                    b->tapped_keys |= static_cast<uint16_t>(1u << bit);
+        } else if (e.type == SDL_CONTROLLERBUTTONDOWN && b->pad &&
+                   e.cbutton.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(b->pad))) {
+            for (int bit = 0; bit < 10; ++bit)
+                if (b->pad_bind[bit] == e.cbutton.button || b->pad_bind_alt[bit] == e.cbutton.button)
+                    b->tapped_keys |= static_cast<uint16_t>(1u << bit);
+        }
+        if (b->tapped_keys != tapped_before) b->tapped_frame = b->cfg.guest_frame;
         if (e.type == SDL_QUIT) {
             ev.quit = true;
         } else if (e.type == SDL_WINDOWEVENT &&
@@ -3899,6 +3933,14 @@ HostWindow::Events HostWindow::pump() {
                     if (hb.key == SDLK_UNKNOWN || hb.key != sym ||
                         !hotkey_mods_ok(hb, mods))
                         continue;
+                    // Alt+Return is not also Start for the game.
+                    if (hb.mods) {
+                        for (int bit = 0; bit < 10; ++bit)
+                            if (b->bind_sc[bit] == e.key.keysym.scancode) {
+                                b->tapped_keys &= static_cast<uint16_t>(~(1u << bit));
+                                b->menu_held_keys |= static_cast<uint16_t>(1u << bit);
+                            }
+                    }
                     fire_hotkey(h, b, ev);
                 }
             }
@@ -3940,6 +3982,28 @@ HostWindow::Events HostWindow::pump() {
     }
     if (ev.quit && game_option_get(kOptionConfirmQuit, 1) != 0) {
         if (b->cfg_ready) {
+            // Quit from the Dock or taskbar while minimized or hidden: the
+            // game stops for an answer, so the question must be seen.
+            if (b->cfg.quit_confirmation != Confirmation::Open) {
+                if (SDL_GetWindowFlags(b->window) & SDL_WINDOW_MINIMIZED)
+                    SDL_RestoreWindow(b->window);
+#if defined(__APPLE__)
+                // Raising a window leaves a hidden app hidden, and macOS may
+                // refuse to bring an app to the front that the player is not
+                // using: unhide it and put the window in front of the others.
+                using Send = id (*)(id, SEL);
+                const auto send = reinterpret_cast<Send>(objc_msgSend);
+                send(send(reinterpret_cast<id>(objc_getClass("NSApplication")),
+                          sel_registerName("sharedApplication")),
+                     sel_registerName("unhideWithoutActivation"));
+                SDL_SysWMinfo info;
+                SDL_VERSION(&info.version);
+                if (SDL_GetWindowWMInfo(b->window, &info) && info.subsystem == SDL_SYSWM_COCOA)
+                    send(reinterpret_cast<id>(info.info.cocoa.window),
+                         sel_registerName("orderFrontRegardless"));
+#endif
+                SDL_RaiseWindow(b->window);
+            }
             b->cfg.quit_dont_ask_again = false;
             b->cfg.quit_confirmation = Confirmation::Open;
             ev.quit = false;
@@ -4039,6 +4103,8 @@ HostWindow::Events HostWindow::pump() {
         if (fire_phase && hotkey_held(b, b->hotkeys[HK_AUTOFIRE_B], ks))
             keys &= static_cast<uint16_t>(~(1u << 1));
     }
+    if (b->cfg.guest_frame - b->tapped_frame > 1u) b->tapped_keys = 0;
+    keys &= static_cast<uint16_t>(~b->tapped_keys);
     // In particular, closing with controller B must not also cancel in-game.
     ev.host_keyinput = keys;
     const uint16_t held = static_cast<uint16_t>(~keys & 0x03FFu);
