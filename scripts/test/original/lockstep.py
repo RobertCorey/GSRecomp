@@ -77,6 +77,7 @@ class Pair:
         self.parts = [self.stretches(LEFTOVERS[which]), self.stretches(LEFTOVERS[which] + BY_REFRESH[which])]
         self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
         self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
+        self.shut = -99                                     # when the last of those pages was left
         self.slower = []                                    # refreshes the recompiled game needed more, each time they came apart
         self.pc_g = self.pc_o = self.sp_g = 0
 
@@ -225,6 +226,7 @@ class Pair:
             return []
         if self.boxed:
             self.boxed = not self.together()
+            self.shut = self.frames
             return []
         b = self.ram(self.o)
         self.previous, self.last = self.last, (a, b)
@@ -244,6 +246,8 @@ class Pair:
             return
         self.drawn = self.frames
         off = set(pixels(self.g.picture(), self.o.picture()))
+        if self.g.mode() == "menu":                         # the Quality of Life page has its own icon in place of Sleep's
+            off = {(x, y) for x, y in off if not (60 <= x <= 82 and 68 <= y <= 90)}
         self.off = off & self.off if self.streak else off
         self.streak = self.streak + 1 if self.off else 0
         if self.streak == 8:
@@ -319,7 +323,7 @@ class Pair:
                 if self.level and self.pc_g == REST[self.which]:
                     self.look()
                 continue
-            if d and not self.kept(d) and (self.chance or self.off_the_stack(d)):
+            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or self.frames - self.shut < 9):
                 self.blips.append((self.frames, self.g.room(), d))
                 self.together()
                 self.level = False
@@ -334,7 +338,7 @@ class Pair:
                 if again == []:
                     self.blips.append((at, self.g.room(), d))
                     continue
-                if again is None and sound:
+                if sound:                                   # each has its own clock for it: no two runs give a note the same channel
                     d = None
             late = None if d else self.catch_up(k)
             wrong = d or (self.kept(late) if late is not None else [(0, 0, 0, 0)])  # they never met again
