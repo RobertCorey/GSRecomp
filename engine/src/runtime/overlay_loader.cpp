@@ -930,11 +930,13 @@ bool parse_cache_filename(const std::string& fn, uint32_t* pc, uint32_t* crc,
     if (fn[8] != '_' || fn[17] != '_') return false;
     const char mode = fn[18];
     if (mode != 'a' && mode != 't') return false;
+    // Named, because strtoul's end pointer points into them.
+    const std::string pc_text = fn.substr(0, 8), crc_text = fn.substr(9, 8);
     char* endp = nullptr;
-    *pc = static_cast<uint32_t>(std::strtoul(fn.substr(0, 8).c_str(), &endp, 16));
-    if (!endp || *endp != '\0') return false;
-    *crc = static_cast<uint32_t>(std::strtoul(fn.substr(9, 8).c_str(), &endp, 16));
-    if (!endp || *endp != '\0') return false;
+    *pc = static_cast<uint32_t>(std::strtoul(pc_text.c_str(), &endp, 16));
+    if (*endp != '\0') return false;
+    *crc = static_cast<uint32_t>(std::strtoul(crc_text.c_str(), &endp, 16));
+    if (*endp != '\0') return false;
     *thumb = (mode == 't');
     return true;
 }
