@@ -731,6 +731,9 @@ struct PreReadBus : armv4t::Bus {
     uint32_t access_cycles(uint32_t a, uint8_t w, bool s) const override {
         return raw->access_cycles(a, w, s);
     }
+    int32_t prefetch_stall(int32_t wait, uint32_t pc) override {
+        return raw->prefetch_stall(wait, pc);
+    }
 };
 
 // runtime_bridge_interpret: the core that interprets a missed subtree. It is
@@ -1225,6 +1228,9 @@ struct ForceInterpBus : armv4t::Bus {
     }
     uint32_t access_cycles(uint32_t a, uint8_t w, bool s) const override {
         return raw->access_cycles(a, w, s);
+    }
+    int32_t prefetch_stall(int32_t wait, uint32_t pc) override {
+        return raw->prefetch_stall(wait, pc);
     }
 };
 }  // namespace

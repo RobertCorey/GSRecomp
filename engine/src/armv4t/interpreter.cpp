@@ -452,14 +452,21 @@ bool is_priv_non_system(uint8_t mode) {
 // Main step
 // ─────────────────────────────────────────────────────────────────────
 
+static bool is_load(IrOp op) {
+    return op == IrOp::LDR || op == IrOp::LDRB || op == IrOp::LDRH ||
+           op == IrOp::LDRSB || op == IrOp::LDRSH;
+}
+
 Interpreter::Result Interpreter::step(CPUState& cpu, Bus& bus, const Instr& i,
                                       uint32_t* cycles_out) {
+    const uint32_t insn_pc = cpu.R[15];
+    const uint8_t insn_width = i.thumb ? 2 : 4;
     // Condition check first.
     if (!cond_passes(i.cond, cpu.cpsr)) {
         // Auto-advance and report Normal. A condition-failed
         // instruction still costs 1S for its fetch.
         cpu.R[15] += i.thumb ? kThumbInsnBytes : kArmInsnBytes;
-        if (cycles_out) *cycles_out = 1;
+        if (cycles_out) *cycles_out = bus.access_cycles(insn_pc, insn_width, true);
         return Result::Normal;
     }
 
@@ -476,6 +483,7 @@ Interpreter::Result Interpreter::step(CPUState& cpu, Bus& bus, const Instr& i,
     // pipeline-refill surcharge for PC-writing non-branch ops.
     uint32_t mem_cycles = 0;
     uint32_t extra_cycles = 0;
+    bool data_on_cart = false;  // the data came over the cartridge bus itself
 
     switch (i.op) {
         // ── Data processing ────────────────────────────────────────
@@ -662,6 +670,7 @@ Interpreter::Result Interpreter::step(CPUState& cpu, Bus& bus, const Instr& i,
                     access_w = 4; break;
             }
             mem_cycles += bus.access_cycles(effective_addr, access_w, false);
+            data_on_cart = effective_addr >= 0x08000000u;
 
             // Load form.
             if (i.op == IrOp::LDR || i.op == IrOp::LDRB ||
@@ -780,6 +789,7 @@ Interpreter::Result Interpreter::step(CPUState& cpu, Bus& bus, const Instr& i,
             // Hardware semantics: store in ascending register order
             // to ascending addresses.
             uint32_t cursor = lowest;
+            data_on_cart = lowest >= 0x08000000u;
             // First access is non-sequential (N), each subsequent
             // access is sequential (S). The region-aware cost model
             // makes this important for LDM/STM over slow regions
@@ -1090,6 +1100,9 @@ Interpreter::Result Interpreter::step(CPUState& cpu, Bus& bus, const Instr& i,
     //   one internal cycle for the shifter)
     // + pipeline refill (+2) for any non-branch op that wrote PC.
     // Branches (B/BL/BX/BL_*) fold the refill into base.
+    // + the wait states of the code's own memory: of this fetch, of the next
+    //   one when data or a multiply came between, and of both refill fetches,
+    //   as arm_codegen.cpp charges them.
     if (cycles_out) {
         uint32_t c = instr_cycle_base(i.op) +
                      mem_cycles + extra_cycles;
@@ -1101,6 +1114,23 @@ Interpreter::Result Interpreter::step(CPUState& cpu, Bus& bus, const Instr& i,
             c += 1;
         }
         if (wrote_pc && !branch_op) c += 2;
+        c += bus.access_cycles(insn_pc, insn_width, true) - 1u;
+        const uint32_t away = mem_cycles + extra_cycles;
+        if (away) {
+            c += bus.access_cycles(insn_pc, insn_width, false) -
+                 bus.access_cycles(insn_pc, insn_width, true);
+            if (!data_on_cart) {
+                const uint32_t wait = away + (i.op == IrOp::LDM || is_load(i.op) ? 1u : 0u);
+                c += static_cast<uint32_t>(
+                    bus.prefetch_stall(static_cast<int32_t>(wait), insn_pc)) - wait;
+            }
+        }
+        if (wrote_pc) {
+            const uint32_t target = cpu.R[15];
+            const uint8_t width = cpu.thumb ? 2 : 4;
+            c += bus.access_cycles(target, width, false) - 1u +
+                 bus.access_cycles(target + width, width, true) - 1u;
+        }
         *cycles_out = c;
     }
 

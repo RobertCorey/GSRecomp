@@ -1270,9 +1270,45 @@ extern "C" uint32_t runtime_insn_begin(uint32_t pc, uint32_t width) {
     return runtime_mem_cycles(pc, width, 1u);
 }
 
+// Cycles of the block transfer at g_block_pc that keep the cartridge bus free,
+// for runtime_fetch_ns_delta, which the game code calls when its last word is
+// done: the console reads ahead during the whole transfer, not word by word.
+// Code in RAM has no read-ahead, and its call may be folded away.
+static uint32_t g_block_wait = 0u;
+static uint32_t g_block_pc = 0u;
+
+static inline void add_block_wait(uint32_t addr, uint32_t seq, uint32_t cycles) {
+    if (!seq) {
+        g_block_wait = 0u;
+        g_block_pc = g_cpu.R[15];
+    }
+    if (addr < 0x08000000u) g_block_wait += cycles;
+}
+
+// Of `wait` cycles away from the cartridge bus, what the console saves by
+// reading ahead: 0 or less.
+static inline uint32_t prefetch_saving(uint32_t pc, uint32_t wait) {
+    if (((pc >> 24) & 0xFu) < 0x8u || !gbarecomp::g_active_bus) return 0u;
+    return static_cast<uint32_t>(
+        gbarecomp::g_active_bus->prefetch_stall(static_cast<int32_t>(wait), pc)) - wait;
+}
+
 extern "C" uint32_t runtime_fetch_ns_delta(uint32_t pc, uint32_t width) {
     cost_bk(kBkFetchNsDelta);
-    return runtime_mem_cycles(pc, width, 0u) - runtime_mem_cycles(pc, width, 1u);
+    uint32_t c = runtime_mem_cycles(pc, width, 0u) - runtime_mem_cycles(pc, width, 1u);
+    uint32_t wait = g_block_pc == pc ? g_block_wait : 0u;
+    g_block_wait = 0u;
+    if (width == 2u && g_cpu.R[15] != pc) {
+        // POP {..., PC}: the return address is one more word off the stack,
+        // read without runtime_ldm_u32, and the target's two fetches wait for
+        // the cartridge as after any branch.
+        if (g_cpu.R[13] < 0x08000000u)
+            wait += (wait ? 0u : 1u) + runtime_mem_cycles(g_cpu.R[13], 4u, 1u);
+        const uint32_t target = g_cpu.R[15];
+        c += runtime_mem_cycles(target, 2u, 0u) + runtime_mem_cycles(target, 2u, 1u) - 2u;
+    }
+    if (wait) c += prefetch_saving(pc, wait);
+    return c;
 }
 
 extern "C" uint32_t runtime_refill_cycles(uint32_t target, uint32_t width) {
@@ -1281,25 +1317,34 @@ extern "C" uint32_t runtime_refill_cycles(uint32_t target, uint32_t width) {
     return n + (runtime_mem_cycles(target + width, width, 1u) - 1u);
 }
 
+// A load is followed by one internal cycle, which the game code counts itself:
+// the console reads ahead during it as well.
+static inline uint32_t load_cycles(uint32_t ea, uint32_t width) {
+    if (ea >= 0x08000000u || ((g_cpu.R[15] >> 24) & 0xFu) < 0x8u)
+        return runtime_mem_cycles(ea, width, 2u);
+    const uint32_t wait = runtime_mem_cycles(ea, width, 0u);
+    return wait + prefetch_saving(g_cpu.R[15], wait + 1u);
+}
+
 extern "C" uint32_t runtime_ld_u32(uint32_t addr, uint32_t ea) {
     cost_bk(kBkLd);
     flush_deferred_for_access(addr);
     const uint32_t v = bus_read_u32_inline(addr);
-    g_runtime_data_cost = runtime_mem_cycles(ea, 4u, 2u);
+    g_runtime_data_cost = load_cycles(ea, 4u);
     return v;
 }
 extern "C" uint32_t runtime_ld_u16(uint32_t addr, uint32_t ea) {
     cost_bk(kBkLd);
     flush_deferred_for_access(addr);
     const uint32_t v = bus_read_u16_inline(addr);
-    g_runtime_data_cost = runtime_mem_cycles(ea, 2u, 2u);
+    g_runtime_data_cost = load_cycles(ea, 2u);
     return v;
 }
 extern "C" uint32_t runtime_ld_u8(uint32_t addr, uint32_t ea) {
     cost_bk(kBkLd);
     flush_deferred_for_access(addr);
     const uint32_t v = bus_read_u8_inline(addr);
-    g_runtime_data_cost = runtime_mem_cycles(ea, 1u, 2u);
+    g_runtime_data_cost = load_cycles(ea, 1u);
     return v;
 }
 
@@ -1333,6 +1378,7 @@ extern "C" uint32_t runtime_ldm_u32(uint32_t addr, uint32_t seq,
     cost_bk(kBkLdm);
     flush_deferred_for_access(addr);
     const uint32_t c = runtime_mem_cycles(addr, 4u, seq);
+    add_block_wait(addr, seq, seq ? c : c + 1u);  // a load has one internal cycle
     *dst = bus_read_u32_inline(addr);
     return c;
 }
@@ -1341,6 +1387,7 @@ extern "C" uint32_t runtime_stm_u32(uint32_t pc, uint32_t addr,
     cost_bk(kBkStm);
     flush_deferred_for_access(addr);
     const uint32_t c = runtime_mem_cycles(addr, 4u, seq);
+    add_block_wait(addr, seq, c);
     runtime_trace_event(RUNTIME_TRACE_MEM_WRITE, pc, addr, value, 4u);
     bus_write_u32_inline(addr, value);
     return c;
@@ -1402,7 +1449,12 @@ extern "C" uint32_t runtime_mul_cycles(uint32_t rs_value,
                                        uint32_t signed_variant,
                                        uint32_t extra) {
     cost_bk(kBkMulCycles);
-    return armv4t::mul_wait_cycles(rs_value, signed_variant != 0u, extra);
+    const uint32_t wait = armv4t::mul_wait_cycles(rs_value, signed_variant != 0u, extra);
+    const uint32_t pc = g_cpu.R[15];
+    if (((pc >> 24) & 0xFu) < 0x8u) return wait;
+    // The cartridge bus is free meanwhile, and the next fetch starts it again.
+    const uint32_t width = (g_cpu.cpsr & CPSR_T_BIT) ? 2u : 4u;
+    return wait + prefetch_saving(pc, wait) + runtime_fetch_ns_delta(pc, width);
 }
 
 // True while inside tick_devices. Timed/FIFO DMA fires from there and

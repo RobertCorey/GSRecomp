@@ -634,17 +634,26 @@ int32_t GbaBus::data_access_cycles(uint32_t addr, uint8_t width,
     int32_t wait = static_cast<int32_t>(
         access_cycles(addr, width, sequential));
 
+    if (addr >= 0x08000000u) return wait;
+    return prefetch_stall(wait, executing_pc);
+}
+
+int32_t GbaBus::prefetch_stall(int32_t wait, uint32_t executing_pc) {
     // mGBA's GBAMemoryStall only applies to below-cartridge data accesses
-    // while code executes from a cartridge region with WAITCNT prefetch
-    // enabled. The algorithm and its signed intermediate values mirror the
-    // pinned oracle. In particular, the WAITCNT store that first enables
-    // prefetch can produce a negative data-access adjustment for that same
-    // instruction.
+    // and internal cycles while code executes from a cartridge region with
+    // WAITCNT prefetch enabled. The algorithm and its signed intermediate
+    // values mirror the pinned oracle. In particular, the WAITCNT store that
+    // first enables prefetch can produce a negative data-access adjustment
+    // for that same instruction.
     const uint32_t active_region = (executing_pc >> 24) & 0xFu;
-    if (addr >= 0x08000000u || active_region < 0x8u ||
-        (io_dispatch_.waitcnt() & 0x4000u) == 0u) {
+    if (active_region < 0x8u || (io_dispatch_.waitcnt() & 0x4000u) == 0u) {
         return wait;
     }
+
+    // A branch drops what was read ahead. One back to this instruction or to
+    // an earlier one, as in every loop, shows in the addresses.
+    if (executing_pc <= last_stall_pc_) last_prefetched_pc_ = 0;
+    last_stall_pc_ = executing_pc;
 
     int32_t previous_loads = 0;
     const uint32_t distance = last_prefetched_pc_ - executing_pc;

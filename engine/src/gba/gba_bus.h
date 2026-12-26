@@ -157,6 +157,10 @@ public:
     int32_t data_access_cycles(uint32_t addr, uint8_t width,
                                bool sequential,
                                uint32_t executing_pc) override;
+    // What is left of `wait` cycles away from the cartridge bus (a data access,
+    // a whole block transfer or a multiply) when the cartridge code at
+    // executing_pc is read ahead meanwhile. May be negative.
+    int32_t prefetch_stall(int32_t wait, uint32_t executing_pc) override;
 
     void log_unmapped(uint32_t addr,
                       uint32_t value,
@@ -217,6 +221,7 @@ private:
 
     uint32_t    last_fetched_   = 0;
     uint32_t    last_prefetched_pc_ = 0;
+    uint32_t    last_stall_pc_ = 0;
     std::size_t unmapped_count_ = 0;
 
 };

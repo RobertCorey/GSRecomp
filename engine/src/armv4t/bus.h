@@ -47,6 +47,12 @@ struct Bus {
                                        uint32_t /*executing_pc*/) {
         return static_cast<int32_t>(access_cycles(addr, width, sequential));
     }
+
+    // What is left of `wait` cycles away from the cartridge bus when the code
+    // at executing_pc is read ahead meanwhile (see data_access_cycles).
+    virtual int32_t prefetch_stall(int32_t wait, uint32_t /*executing_pc*/) {
+        return wait;
+    }
 };
 
 }  // namespace armv4t

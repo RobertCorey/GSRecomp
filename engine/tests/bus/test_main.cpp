@@ -18,6 +18,8 @@
 #include "gba_save.h"
 #include "snapshot.h"
 #include "runtime_arm.h"
+#include "interpreter.h"
+#include "thumb_decode.h"
 #include "runtime_bus_bridge.h"
 
 extern "C" uint8_t g_runtime_mem_cost[16][2][2];  // runtime_bus_bridge.cpp
@@ -754,6 +756,70 @@ void test_no_register_reads_open_bus() {
     check_eq("no_register", "a register still answers", bus.read16(0x04000008u), 0x1234u);
 }
 
+// While an instruction leaves the cartridge bus alone, the console reads ahead
+// (WAITCNT 0x4014: 4 cycles for a first fetch, 2 for the next ones). mGBA's
+// totals: 2 cycles each for a load, a store of four registers and a multiply,
+// 3 for a load of four; the fetch (2) and a load's internal cycle (1), which
+// the game code adds itself, are left out here.
+void test_cartridge_read_ahead() {
+    gba::GbaBus bus;
+    bus.write16(0x04000204u, 0x4014u);
+    gbarecomp::set_active_bus(&bus);
+    const uint32_t cpsr = g_cpu.cpsr;
+    g_cpu.cpsr |= CPSR_T_BIT;
+    uint32_t r = 0;
+
+    uint32_t pc = g_cpu.R[15] = 0x08001000u;
+    runtime_ld_u32(0x03000000u, 0x03000000u);
+    check_eq("read_ahead", "load", g_runtime_data_cost + runtime_fetch_ns_delta(pc, 2u), -1);
+
+    pc = g_cpu.R[15] = 0x08001100u;
+    uint32_t c = 0;
+    for (uint32_t i = 0; i < 4u; ++i) c += runtime_ldm_u32(0x03000000u + 4u * i, i != 0u, &r);
+    check_eq("read_ahead", "load four", c + runtime_fetch_ns_delta(pc, 2u), -1);
+
+    pc = g_cpu.R[15] = 0x08001200u;
+    c = 0;
+    for (uint32_t i = 0; i < 4u; ++i) c += runtime_stm_u32(pc, 0x03000000u + 4u * i, 0u, i != 0u);
+    check_eq("read_ahead", "store four", c + runtime_fetch_ns_delta(pc, 2u), 0);
+
+    g_cpu.R[15] = 0x08001300u;
+    check_eq("read_ahead", "multiply", runtime_mul_cycles(1u, 1u, 0u), 0);
+
+    // Code in RAM reads nothing ahead, and leaves nothing to the next
+    // instruction on the cartridge.
+    pc = g_cpu.R[15] = 0x03001000u;
+    c = 0;
+    for (uint32_t i = 0; i < 4u; ++i) c += runtime_stm_u32(pc, 0x03000000u + 4u * i, 0u, i != 0u);
+    check_eq("read_ahead", "store four from RAM", c, 4);
+    pc = g_cpu.R[15] = 0x08001400u;
+    check_eq("read_ahead", "nothing left over", runtime_fetch_ns_delta(pc, 2u), 2);
+
+    g_cpu.cpsr = cpsr;
+    gbarecomp::set_active_bus(nullptr);
+}
+
+// Interpreted code waits for its own memory: 3 cycles a halfword in the
+// console's main RAM. mGBA's totals.
+void test_interpreter_waits_for_code() {
+    gba::GbaBus bus;
+    const struct { const char* what; uint16_t insn; uint32_t cycles; } cases[] = {
+        {"mov r0,#1", 0x2001u, 3u},
+        {"ldr r0,[r1]", 0x6808u, 5u},
+        {"b", 0xE002u, 9u},
+        {"beq, not taken", 0xD002u, 3u},
+    };
+    for (const auto& k : cases) {
+        armv4t::CPUState cpu{};
+        cpu.thumb = true;
+        cpu.R[1] = 0x03000000u;
+        cpu.R[15] = 0x02000000u;
+        uint32_t cycles = 0;
+        armv4t::Interpreter::step(cpu, bus, armv4t::ThumbDecoder::decode(k.insn, cpu.R[15]), &cycles);
+        check_eq("interpreter_cycles", k.what, cycles, k.cycles);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -780,6 +846,8 @@ int main() {
     test_ram_image_common_bus_writer();
     test_unused_register_bits_read_as_zero();
     test_no_register_reads_open_bus();
+    test_cartridge_read_ahead();
+    test_interpreter_waits_for_code();
     if (failures) {
         std::printf("\n%d failure(s)\n", failures);
         return 1;

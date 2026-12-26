@@ -7,6 +7,10 @@ every frame.
   run.py original tbs story --checkpoints DIR The Broken Seal's recorded playthrough
   run.py original --broken                    does it notice? takes one HP from somebody in the original, half way through a fight
 
+It also counts the frames that only one of them dropped. The original drops more where it saves and where it writes to video
+memory on the world map: the recompiled games do not wait for either. More than one in a thousand of the recompiled game's own
+means that its processor runs too slow.
+
 What it lists is a difference in what the game itself keeps: a real one, or something the recompiled game does otherwise on purpose.
 With --pictures the pictures are compared too, as the plain renderer draws them; with --card, as the graphics card does, which is
 what players see. Those are leads only, as the two draw a few lines sooner or later. Known with --card, and no faults: the top line
@@ -59,10 +63,11 @@ def one(which, kind, what, program, exe, rom, work, checkpoints, frames, picture
         from full import checkpoints as recorded
         recorded.CHECKPOINTS = checkpoints
     title, start, pair = f"{which}-{kind}-{what}", time.time(), None
-    row = dict(name=f"{which} {kind} {what}", frames=0, wrong=[], leads=[], late=0)
+    row = dict(name=f"{which} {kind} {what}", frames=0, wrong=[], leads=[], late=0, dropped=0, original_dropped=0)
     try:
         pair = jobs.play(which, kind, what, frames, pictures, broken, title, card)
         row.update(frames=pair.frames, late=len(pair.late), leads=[list(x) for x in pair.unlike],
+                   dropped=sum(n for n in pair.slower if n > 0), original_dropped=-sum(n for n in pair.slower if n < 0),
                    wrong=[f"frame {f}, room {r}: {show(d)}" for f, r, d in pair.found] + [f"its log: {l}" for l in pair.g.complaints()])
         if row["wrong"]:
             with open(os.path.join(work, "out", title + ".json"), "w") as f:
@@ -132,4 +137,7 @@ def main(argv):
         missed = [r["name"] for r in rows if not any("0x" in text for text in r["wrong"] if text.startswith("frame"))]
         print("FAILED: did not notice in " + ", ".join(missed) if missed else "PASSED: it noticed every time")
         return int(bool(missed))
-    return int(bool(bad)) if len(empty) < len(rows) else 3
+    frames, dropped, original = (sum(r[k] for r in rows) for k in ("frames", "dropped", "original_dropped"))
+    slow = dropped > max(5, frames / 1000)
+    print(f"{'TOO SLOW: d' if slow else 'D'}ropped {dropped} frames that the original did not, and the original {original} the other way round")
+    return int(bool(bad) or slow) if len(empty) < len(rows) else 3
