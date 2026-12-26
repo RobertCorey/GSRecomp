@@ -122,8 +122,8 @@ class Game:
                  GSR_UNPACKER_CATCH="1", GBARECOMP_LOG_DIR=self.dir, GBARECOMP_CONTROLS_DIR=self.dir,
                  GBARECOMP_STATE_BASE=os.path.join(self.dir, "state"), GBARECOMP_HEAL_CACHE=os.path.join(self.dir, "heal"),
                  # Judges by the clock on the wall, which means nothing at this speed; a hang fails by time instead.
-                 # At normal speed it is on, as for a player.
-                 GBARECOMP_HANG_WATCHDOG="1" if SPEED == 1 else "0", SDL_AUDIODRIVER="dummy", SDL_MAC_BACKGROUND_APP="1")
+                 # Off at normal speed too: there it calls The Broken Seal's own start a hang, also in a window (seconds without a HALT).
+                 GBARECOMP_HANG_WATCHDOG="0", SDL_AUDIODRIVER="dummy", SDL_MAC_BACKGROUND_APP="1")
         e.update(env or {})
         self.log_path = os.path.join(self.dir, "log.txt")
         self.p = self.timer = self.last = None              # .last: the state it was closed in
