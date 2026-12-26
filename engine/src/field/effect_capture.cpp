@@ -385,7 +385,8 @@ void continue_beam(const EffectSpark& stamp, std::uint32_t pc, std::uint32_t art
     constexpr int kPiece = 32;
     constexpr int kFurther = 72;  // canvas pixels
     const int step = stamp.x - beam.last.x;
-    const bool goes_on = beam.pieces > 0 && frame == beam.frame && pc == beam.pc &&
+    // The console may show a frame while the pieces are being drawn.
+    const bool goes_on = beam.pieces > 0 && frame - beam.frame <= 1 && pc == beam.pc &&
                          art == beam.art && stamp.width == kPiece &&
                          stamp.height == kPiece && stamp.y == beam.last.y &&
                          std::abs(step) == kPiece &&
