@@ -1514,7 +1514,13 @@ std::string ArmCodegen::emit_instr(const Instr& ins, const CodegenCtx& ctx,
     // `runtime_tick(_cyc)` then advances devices and delivers pending IRQs at
     // the instruction boundary, matching the interpreter.
     const std::string cyc_var = cyc_var_for(ins);
-    os << "    uint32_t " << cyc_var << " = 1u;\n";
+    // An instruction whose condition fails waits for its own fetch as well.
+    os << "    uint32_t " << cyc_var << " = ";
+    if (cond_always(ins.cond))
+        os << "1u;\n";
+    else
+        os << "runtime_mem_cycles(" << fmt_guest_addr(ctx, ins.pc) << ", "
+           << (ins.thumb ? 2u : 4u) << "u, 1u);\n";
 
     emit_cond_open(os, ins, ctx);
     const char* indent = indent_for(ins.cond);
