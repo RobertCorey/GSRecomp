@@ -838,17 +838,15 @@ void GbaAudio::sample_until_current_time() {
     uint32_t slots = samples_per_event();
     uint32_t elapsed = cycle_accumulator_ / cycles_per_sample_;
     if (elapsed > slots) elapsed = slots;
-    while (sample_index_ < elapsed) {
-        current_samples_[sample_index_] = mix_one_sample(sample_index_);
-        ++sample_index_;
-    }
+    while (sample_index_ < elapsed) make_sample();
 }
 
 int16_t GbaAudio::mix_one_sample(uint32_t direct_slot, bool include_direct,
                                  ChannelTap* tap) {
     if (!master_enable_) return 0;
 
-    // Per-channel contributions in the range [-15, +15]. Routing
+    // Per-channel contributions, 0 to 15 like the hardware's own: the low half
+    // of a square wave is 0 and not -volume, which would be twice as loud. Routing
     // bits are applied per side in mix_psg_samples below.
     int32_t ch1_sample = 0;
     int32_t ch2_sample = 0;
@@ -908,7 +906,7 @@ int16_t GbaAudio::mix_one_sample(uint32_t direct_slot, bool include_direct,
         }
         if (ch1_.active) {
             uint8_t high = kDutyPatterns[ch1_.duty][ch1_.waveform_phase];
-            ch1_sample = (high ? 1 : -1) * static_cast<int32_t>(ch1_.volume);
+            ch1_sample = high ? static_cast<int32_t>(ch1_.volume) : 0;
         }
     }
 
@@ -951,7 +949,7 @@ int16_t GbaAudio::mix_one_sample(uint32_t direct_slot, bool include_direct,
         }
         if (ch2_.active) {
             uint8_t high = kDutyPatterns[ch2_.duty][ch2_.waveform_phase];
-            ch2_sample = (high ? 1 : -1) * static_cast<int32_t>(ch2_.volume);
+            ch2_sample = high ? static_cast<int32_t>(ch2_.volume) : 0;
         }
     }
 
@@ -1126,50 +1124,53 @@ void GbaAudio::configure_stereo() {
     canonical_stereo_requested_ = stereo_want;
 }
 
+// The next sample of the event: at its end, or before that when a register
+// write needs the sound up to now to be made with the old settings.
+void GbaAudio::make_sample() {
+    const uint32_t slot = sample_index_;
+    // Generate the canonical hardware mix once.
+    ChannelTap tap;
+    const int16_t canonical_s =
+        mix_one_sample(slot, /*include_direct=*/true, &tap);
+    tap.canonical_valid = true;
+    tap.sample_rate = sample_rate();
+    tap.direct_route.a_left = direct_a_left_;
+    tap.direct_route.a_right = direct_a_right_;
+    tap.direct_route.a_full_volume = direct_a_full_volume_;
+    tap.direct_route.b_left = direct_b_left_;
+    tap.direct_route.b_right = direct_b_right_;
+    tap.direct_route.b_full_volume = direct_b_full_volume_;
+    tap.direct_route.soundbias = soundbias_;
+
+    const int16_t output_s = canonical_s;
+    if (stereo_audio_requested()) {
+        stereo_fallback_push(tap.canonical_left, tap.canonical_right);
+    }
+    current_samples_[slot] = output_s;
+    current_caps_[slot].mixed = output_s;
+    current_caps_[slot].ch[0] = tap.ch[0];
+    current_caps_[slot].ch[1] = tap.ch[1];
+    current_caps_[slot].ch[2] = tap.ch[2];
+    current_caps_[slot].ch[3] = tap.ch[3];
+    current_caps_[slot].direct_a = tap.direct_a;
+    current_caps_[slot].direct_b = tap.direct_b;
+    current_caps_[slot].canonical_valid = tap.canonical_valid;
+    current_caps_[slot].sample_rate = tap.sample_rate;
+    current_caps_[slot].psg_left_input = tap.psg_left_input;
+    current_caps_[slot].psg_right_input = tap.psg_right_input;
+    current_caps_[slot].direct_route = tap.direct_route;
+    ++sample_index_;
+}
+
 void GbaAudio::run_sample_event() {
     uint32_t samples = samples_per_event();
-    CapSample caps[kMaxSamplesPerEvent] = {};
-    while (sample_index_ < samples) {
-        uint32_t slot = sample_index_;
-
-        // Generate the canonical hardware mix once.
-        ChannelTap tap;
-        const int16_t canonical_s =
-            mix_one_sample(slot, /*include_direct=*/true, &tap);
-        tap.canonical_valid = true;
-        tap.sample_rate = sample_rate();
-        tap.direct_route.a_left = direct_a_left_;
-        tap.direct_route.a_right = direct_a_right_;
-        tap.direct_route.a_full_volume = direct_a_full_volume_;
-        tap.direct_route.b_left = direct_b_left_;
-        tap.direct_route.b_right = direct_b_right_;
-        tap.direct_route.b_full_volume = direct_b_full_volume_;
-        tap.direct_route.soundbias = soundbias_;
-
-        const int16_t output_s = canonical_s;
-        if (stereo_audio_requested()) {
-            stereo_fallback_push(tap.canonical_left, tap.canonical_right);
-        }
-        current_samples_[slot] = output_s;
-        caps[slot].mixed = output_s;
-        caps[slot].ch[0] = tap.ch[0];
-        caps[slot].ch[1] = tap.ch[1];
-        caps[slot].ch[2] = tap.ch[2];
-        caps[slot].ch[3] = tap.ch[3];
-        caps[slot].direct_a = tap.direct_a;
-        caps[slot].direct_b = tap.direct_b;
-        caps[slot].canonical_valid = tap.canonical_valid;
-        caps[slot].sample_rate = tap.sample_rate;
-        caps[slot].psg_left_input = tap.psg_left_input;
-        caps[slot].psg_right_input = tap.psg_right_input;
-        caps[slot].direct_route = tap.direct_route;
-        ++sample_index_;
-    }
+    while (sample_index_ < samples) make_sample();
     for (uint32_t i = 0; i < samples; ++i) {
         // Call cap_push first, since it is keyed by samples_generated_ before
         // the increment, then ring_push, which bumps samples_generated_.
         // This keeps the two rings aligned.
-        cap_push(caps[i]);
+        cap_push(current_caps_[i]);
+        current_caps_[i] = CapSample{};
         ring_push(current_samples_[i]);
     }
     sample_index_ = 0;

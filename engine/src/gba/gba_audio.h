@@ -372,6 +372,7 @@ private:
     std::vector<CapSample> cap_ring_;
     void cap_push(const CapSample& s);
     int16_t current_samples_[kMaxSamplesPerEvent] = {};
+    CapSample current_caps_[kMaxSamplesPerEvent] = {};
     uint32_t sample_index_ = 0;
     FifoTrace trace_[kFifoTraceSize] = {};
     uint32_t trace_write_ = 0;
@@ -389,6 +390,7 @@ private:
     uint32_t samples_per_event() const;
     uint32_t cycles_until_next_sample_event() const;
     void sample_until_current_time();
+    void make_sample();
     void run_sample_event();
     void ch1_trigger();
     void ch2_trigger();
