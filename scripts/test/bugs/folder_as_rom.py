@@ -4,13 +4,17 @@ import os
 import subprocess
 import tempfile
 
+import build
 import game
+from full import Skip
 from game import Game, LostAge
 
 GAMES, VIEWS = (Game, LostAge), ("240x160",)
 
 
 def check(G, view, mark):
+    if build.WINDOWS:                                       # asset_picker.cpp: there it goes on to the ROM it played last, or asks for one
+        return [Skip("in Windows the game looks for another ROM by itself, so nothing is refused")]
     folder = tempfile.mkdtemp(dir=os.path.join(game.WORK, "run"))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GBARECOMP_", "GSR_"))}
     env.update(GBARECOMP_LOG_DIR=folder, GBARECOMP_CONTROLS_DIR=folder, GBARECOMP_HEAL_CACHE=os.path.join(folder, "heal"),
