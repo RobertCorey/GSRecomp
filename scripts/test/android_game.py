@@ -134,7 +134,7 @@ def serve(port, forwarded, p, here, there):
                     answer = b""
                 if not answer:
                     return
-                if path and ask["cmd"] == "savestate_save" and json.loads(answer).get("ok"):
+                if path and ask["cmd"] != "savestate_load" and json.loads(answer).get("ok"):
                     android.adb("pull", ask["path"], path)
                 tester.sendall(answer)
 

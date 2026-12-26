@@ -234,6 +234,8 @@ def install(iso):
 def outfit():
     """The compiler and Python, in the machine."""
     up()
+    # A trial that is not activated turns itself off after an hour.
+    there("cscript //nologo C:\\Windows\\System32\\slmgr.vbs /ato", "activating the trial", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     print("  installing the compiler", flush=True)
     there("if not exist C:\\gsr\\roms mkdir C:\\gsr\\roms", "making a folder")
     write(RUN, "C:/gsr/run.cmd")

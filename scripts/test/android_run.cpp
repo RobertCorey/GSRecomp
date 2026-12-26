@@ -14,6 +14,7 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <string>
 
 #include <cstdio>
 #include <cstring>
@@ -67,6 +68,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "[android] %s\n", argc > 1 ? dlerror() : "usage: gsr_run GAME_LIBRARY [game arguments]");
         return 127;
     }
+    // The game keeps its options beside the program it is called as: in the folder of this run, not beside the library.
+    char here[4096];
+    std::string name = std::string(getcwd(here, sizeof here) ? here : ".") + "/game";
+    argv[1] = name.data();
     pthread_t thread;
     pthread_create(&thread, nullptr, [](void*) -> void* {
         char bytes[64];
