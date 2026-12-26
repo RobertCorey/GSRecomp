@@ -131,6 +131,11 @@ void GbaPpu::deserialize(gbarecomp::debug::SnapshotReader& r) {
     cycle_in_dot_    = r.u32();
     vcount_          = r.u16();
     frame_count_     = r.u64();
+    // A complete but damaged section: past the end of a line or the screen
+    // the next event would be billions of cycles away.
+    if (scanline_ >= kLinesTotal || dot_in_scanline_ >= kDotsPerScanline ||
+        cycle_in_dot_ >= kCyclesPerDot)
+        r.fail();
     // Older snapshots do not carry the hidden affine accumulators. Discard
     // any cold-boot value and reconstruct from live BGxX/Y on the first
     // rendered line; subsequent writes and line advances are tracked.

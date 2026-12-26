@@ -252,6 +252,36 @@ void test_audio_snapshot_rejects_ring_index() {
     check_bool("audio_snapshot", "bad_head_rejected", reader.ok(), false);
 }
 
+// Channel 2 is stored as raw bytes after channel 1. A frequency of 2048 is a
+// period of 0, on which the mixer would run forever; a flag that is neither 0
+// nor 1 is no bool.
+void test_audio_snapshot_rejects_channel_values() {
+    gba::GbaBus bus;
+    bus.audio().write_io8(0x068, 0x80, 0);  // SOUND2CNT_L: half duty
+    bus.audio().write_io8(0x069, 0xF0, 0);  // full volume
+    bus.audio().write_io8(0x06C, 0x55, 0);  // SOUND2CNT_H: frequency 0x755
+    bus.audio().write_io8(0x06D, 0x07, 0);
+    gbarecomp::debug::SnapshotWriter writer;
+    bus.audio().serialize(writer);
+    const std::vector<uint8_t> good = writer.buffer();
+    const auto loads = [&](std::size_t at, uint8_t low, uint8_t high) {
+        std::vector<uint8_t> blob = good;
+        blob[at] = low;
+        blob[at + 1] = high;
+        gba::GbaBus other;
+        gbarecomp::debug::SnapshotReader reader(blob.data(), blob.size());
+        other.audio().deserialize(reader, other.io().raw(), gba::GbaIo::kIoSize);
+        return reader.ok();
+    };
+    std::size_t at = 0;
+    while (at + 2 <= good.size() && !(good[at] == 0x55 && good[at + 1] == 0x07)) ++at;
+    check_bool("audio_channels", "layout_found", at + 2 <= good.size(), true);
+    if (at + 2 > good.size()) return;
+    check_bool("audio_channels", "highest_frequency_loads", loads(at, 0xFF, 0x07), true);
+    check_bool("audio_channels", "period_0_rejected", loads(at, 0x00, 0x08), false);
+    check_bool("audio_channels", "flag_rejected", loads(0, 0x80, good[1]), false);
+}
+
 void test_sram_bus_width_and_region_mirroring() {
     gba::GbaBus bus;
     bus.save().configure_sram(32 * 1024);
@@ -701,6 +731,7 @@ int main() {
     test_save_extension();
     test_host_section();
     test_audio_snapshot_rejects_ring_index();
+    test_audio_snapshot_rejects_channel_values();
     test_sram_bus_width_and_region_mirroring();
     test_bios_undocumented_io_write();
     test_bios_window_writes_are_ignored();

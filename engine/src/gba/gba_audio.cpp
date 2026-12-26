@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <string>
 
@@ -200,12 +201,37 @@ bool GbaAudio::state_consistent() const {
         return f.write < 8 && f.read < 8 && f.count <= 8 &&
                f.bytes_remaining <= 4;
     };
+    // The channels are read as raw bytes: a flag may hold neither 0 nor 1.
+    auto flags_ok = [](std::initializer_list<const bool*> flags) {
+        for (const bool* flag : flags) {
+            uint8_t raw = 0;
+            std::memcpy(&raw, flag, 1);
+            if (raw > 1u) return false;
+        }
+        return true;
+    };
+    if (!flags_ok({&ch1_.active, &ch1_.length_enabled, &ch1_.envelope_increase,
+                   &ch1_.sweep_decrease, &ch2_.active, &ch2_.length_enabled,
+                   &ch2_.envelope_increase, &ch3_.active, &ch3_.dac_on,
+                   &ch3_.two_banks, &ch3_.length_enabled, &ch3_.force_volume,
+                   &ch4_.active, &ch4_.length_enabled, &ch4_.envelope_increase,
+                   &ch4_.width_7bit}))
+        return false;
     return ring_.size() == kRingSize && ring_head_ < kRingSize &&
            ring_tail_ < kRingSize && cycles_per_sample_ != 0 &&
            sample_index_ <= kMaxSamplesPerEvent &&
            fifo_ok(fifo_a_) && fifo_ok(fifo_b_) &&
            ch1_.duty < 4 && ch1_.waveform_phase < 8 &&
            ch2_.duty < 4 && ch2_.waveform_phase < 8 &&
+           // 2048 would make a period of 0, which the mixer never gets past;
+           // clocks past the longest period would keep it busy for seconds.
+           ch1_.frequency < 2048 && ch2_.frequency < 2048 &&
+           ch3_.frequency < 2048 &&
+           cycles_per_sample_ <= 512 && cycle_accumulator_ <= kSampleEventCycles &&
+           ch1_.waveform_cycles < 2048u * 16u &&
+           ch2_.waveform_cycles < 2048u * 16u &&
+           ch3_.wave_cycles < 2048u * 8u &&
+           ch4_.noise_cycles < (112u << 15) * 4u &&
            ch4_.divisor_code < 8 && ch4_.shift < 16;
 }
 
