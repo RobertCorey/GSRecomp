@@ -13,7 +13,9 @@ means that its processor runs too slow.
 
 What it lists is a difference in what the game itself keeps: a real one, or something the recompiled game does otherwise on purpose.
 With --pictures the pictures are compared too, as the plain renderer draws them; with --card, as the graphics card does, which is
-what players see. Those are leads only, as the two draw a few lines sooner or later.
+what players see. Those are leads only, as the two draw a few lines sooner or later. Known with --card, and no faults: the top line
+of deserts (changed on purpose); near the top of the screen a sprite that changes every frame, which the console draws before its
+new tiles arrive; big sprites in battle openings, which the console leaves out when a line has too many; the flicker reduction.
 
 The emulator is mGBA (MPL 2.0), fetched once from its repository and built here; GSR_TEST_MGBA names a copy you already have."""
 import argparse
