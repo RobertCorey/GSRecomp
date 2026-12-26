@@ -677,6 +677,14 @@ target_include_directories(ppu_smoke_tests PRIVATE src/runtime src/debug)
 target_link_libraries(ppu_smoke_tests PRIVATE gbarecomp_gba)
 add_test(NAME ppu_smoke_tests COMMAND ppu_smoke_tests)
 
+# The game-neutral part of the graphics card's renderer; each game compiles
+# it with its own field_game_profile(), here the test has one.
+add_executable(field_scene_tests tests/field_scene/test_main.cpp
+                                 src/field/field_scene.cpp)
+target_include_directories(field_scene_tests PRIVATE src src/field src/gba)
+target_link_libraries(field_scene_tests PRIVATE gbarecomp_gba)
+add_test(NAME field_scene_tests COMMAND field_scene_tests)
+
 # These tests keep whole GbaBus/GbaPpu objects (hundreds of KB each) on the
 # stack. Clang lays them out without sharing slots and overflows Windows'
 # default 1 MB stack, so give them the games' 16 MB stack.

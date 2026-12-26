@@ -5,6 +5,7 @@
 // room and camera state live in EWRAM.
 #include "field_scene.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -108,6 +109,13 @@ void capture_layers(FieldScene* s, const std::uint8_t* io) {
 // identified by its tile, shape, size, colour depth and palette. Slots are
 // re-sorted every frame and the affine bits toggle while a battler runs, but
 // each sprite keeps its tiles.
+//
+// It says so only for a sprite that moved. When a battle's opening cuts to
+// another camera, Mia goes from X 207 to raw 446 in one frame: 239 to the
+// right or 273 to the left, and neither is a movement. She was taken for a
+// sprite past the right edge and was missing until her raw X passed 511.
+// Such a jump gets the hardware's reading.
+constexpr int kSeenReach = 64;  // the most a sprite moves in one frame
 struct Seen {
     unsigned identity = 0;
     int x = 0, y = 0;
@@ -240,8 +248,10 @@ void capture_objects(FieldScene* s, const std::uint8_t* oam, int extra_top,
             if ((raw_x & 0x100) && before) {
                 // The two readings are 512 apart: the nearer one is meant.
                 const int left = raw_x - 0x200;
-                x = std::abs(before->x - raw_x) < std::abs(before->x - left)
-                    ? raw_x : left;
+                const int to_right = std::abs(before->x - raw_x);
+                const int to_left = std::abs(before->x - left);
+                if (std::min(to_right, to_left) <= kSeenReach)
+                    x = to_right < to_left ? raw_x : left;
             }
         }
         g_seen.current[static_cast<std::size_t>(g_seen.current_count++)] =
