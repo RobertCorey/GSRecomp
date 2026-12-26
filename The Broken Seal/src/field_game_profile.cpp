@@ -38,6 +38,8 @@ const FieldGameProfile& field_game_profile() {
         p.room_source_ready = nullptr;
 
         p.kolima_split_rows = true;
+        p.split_rows_top = 304;   // cell row 19 of map 43
+        p.split_rows_end = 373;   // camera y 320 + line 52
         p.lamakan_haze = true;
         p.lamakan_row0_swap = true;
         // Altin's drain maps (79 and 77, as measured in captures and in

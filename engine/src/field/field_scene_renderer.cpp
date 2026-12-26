@@ -212,6 +212,10 @@ const char* kBackgroundFragment =
     // (split_row_offset); u_split_found 0 = not found, read the record.
     "uniform int u_split_found;\n"
     "uniform vec2 u_split_offset;\n"
+    // The first console line below the rows the flood changes, when the
+    // widened view's camera stands elsewhere than the console's; 0 = it does
+    // not, or no flood (FieldGameProfile::split_rows_end).
+    "uniform int u_split_end;\n"
     // Auto-scrolling layer: region x,y and wrap width,height in pixels
     // (0 = no wrap); see upload_room's layer records.
     "uniform vec4 u_room_wrap;\n"
@@ -963,7 +967,11 @@ const char* kBackgroundFragment =
     "      int haze_dy = ((int(vofs_raw) - int(u_room_ref.y) + 512) & 1023) - 512;\n"
     "      haze_above = console_px.y + haze_dy < 0;\n"
     "    }\n"
-    "    if (room_row_authorized && (outside_native || haze_above)) {\n"
+    // The other exception is Kolima's flood with the camera higher than the
+    // console's: the game's 53 lines then lie over other rows of the room,
+    // some of them never drawn, so the whole layer comes from the room.
+    "    if (room_row_authorized &&\n"
+    "        (outside_native || haze_above || u_split_end > 0)) {\n"
     "      ivec2 room_px = console_px + ivec2(u_ewram_camera);\n"
     // A game-measured distant backdrop (SceneMarginLayer::past_room_edge)
     // continues past the room's own edge; the keep-outs below still hold.
@@ -999,6 +1007,14 @@ const char* kBackgroundFragment =
     "            jump_row = min(-console_px.y - 1, 159);\n"
     "          if (u_split_found != 0 && console_px.y > 159)\n"
     "            jump_row = max(319 - console_px.y, 0);\n"
+    // Moved lines: the console's lines 52..0 go upward from the last changed
+    // row, then 0..52 and so on. Below it nothing changes.
+    "          if (u_split_end > 0) {\n"
+    "            int above = u_split_end - 1 - console_px.y;\n"
+    "            int turn = above < 0 ? 0 : above % 106;\n"
+    "            jump_row = above < 0 || u_split_found == 0 ? 159\n"
+    "                : 52 - (turn > 52 ? 105 - turn : turn);\n"
+    "          }\n"
     "          int jump_vofs = int(row_u16(jump_row, 0x10 + u_layer * 4 + 2));\n"
     "          split_jump =\n"
     "              abs(((jump_vofs - int(u_room_ref.y) + 512) & 1023) - 512) > 9;\n"
@@ -2289,6 +2305,8 @@ bool FieldSceneRenderer::split_row_offset(const FieldScene& scene, int bg,
             int total = 0, same = 0;
             for (int y = 0; y < 160; ++y) {
                 if (!row_jumps_vertically(scene, bg, y)) continue;
+                // Above it the game has not drawn the other state.
+                if (rec.pos_y - rec.region_y + y < prof().split_rows_top) continue;
                 const std::uint8_t* io = scene.registers_for_row(y);
                 auto rd = [&](std::size_t at) {
                     return static_cast<int>(io[at] | (io[at + 1] << 8));
@@ -4391,6 +4409,12 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         int split_x = 0, split_y = 0;
         const bool split_found =
             split_v && split_row_offset(scene, bg, &split_x, &split_y);
+        int split_end = 0;
+        if (split_v && prof().split_rows_end > 0) {
+            const int end = prof().split_rows_end - (wrap.pos_y - wrap.region_y);
+            if (std::abs(end - 53) > kRowNearRecord - 2) split_end = end;
+        }
+        surface_->set_uniform_int(prog, "u_split_end", split_end);
         surface_->set_uniform_int(prog, "u_split_found",
                                   split_found ? 1 : 0);
         surface_->set_uniform_vec2(prog, "u_split_offset",
