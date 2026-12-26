@@ -32,7 +32,7 @@ def _repository_root() -> Path:
 ROOT = _repository_root()
 
 FORBIDDEN_SUFFIXES = {
-    ".gba", ".bin", ".rom", ".sav", ".srm", ".state", ".trace", ".dump",
+    ".gba", ".bin", ".rom", ".sav", ".srm", ".st", ".state", ".trace", ".dump",
     ".bios", ".wav", ".sf2", ".mid",
 }
 

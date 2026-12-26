@@ -1,49 +1,62 @@
 # Tests
 
-One command says whether a change broke something:
+One command says whether a change broke something, on Linux, macOS and Windows:
 
 ```text
-python3 scripts/test/run.py engine                    no ROM needed
-python3 scripts/test/run.py game --rom GAME.gba       after each change to the engine or The Broken Seal
-python3 scripts/test/run.py full --rom GAME.gba --checkpoints DIR      before a release
+python3 scripts/test/run.py doctor      what this computer still needs, and how to get it
+python3 scripts/test/run.py engine      no ROM needed
+python3 scripts/test/run.py game        plays both games, built from your own ROMs
 ```
 
-It prints a line for each check and, for one that failed, what the game did and what was expected.
-Exit code 0: everything passed. 1: something failed. 3: it could not run (no ROM, no
-checkpoints).
-`--only fight` runs the checks whose name holds that word. Needs Python 3.10, CMake, Ninja and what the game's own
-build needs (GCC 15 on Linux and Windows). On a Mac it needs a tree that builds there.
+Put your ROMs in the checkout's `ROMs` folder, which Git ignores, or name them with `--rom FILE` or `GSR_TEST_ROM`. One game is
+enough; the other is then skipped. With Docker, `run.py linux game` does the same in Linux with nothing else installed.
+
+It prints a line for each check and, for one that failed, what the game did and what was expected. Exit code 0: everything
+passed. 1: something failed. 3: it could not run. `--only fight` runs the checks whose name holds that word, `--list` names them.
 
 | Set | What it does | Time |
 |---|---|---|
 | `engine` | builds the engine, the launcher and the ROM tools; runs every CTest test, with the recompiled processor tests of [gba-tests](https://github.com/jsmolka/gba-tests) (MIT, fetched once) | about 1 minute from nothing, then half a minute |
-| `game` | builds The Broken Seal from your ROM and plays: New Game, the world map, walking into Vale, the menu, a random fight and Cure, saving and Continue, a savestate, sound, and the wide views | 2 minutes from nothing, then 20 s |
-| `full` | also plays from recorded checkpoints through the whole story: every place, boss, summon, level-ups | 35 minutes; 19 at one size (`--only 480x320`) |
+| `game` | builds the games and plays: New Game, the world map, a town, the menu, a random fight, saving and Continue, a savestate, sound, the wide views, and a check for each old bug | 5 minutes from nothing, then 1 |
+| `full` | also plays The Broken Seal from recorded checkpoints through the whole story: every place, boss, summon, level-ups | 35 minutes; 19 at one size (`--only 480x320`) |
 
-Times are from an 18-core Mac. On Linux the drawing is done by the graphics card, or without one in software, which is
-slower; without a screen the tests start `xvfb-run` themselves.
+Times are from an 18-core Mac. `full` needs `--checkpoints DIR`, a folder of savestates and recorded presses. They hold game data and
+are not in this repository.
 
-`game` needs no save: it starts at the title screen. `full` needs a folder of checkpoints, which hold game data and are
-not in this repository; without them it does not run (exit code 3).
+GitHub runs `engine` on all three systems for each push. It has no ROM and must never get one, so `game` is run by whoever makes
+the change, and its result goes in the pull request (below).
 
-One run at a time in a checkout: they share the build folders.
+## A bug, from finding it to the pull request
 
-## Did two builds do the same?
-
-The same button presses give the same game, down to the last byte of its memory. `game` notes a hash of the whole
-memory at 22 moments, so two builds or two computers can be compared:
+1. **Reproduce it.** `run.py play start`, then `run.py play press "U*80 .*200 SE"`: each command prints where the party is and writes
+   a picture. `run.py play` lists the rest.
+2. **Make it a test.** `run.py play test NAME` writes `bugs/NAME.py` with what you pressed. Say in it what must be true. See it fail.
+3. **Fix it.**
+4. **Prove it.** `run.py prove` plays every check in the code before your change and after it, on your computer:
 
 ```text
-python3 scripts/test/run.py compare before.json after.json
+FIXED    bug debug room list 240x160
+10 checks are exactly the same in both
+PROVED: it fixes what failed and changes nothing else that is checked.
 ```
 
-The reports are `The Broken Seal/build/tests/work/game.json`. A change that is meant to alter the game or its timing
-will differ here; one that only touches drawing, the launcher or another system must not.
+It writes `report.md` for the pull request, with no name, path, picture or game data in it. When a check plays differently than
+before, `run.py diverge "NAME"` finds the first frame at which the two builds part, the button held there, the addresses that
+differ and the function that was running.
+
+A failed check leaves its presses, picture, facts, log and a savestate in `build/tests/work/out`.
+`run.py play start --from "NAME"` goes on from there.
+
+## Why tests can be shared though ROMs cannot
+
+A test is a list of button presses and what must be true afterwards. The same presses give the same game, down to the last byte of
+its memory, on every system tried so far. So a test holds nothing from the game, and anyone with their own ROM can run it.
+`run.py compare a.json b.json` compares two reports of `game` (`build/tests/work/game.json`): a hash of the memory at each
+moment they have in common.
 
 ## Writing one
 
-A scene is a function in `scenes.py`. It presses buttons, asks the game's memory what is true, and returns what was
-wrong:
+A scene for every change belongs in `scenes.py`, a check for one bug in its own file in `bugs/`:
 
 ```python
 def travel(view, mark):
@@ -54,13 +67,14 @@ def travel(view, mark):
         return [] if g.room() == 5 else [f"walking up into Vale led to room {g.room()}, not 5"]
 ```
 
-Then break what it checks once and see it fail.
+Then break what it checks once and see it fail. A bug whose fix is not in yet has a `KNOWN` line: it is listed and fails nothing,
+until it passes; then the line has to go.
 
 ## What this does not show
 
-It does not open a real window or the launcher, use a real controller or play through speakers, and only an ear can
-tell whether music sounds right. It covers The Broken Seal; of The Lost Age nothing is played yet. A picture is only
-checked for being blank or having undrawn parts, not for looking right.
+It opens no real window and not the launcher, uses no real controller and plays through no speakers, and only an ear can tell
+whether music sounds right. A picture is checked for being blank, having undrawn parts, or differing between two builds, not for
+looking right. The Lost Age is played through its opening hours' places only.
 
-ROMs, saves, savestates, pictures and code made from the ROM stay in `The Broken Seal/build`, which Git ignores.
-Do not commit them.
+ROMs, saves, savestates, pictures and code made from a ROM stay in the `build` folders, or for `run.py linux` in a Docker volume on
+your computer. Do not commit them.

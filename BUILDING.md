@@ -97,6 +97,13 @@ code, not unregenerated manifests. Translator/code-generation changes also
 require regeneration of the affected game code before rebuilding; compiling
 older generated code with a newer translator does not pick them up.
 
+## Testing a change
+
+`python3 scripts/test/run.py doctor` says what your computer still needs, `run.py engine` runs every test that needs no ROM,
+and `run.py game` builds both games from your ROMs and plays them. `run.py prove` compares the code before and after your
+change and writes a report for the pull request. See [scripts/test/README.md](scripts/test/README.md); AI agents start with
+[scripts/test/AGENTS.md](scripts/test/AGENTS.md).
+
 ## Developer builds (Windows)
 
 Developer launcher sessions always capture host profiling, cost probe and

@@ -14,7 +14,7 @@ TABLE = 0x7a830                                          # experience by charact
 
 
 def next_level(character, level):
-    with open(ROM, "rb") as f:
+    with open(ROM["tbs"], "rb") as f:
         f.seek(TABLE + 4 * (character * 99 + level))
         return struct.unpack("<I", f.read(4))[0]
 

@@ -4,7 +4,7 @@ Every scene is a function of (view, mark) that returns what went wrong, best not
 game's whole memory at that moment, so that two builds or two computers can be compared (run.py compare).
 A test asks the game's memory what is true and looks at the picture only for what can be judged by itself."""
 import struct
-from game import BATTLE, WORLD, Game
+from game import WORLD, Game, LostAge
 
 
 def wrong_picture(g, name):
@@ -19,9 +19,35 @@ def wrong_picture(g, name):
     return []
 
 
+def same_in_new_copy(G, view, name, go):
+    """A savestate looks the same in a newly started game as where it was made. go(g) plays to the moment."""
+    with G(view) as g:
+        go(g)
+        path = g.save_path + ".st"
+        g.store(path)
+        g.run(30)
+        want = g.shot(f"{name} {view} made")[2]
+        wrong = g.complaints()
+    with G(view) as g:
+        g.run(30)
+        g.load(path)
+        g.run(30)
+        have = g.shot(f"{name} {view} loaded")[2]
+        wrong += g.complaints()
+    off = different(want, have)
+    if off > len(want) // 3000:
+        wrong.append(f"{off} of {len(want) // 3} pixels differ in a new copy of the game ({name}; see the pictures 'made' and 'loaded')")
+    return wrong
+
+
+def different(a, b):
+    """How many pixels of two pictures differ by more than a rounding."""
+    return sum(max(abs(x - y) for x, y in zip(a[i:i + 3], b[i:i + 3])) > 8 for i in range(0, len(a), 3)) if a != b else 0
+
+
 def facts(g):
-    return dict(room=g.room(), spot=g.hero(), coins=g.coins(), flags=g.read(0x020000A0, 0x120),
-                party=[tuple(u.items()) for u in g.party()], bags=[g.read(0x020005D8 + 332 * i, 30) for i in g.members()])
+    return dict(room=g.room(), spot=g.hero(), coins=g.coins(), flags=g.read(g.FLAGS + 0x60, 0x120),
+                party=[tuple(u.items()) for u in g.party()], bags=[g.read(g.UNITS + 0xD8 + 332 * i, 30) for i in g.members()])
 
 
 def opening(view, mark):
@@ -94,14 +120,14 @@ def travel(view, mark):
     return wrong
 
 
-def fight(view, mark):
-    """Walks the world map until something attacks, wins with plain attacks, then heals Isaac with Cure in the menu."""
+def fight(view, mark, G=Game):
+    """Walks the world map until something attacks, wins with plain attacks. Then (The Broken Seal) Cure from the menu."""
     wrong = []
-    with Game(view) as g:
+    with G(view) as g:
         g.new_game(skip_opening=True)
         for i in range(120):                                # up is Vale: first walk away from it
-            g.run(60, "DLDL"[i] if i < 4 else "UD"[i % 2])
-            if g.room() == BATTLE:
+            g.run(60, "DLDL"[i] if i < 4 and G is Game else "UD"[i % 2])
+            if g.battle():
                 break
         else:
             return ["two minutes on the world map without a fight"]
@@ -121,6 +147,8 @@ def fight(view, mark):
         if g.coins() <= coins or any(b["exp"] <= a["exp"] for a, b in zip(before, after)):
             wrong.append(f"no reward: coins {coins} to {g.coins()}, experience {[u['exp'] for u in after]}")
         mark("won", g)
+        if G is LostAge:                                    # nobody can heal this early
+            return wrong + g.complaints()
         # Menu, Psynergy, Isaac, Cure, Isaac. Somebody has to be hurt for it; the numbers are the game's own.
         g.poke([(0x02000500 + 0x38, struct.pack("<h", 10))])
         pp = after[0]["pp"]
@@ -136,24 +164,25 @@ def fight(view, mark):
     return wrong
 
 
-def save(view, mark):
+def save(view, mark, G=Game):
     """Saves in the game's own menu, plays on, cuts the power, and continues in a new copy of the game."""
     wrong = []
-    with Game(view) as g:
+    with G(view) as g:
         g.new_game(skip_opening=True)
         g.run(40, "D")
-        g.poke([(0x02000250, struct.pack("<I", 1234))])     # so that a save of the start cannot pass
+        g.poke([(g.COINS, struct.pack("<I", 1234))])     # so that a save of the start cannot pass
         g.run(30)
         want = facts(g)
         g.tap("ST", 70, 6)
-        for k, wait in (("A", 70), ("A", 70), ("L", 40), ("A", 200), ("B", 60), ("B", 60), ("B", 60)):
-            g.tap(k, wait, 6)                               # Save your quest, first file, Yes
+        # Save your quest, first empty file; The Broken Seal also asks: Yes.
+        for k, wait in (("A", 70), ("A", 70), *((("L", 40), ("A", 200)) if G is Game else (("", 200),)), ("B", 60), ("B", 60), ("B", 60)):
+            g.tap(k, wait, 6)
         g.shot("save")
-        g.poke([(0x02000250, struct.pack("<I", 1))])
+        g.poke([(g.COINS, struct.pack("<I", 1))])
         g.run(60, "D")
         wrong += g.complaints()
         path = g.save_path
-    with Game(view, save=path) as g:
+    with G(view, save=path) as g:
         if not g.resume():
             g.shot("save-continue")
             return wrong + ["the game does not continue from its own save"]
@@ -169,24 +198,28 @@ def save(view, mark):
     return wrong
 
 
-def savestate(view, mark):
+def savestate(view, mark, G=Game):
     """From one savestate the same buttons give the same game twice, also in a copy that never saw the first run."""
     def play(g):
         for k, n in (("U", 60), ("", 60), ("R", 40), ("SE", 4), ("", 60), ("B", 4), ("", 60)):
             g.run(n, k)
         return {k: v for k, v in g.state().items() if k in ("iwram", "ewram", "vram", "oam")}, g.picture()[2]
     wrong = []
-    with Game(view) as g:
+    with G(view) as g:
         g.new_game(skip_opening=True)
-        g.run(80, "U")
-        g.run(200)
+        if G is Game:
+            g.run(80, "U")                                  # into Vale
+            g.run(200)
+        else:
+            g.warp(44, 1)                                   # Madra
+            g.run(300)
         path = g.save_path + ".st"
         g.store(path)
         first = play(g)
         g.load(path)
         second = play(g)
         wrong += g.complaints()
-    with Game(view) as g:
+    with G(view) as g:
         g.run(30)
         g.load(path)
         third = play(g)
@@ -201,32 +234,9 @@ def savestate(view, mark):
     return wrong
 
 
-def menu_state(view, mark):
-    """A savestate made with a menu open looks the same in a newly started game, where the room behind was never drawn."""
-    with Game(view) as g:
-        g.new_game(skip_opening=True)
-        g.tap("SE", 60)
-        g.tap("A", 60)
-        path = g.save_path + ".st"
-        g.store(path)
-        g.run(30)
-        want = g.shot("menu-state-before")[2]
-        wrong = g.complaints()
-    with Game(view) as g:
-        g.run(30)
-        g.load(path)
-        g.run(30)
-        have = g.shot("menu-state-after")[2]
-        wrong += g.complaints()
-    off = sum(max(abs(a - b) for a, b in zip(want[i:i + 3], have[i:i + 3])) > 8 for i in range(0, len(want), 3))
-    if off > len(want) // 60:
-        wrong.append(f"{off} of {len(want) // 3} pixels differ after loading (menu-state-before.png, menu-state-after.png)")
-    return wrong
-
-
-def sound(view, mark):
+def sound(view, mark, G=Game):
     """The world map has music: it sounds, without gaps or clipping. Not whether it sounds right: only an ear can."""
-    with Game(view) as g:
+    with G(view) as g:
         g.new_game(skip_opening=True)
         g.listen(10)
         v = struct.unpack("<%dh" % ((n := g.listen(240)).__len__() // 2), n)
@@ -243,12 +253,45 @@ def sound(view, mark):
     return wrong
 
 
-NORMAL, WIDE = "240x160", ("360x240", "480x320")
-SCENES = [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound)] + [
-    (f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)]
-SCENES += [(f"menu_state {v}", menu_state, v) for v in (NORMAL, *WIDE)]
+def places(view, mark):
+    """The Lost Age: walking on the world map, in a cave and in Madra, and the menu opened and closed. The rooms are
+    entered by the game's own scene code, not on foot."""
+    wrong = []
+    with LostAge(view) as g:
+        g.new_game()
+        if g.room() != WORLD or [u["name"] for u in g.party()] != ["Felix", "Jenna", "Sheba"] or g.coins() != 200:
+            g.shot("places-start")
+            return [f"not on the world map with Jenna, Sheba and 200 coins: room {g.room()}, {g.coins()} coins"]
+        for room in (WORLD, 20, 44):
+            if room != WORLD:
+                g.warp(room, 1)
+                g.run(300)
+            if g.room() != room or not walks(g):
+                g.shot(f"places-{room}")
+                wrong.append(f"Felix does not walk in room {room} (now in {g.room()})")
+            wrong += wrong_picture(g, f"places-{room}")
+            mark(f"room {room}", g)
+        g.tap("SE", 60)
+        if g.mode() != "menu":
+            wrong.append("SELECT opens no menu")
+        wrong += wrong_picture(g, "places-menu")
+        mark("menu", g)
+        g.tap("B", 60)
+        if g.mode() != "free":
+            wrong.append(f"the menu does not close ({g.mode()})")
+        wrong += g.complaints()
+    return wrong
 
-# Bugs that are known and not fixed yet: the check, and what it says because of the bug (any other complaint still
-# fails). They run and are listed, but do not fail the run. Take the line out with the fix.
-# menu_state: the room or map round an open menu is lost when a savestate is loaded in a new copy of the game.
-KNOWN = {f"menu_state {v}": r"^\d+ of \d+ pixels differ after loading" for v in WIDE}
+
+def in_lost_age(scene):
+    return lambda view, mark: scene(view, mark, LostAge)
+
+
+NORMAL, WIDE = "240x160", ("360x240", "480x320")
+# (name, scene, view) by game.
+SCENES = {
+    "tbs": [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound)]
+         + [(f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)],
+    "tla": [("lost age places", places, NORMAL)]
+         + [("lost age " + f.__name__, in_lost_age(f), NORMAL) for f in (fight, save, savestate, sound)]
+         + [(f"lost age {n} {v}", f, v) for v in WIDE for n, f in (("places", places), ("fight", in_lost_age(fight)))]}

@@ -17,6 +17,7 @@
 *.rom
 *.sav
 *.state*
+*.st
 
 # Per-run debug output a game writes into the folder it was started from.
 /recomp_cache/
