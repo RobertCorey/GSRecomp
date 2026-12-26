@@ -690,6 +690,29 @@ int main() {
         return 1;
     }
 
+    // A function with a hooked instruction is resumable at every instruction;
+    // its neighbour is not.
+    std::vector<std::uint8_t> hooked_rom(0x40, 0);
+    put32(hooked_rom, 0x00, 0xE1A00000u);  // MOV r0,r0
+    put32(hooked_rom, 0x04, 0xE1A00000u);  // MOV r0,r0 (hooked)
+    put32(hooked_rom, 0x08, 0xE12FFF1Eu);  // BX LR
+    put32(hooked_rom, 0x0C, 0xE1A00000u);  // MOV r0,r0 (the neighbour)
+    put32(hooked_rom, 0x10, 0xE12FFF1Eu);  // BX LR
+    gbarecomp::FunctionFinder hooked(hooked_rom.data(), hooked_rom.size(), kBase);
+    hooked.set_speculative_literal_harvest(false);
+    hooked.add_seed({kBase, gbarecomp::CpuMode::Arm, "hooked"});
+    hooked.add_seed({kBase + 0x0Cu, gbarecomp::CpuMode::Arm, "neighbour"});
+    hooked.run(32);
+    const std::size_t points = hooked.add_resume_points(kBase + 0x04u);
+    const std::size_t again = hooked.add_resume_points(kBase + 0x08u);
+    if (points != 2 || again != 0 || hooked.functions().size() != 2 ||
+        hooked.functions()[0].alias_entries !=
+            std::vector<std::uint32_t>{kBase + 0x04u, kBase + 0x08u} ||
+        !hooked.functions()[1].alias_entries.empty()) {
+        std::fprintf(stderr, "a hooked function is not resumable everywhere\n");
+        return 1;
+    }
+
     std::printf("function_finder_tests: PASS\n");
     return 0;
 }

@@ -230,6 +230,17 @@ public:
     // seed's mode + name wins.
     void add_seed(const FunctionSeed& seed);
 
+    // After run(): make every instruction of the function that holds `site`
+    // a resume point (Function::alias_entries).
+    //
+    // The runner can stop a function between any two instructions and later
+    // dispatch the exact PC it stopped at. A PC without a table entry goes to
+    // the interpreter and then to a self-healed copy, and neither asks the
+    // game's hooks. So a function with a hooked instruction has to be
+    // resumable everywhere, or the hook is skipped once in a while.
+    // Returns the number of points added.
+    std::size_t add_resume_points(uint32_t site);
+
     // Register a byte range as data. The finder will hard-error
     // if control flow ever enters it. Caller supplies `note` for
     // the diagnostic; `origin_kind` is "data_range" for explicit

@@ -116,6 +116,11 @@ blank tiles after it were mirrored with it. All three: `bugs/monster_fire.py`. F
 **24. Twin Shear cut off at both sides** (The Lost Age, wide views). The blades are pictures of half the console's screen each; beside it
 their edge columns go on outwards, at the slope they have there. `bugs/twin_shear.py`.
 
+**25. Stray letters in the save list** (The Lost Age; "No autosaved d)ata" in the empty Autosave row). The runner stops translated code at
+any instruction and goes on from there later. In a function without an entry at that place, it went on in the interpreter and then in a
+healed copy, and neither asks the game's hooks, so one of the game's own letters came through. The recompiler now lets every function with
+a hooked instruction be resumed anywhere, in both games. `bugs/autosave_row.py`, and a case in `function_finder_tests`.
+
 **Open:** Poison Flow ends where its picture ends; in Tornado a trail stays a few frames longer beside the console's picture.
 
 **Looked at without a find:** every Psynergy (349), the attacks of every monster of both games (164 and 378), cast in Extra Wide and measured for

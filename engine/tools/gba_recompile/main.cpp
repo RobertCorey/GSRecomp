@@ -1187,6 +1187,14 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // Functions with a hooked instruction can be resumed anywhere.
+    if (have_cfg) {
+        for (const auto& e : cfg.thumb_alu_immediate_overrides) finder.add_resume_points(e.addr);
+        for (const auto& e : cfg.thumb_literal_overrides) finder.add_resume_points(e.addr);
+        for (const auto& e : cfg.conditional_branch_overrides) finder.add_resume_points(e.addr);
+        for (const auto& e : cfg.alu_immediate_overrides) finder.add_resume_points(e.addr);
+    }
+
     const auto& funcs = finder.functions();
     const auto& stats = finder.stats();
     if (have_cfg && !validate_thumb_alu_immediate_override_sites(

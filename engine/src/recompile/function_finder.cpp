@@ -2228,4 +2228,31 @@ void FunctionFinder::run(std::size_t max_functions) {
     }
 }
 
+std::size_t FunctionFinder::add_resume_points(uint32_t site) {
+    std::size_t added = 0;
+    for (std::size_t i = 0; i < functions_.size(); ++i) {
+        Function& f = functions_[i];
+        if (f.addr > site) break;  // sorted by address
+        if (site >= f.end_addr) continue;
+        // The dispatch table is searched by address and lists each function
+        // with its resume points, so they end where the next one starts.
+        uint32_t end = f.end_addr;
+        if (i + 1 < functions_.size()) end = std::min(end, functions_[i + 1].addr);
+        const bool thumb = f.mode == CpuMode::Thumb;
+        const uint32_t step = thumb ? 2u : 4u;
+        const std::size_t before = f.alias_entries.size();
+        for (uint32_t pc = f.addr + step; pc < end; pc += step)
+            f.alias_entries.push_back(pc);
+        std::sort(f.alias_entries.begin(), f.alias_entries.end());
+        f.alias_entries.erase(
+            std::unique(f.alias_entries.begin(), f.alias_entries.end()),
+            f.alias_entries.end());
+        const std::size_t now = f.alias_entries.size() - before;
+        if (before == 0 && now != 0) ++stats_.alias_hosts_total;
+        stats_.alias_entries_total += now;
+        added += now;
+    }
+    return added;
+}
+
 }  // namespace gbarecomp
