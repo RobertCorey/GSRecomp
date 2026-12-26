@@ -116,7 +116,10 @@ bool extract_string(std::string_view req, std::string_view key,
 
 void emit_error(std::string& out, const char* msg) {
     out = "{\"ok\":false,\"error\":\"";
-    out += msg;
+    for (; *msg; ++msg) {  // a Windows path has backslashes
+        if (*msg == '\\' || *msg == '"') out += '\\';
+        out += static_cast<unsigned char>(*msg) < 0x20 ? ' ' : *msg;
+    }
     out += "\"}";
 }
 
