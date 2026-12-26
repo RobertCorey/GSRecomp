@@ -1,11 +1,14 @@
 # Makes the downloads for every system, without any ROM, and puts them in a draft release.
 # A draft is seen only by people who can write to this repository, until one of them publishes it.
-# Started by hand: Actions > Release > Run workflow. Never by a push.
+# Started by hand: Actions > Release > Run workflow. A push to the branch release-trial
+# only tries the builds and keeps nothing.
 #
 # Android signs with the key in the secrets ANDROID_KEYSTORE (base64) and ANDROID_KEY_PASSWORD.
 # An app signed with another key does not install over an older one, so without them the job stops.
 name: Release
 on:
+  push:
+    branches: [release-trial]
   workflow_dispatch:
     inputs:
       version:
@@ -17,9 +20,9 @@ on:
         default: false
 permissions:
   contents: read
-concurrency: release
+concurrency: release-${{ github.ref }}
 env:
-  VERSION: ${{ inputs.version }}
+  VERSION: ${{ inputs.version || 'v0.0.0-trial' }}
 
 jobs:
   draft:
