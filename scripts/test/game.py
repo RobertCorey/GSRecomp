@@ -112,6 +112,8 @@ class Game:
         self.save_path = os.path.join(self.dir, "game.sav")
         if save:
             shutil.copy(save, self.save_path)
+            if os.path.exists(save[:-4] + ".sav4-9"):       # files 4 to 9
+                shutil.copy(save[:-4] + ".sav4-9", self.save_path + "4-9")
         if options:                                         # {name: number}, as the game's own menus write them
             with open(os.path.join(self.dir, "game_options.ini"), "w") as f:
                 f.writelines(f"{k}={v}\n" for k, v in options.items())

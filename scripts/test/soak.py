@@ -1,0 +1,504 @@
+"""Plays for hours in one go, where the other tests last minutes: crashes, freezes, lost saves, memory that grows, a game that gets
+slower or stops doing the same with the same presses.
+
+  run.py soak run [tbs] [tla] [--hours N] [--jobs N] [--seed N] [--frames N] [--one] [--safe] [--from DIR] [--load N]
+  run.py soak again DIR [--last]          play a run again: all of it, or from the last savestate it kept
+  run.py soak shrink DIR [--last]         make its presses as few as they can be while it still fails the same way
+  run.py soak table DIR...                what each run's memory and speed did over time
+
+A run plays stretches of random presses, as `fuzz` does, but goes on: to other rooms and fights, through its own saves, savestates and
+restarts. Every so often it goes back to one savestate and plays the same presses, which must end in the same memory and picture as the
+first time and take as long, however long the program has been running.
+--one keeps one copy of the program running all the time; without it, it is also closed and started again.
+--from names a folder of save files (NAME.sav) of The Broken Seal to start from. All presses are kept, also those of clean runs."""
+import argparse
+import glob
+import gzip
+import json
+import os
+import random
+import shutil
+import threading
+import time
+
+import build
+import fuzz
+import game
+import run
+from scenes import different, facts
+
+FOLDER = os.path.join(build.OUT, "soak")
+FIGHTS = {"tbs": 379, "tla": 660}                           # enemy groups; numbers without foes are skipped by the game's own table
+TICKS = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+
+
+def give_way(most, file):
+    """Waits, between two steps, while the computer is busier than `most` or a file `file` is there: others come first. The game itself
+    is not stopped, so no clock of the test runs out meanwhile."""
+    limit = most
+    while most and os.getloadavg()[0] > limit or file and os.path.exists(file):
+        limit = most - 2
+        time.sleep(10)
+
+
+class Tape:
+    """The steps done, on disk at once: a run of hours must not keep them in memory, nor lose them."""
+    def __init__(self, path):
+        self.f, self.n = open(path, "w"), 0
+
+    def append(self, step):
+        self.f.write(json.dumps(step, separators=(",", ":")) + "\n")
+        self.f.flush()
+        self.n += 1
+
+
+def sample(g):
+    """What the program uses now: private memory in KiB, processor seconds, threads, open files, bytes written."""
+    at, out = f"/proc/{g.p.pid}/", {}
+    with open(at + "status") as f:
+        for line in f:
+            k, _, v = line.partition(":")
+            if k in ("RssAnon", "RssFile", "Threads", "VmData"):
+                out[k] = int(v.split()[0])
+    with open(at + "stat") as f:
+        s = f.read().rpartition(")")[2].split()
+    out["cpu"] = round((int(s[11]) + int(s[12])) / TICKS, 2)
+    out["files"] = len(os.listdir(at + "fd"))
+    with open(at + "maps") as f:
+        out["maps"] = sum(1 for _ in f)
+    out["log"] = os.path.getsize(g.log_path)
+    return out
+
+
+def resume(g, row):
+    """Continue, as Game.resume, but with the file so many rows further down."""
+    g.run(700)
+    for k in ("ST", "ST", "ST"):
+        g.tap(k, 100, 6)
+    for i in range(12):
+        if g.until(lambda: g.hero() is not None and g.room() not in (0, 1), 120):
+            g.run(200)
+            return True
+        for k in "D" * row if i < 2 else "":                # one of the two is the list; the title's icons know no DOWN
+            g.tap(k, 30, 6)
+        g.tap("A", 60, 6)
+    return False
+
+
+class Long(fuzz.Run):
+    def __init__(self, p, exe, folder):
+        super().__init__(p, exe, folder)
+        self.frames, self.notes, self.first, self.refused, self.saves = 0, [], None, 0, 0
+
+    def tape(self):
+        self.done = Tape(self.folder + "/steps.jsonl")
+        with open(self.folder + "/plan.json", "w") as f:
+            json.dump(dict(self.p, steps=[]), f)
+        self.table = open(self.folder + "/samples.jsonl", "w")
+
+    def start(self, save=None, view=None):
+        self.stop()
+        env = dict(fuzz.ENV, **(fuzz.PLAYER if self.p["player"] else {}))
+        if self.p.get("warm"):                              # the code compiled so far is there again, as on a player's computer
+            env["GBARECOMP_HEAL_CACHE"] = self.folder + "/heal"
+        self.g = fuzz.CLASSES[self.p["game"]](view or self.p["view"], save=save, exe=self.exe, env=env, options=self.p["options"] or None)
+        self.g.timer.cancel()
+        self.copies.append(self.g)
+        self.seen = 0
+        run_, g = self.g.run, self.g
+
+        def counted(n, keys=""):
+            self.frames += n
+            r = run_(n, keys)
+            g.steps.clear()                                 # the tape has them
+            return r
+        g.run = counted
+
+    def begin(self):
+        if self.p["start"][0] == "state":
+            self.start()
+            self.watched(self.g.run, 30)
+            self.watched(self.g.load, self.p["start"][1])
+            self.watched(self.g.run, 30)
+        elif self.p["start"][0] == "sav":
+            self.start(save=self.p["start"][1])
+            self.watched(self.g.resume)
+        else:
+            super().begin()
+
+    def look(self):
+        """As fuzz.Run.look, but reads only what is new: this log is long."""
+        with open(self.g.log_path, "rb") as f:
+            if os.path.getsize(self.g.log_path) < self.seen:
+                self.seen = 0
+            f.seek(self.seen)
+            new = f.read()
+        self.seen += len(new)
+        text = new.decode(errors="replace")
+        hit = fuzz.re.search(r"runtime error: |ERROR: AddressSanitizer|FATAL|[Ee]rror:|refused \d+ frame", text)
+        if hit:
+            raise fuzz.Broke("report: " + fuzz.cause(text[max(0, hit.start() - 300):]))
+
+    def do(self, step, note=True):
+        give_way(self.p.get("load", 0), self.p.get("pause"))
+        if step[0] in ("quest", "bench", "alive", "restart", "power", "copy"):
+            if note:
+                self.done.append(step)
+            getattr(self, step[0])(*step[1:])
+            self.look()
+        else:
+            super().do(step, note)
+
+    # --- steps of its own
+
+    def quest(self, how):
+        """Saves in the game's own menu, plays on, and continues from the file after `how`: "power", the program closed and started
+        again (as Soft Reset does too); "beside", another copy of the program while this one plays on; "none", not at all."""
+        g, w = self.g, self.watched
+        for _ in range(12):
+            if w(g.mode) == "free":
+                break
+            w(g.tap, "B", 30)
+        else:
+            return
+        w(g.run, 60)
+        if w(g.mode) != "free":
+            return
+        before, want = self.written(), w(facts, g)
+        w(g.tap, "ST", 70, 6)
+        for k, n in ("A", 70), ("A", 70), ("L", 40), ("A", 240):
+            w(g.tap, k, n, 6)
+        for k in "BBBBB":
+            w(g.tap, k, 60)
+        if self.written() == before:                                   # some rooms and moments refuse it, which is the game's own right
+            self.refused += 1
+            return
+        self.saves += 1
+        if how == "none":
+            return
+        for k in "DLUR":
+            w(g.run, 20, k)
+        sav = None
+        if how == "beside":                                 # this copy plays on; what it saved is loaded by others
+            path = self.folder + "/beside.st"
+            w(g.store, path)
+            maker = self.other(g.view)
+            maker.run(30)
+            maker.load(path)
+            maker.close()
+            sav = maker.save_path
+        for row in range(5):                                # the list may have put the save in another file than the first
+            if sav:
+                g = self.other(g.view, sav)
+            else:
+                self.restart()
+                g = self.g
+            up = w(resume, g, row)
+            have = w(facts, g) if up else None
+            if sav:
+                g.close()
+            # Going into a room again may start its scene; what a save must bring back is the party and what it owns.
+            wrong = [k for k in ("room", "coins", "party", "bags") if have[k] != want[k]] if up else ["no Continue"]
+            if not wrong:
+                return
+            first = first if row else (wrong, have)
+        wrong, have = first
+        raise fuzz.Broke(f"lost save: {', '.join(wrong)} differ after {how}: "
+                         + "; ".join(f"{k} {str(want[k])[:300]} became {str(have[k])[:300]}" for k in wrong if have))
+
+    def other(self, view, save=None):
+        g = fuzz.CLASSES[self.p["game"]](view, save=save, exe=self.exe, env=fuzz.ENV, options=self.p["options"] or None)
+        self.copies.append(g)
+        return g
+
+    def written(self):
+        """The headers of what the game has written to its save memory, which reaches the file only later: number, sum and count."""
+        path = self.folder + "/written.st"
+        self.watched(self.g.store, path)
+        with open(path, "rb") as f:
+            state = f.read()
+        ram = state.find(self.watched(self.g.read, 0x02000000, 0x40000))
+        return {state[m.start():m.start() + 16] for m in fuzz.re.finditer(b"CAMELOT", state) if not ram <= m.start() < ram + 0x40000}
+
+    def restart(self):
+        g, sav = self.g, self.folder + "/on.sav"
+        view = g.view
+        self.watched(self.quit)
+        for end in ("", "4-9"):
+            if os.path.exists(g.save_path + end):
+                shutil.copy(g.save_path + end, sav + end)
+        self.start(save=sav if os.path.exists(sav) else None, view=view)
+        self.watched(self.g.run, 30)
+
+    def power(self):
+        self.restart()
+        if os.path.exists(self.folder + "/on.sav"):
+            self.watched(self.g.resume)
+
+    def copy(self, slot):
+        self.restart()
+        if os.path.exists(f"{self.folder}/{slot}.st"):
+            self.watched(self.g.load, f"{self.folder}/{slot}.st")
+
+    def bench(self):
+        """The same savestate and the same presses as at the start of the run: the same memory and picture, in the same time."""
+        g, w, home, here = self.g, self.watched, self.folder + "/bench.st", self.folder + "/here.st"
+        if not self.first:
+            w(g.store, home)
+        w(g.store, here)
+        view = g.view
+        got = []
+        for _ in range(1 if self.first else 2):
+            w(g.resize, "360x240")
+            w(g.load, home)
+            t = sample(g)["cpu"]
+            for k in "DLUR":
+                w(g.run, 60, k)
+            w(g.tap, "SE", 60)
+            w(g.tap, "B", 60)
+            cost = sample(g)["cpu"] - t
+            s = w(g.state)
+            got.append((s, w(g.picture), cost))
+        state, pic, cost = got[-1]
+        if not self.first:
+            self.first = dict(state=state, pic=pic, same=got[0][0] == state, cost=[])
+        self.cost = round(cost, 2)
+        old = self.first["state"]
+        off = [k for k in state if state[k] != old[k]]
+        if off and off != ["cycles"]:
+            n = different(self.first["pic"][2], pic[2]) if "picture" in off else 0
+            self.notes.append(dict(frame=self.frames, bench=off, pixels=n, calibrated=self.first["same"]))
+        w(g.resize, view)
+        w(g.load, here)
+
+    def alive(self):
+        if self.stuck():
+            self.notes.append(dict(frame=self.frames, stuck=self.watched(self.g.room), mode=self.watched(self.g.mode)))
+            self.watched(self.g.keep, f"{self.folder}/stuck-{len(self.notes)}")
+            self.watched(self.g.load, self.folder + "/bench.st")
+
+    # --- the run
+
+    def long(self, r, frames, end):
+        which, slots, n = self.p["game"], set(), 0
+        self.do(["bench"])
+        self.note(n)
+        while self.frames < frames and time.time() < end:
+            n += 1
+            self.watched(self.g.store, f"{self.folder}/part{n % 3}.st")
+            with open(f"{self.folder}/part{n % 3}.json", "w") as f:
+                json.dump(dict(step=self.done.n, frame=self.frames, view=self.g.view), f)
+            place = r.random()
+            if self.watched(self.g.mode) == "free":
+                if place < 0.35:
+                    self.do(["warp", r.randint(*fuzz.ROOMS[which]), r.choice((0, 1, 1, 1, 2, 3, 4))])
+                elif place < 0.5:
+                    self.do(["warp", game.BATTLE, r.randrange(1, FIGHTS[which])])
+            if place > 0.92:
+                self.do(["load", "bench"])
+            if r.random() < 0.4:
+                self.do(["strong"])
+            stop = self.frames + r.randint(4000, 16000)
+            while self.frames < stop:
+                if r.random() < self.p["calm"]:
+                    step = fuzz.event(r, slots, False)
+                    if step[0] in ("copy", "power") and self.p["one"]:
+                        continue
+                    if step[0] == "save":
+                        slots.add(step[1])
+                elif r.random() < 0.02:
+                    step = ["twice", fuzz.presses(r, self.watched(self.g.mode))[:12], False]
+                else:
+                    step = ["run", fuzz.presses(r, self.watched(self.g.mode))]
+                self.do(step)
+            if r.random() < 0.5:
+                self.do(["quest", r.choice(("none", "beside") if self.p["one"] else ("none", "beside", "power"))])
+            self.do(["alive"])
+            if n % 5 == 0:
+                self.do(["bench"])
+            self.note(n)
+
+    def note(self, n):
+        self.table.write(json.dumps(dict(n=n, frame=self.frames, t=round(time.time() - self.t0), bench=getattr(self, "cost", 0),
+                                         saves=self.saves, refused=self.refused, notes=len(self.notes), **sample(self.g))) + "\n")
+        self.table.flush()
+
+    def play(self, r=None, frames=0, end=0):
+        self.t0 = time.time()
+        try:
+            if r:
+                self.tape()
+            self.begin()
+            for step in list(self.p["steps"]):
+                self.do(step)
+            if r:
+                self.long(r, frames, end)
+            self.look()
+            self.stop()
+        except fuzz.Broke as e:
+            if self.g.p.poll() is None:
+                try:
+                    self.watched(self.g.keep, self.folder + "/end")
+                except fuzz.Broke:
+                    pass
+            return str(e)
+        finally:
+            if self.g:
+                self.missing = self.g.complaints()
+                self.g.kill()
+        return ""
+
+
+def plan(which, seed, a, starts):
+    p = fuzz.plan(which, seed, [])
+    r = random.Random(f"soak {seed}")
+    p["load"], p["pause"] = a.load, a.pause
+    p["warm"] = r.random() < 0.5
+    p["one"], p["calm"] = a.one, r.choice((0.01, 0.05, 0.3))
+    if p["steps"]:                                          # from the new game's first place; a warp comes soon enough
+        p["steps"] = p["steps"][:1]
+    if which == "tbs" and starts and r.random() < 0.7:
+        p["start"], p["steps"] = ["sav", r.choice(starts)], []
+    if a.modes and r.random() < 0.5:
+        p["steps"][:0] = [["modes", [[at, b.hex()] for at, b in fuzz.modes(which, random.Random(seed))]], ["gifts", seed]]
+    return p
+
+
+def programs(a, found):
+    names = dict(tbs="GoldenSunRecomp", tla="TLARecomp")
+    return {w: f"{a.bin}/{w}/{names[w]}" for w in found} if a.bin else fuzz.programs(found, a.safe)
+
+
+def many(a, found):
+    exes, starts = programs(a, found), sorted(glob.glob(os.path.abspath(a.start) + "/*.sav")) if a.start else []
+    end, lock, seeds, bad = time.time() + a.hours * 3600, threading.Lock(), iter(range(a.seed, 10 ** 9)), []
+
+    def worker():
+        while time.time() < end - 60:
+            with lock:
+                seed = next(seeds)
+            which = sorted(found)[seed % len(found)]
+            folder = f"{a.out}/{which}-{seed}{'-safe' if a.safe else ''}"
+            shutil.rmtree(folder, ignore_errors=True)
+            one = Long(plan(which, seed, a, starts), exes[which], folder)
+            try:
+                what = one.play(random.Random(seed * 7919 + 1), a.frames, end)
+            except Exception as e:                          # a fault of this file, or a place it cannot handle
+                what = f"tool: {type(e).__name__}: {e}"
+            finish(one, what, folder)
+            with lock:
+                bad.extend([what] if what else [])
+                print(f"{'BROKE' if what else 'ok   '} {which} seed {seed}: {one.frames} frames ({one.frames / 215000:.1f} hours of play) in "
+                      f"{(time.time() - one.t0) / 60:.0f} min, {one.saves} saves ({one.refused} refused), {len(one.notes)} notes  {what[:900]}", flush=True)
+    threads = [threading.Thread(target=worker) for _ in range(a.jobs)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    return int(bool(bad))
+
+
+def finish(one, what, folder):
+    """A clean run leaves its presses and numbers, a failed one also its last savestates and log."""
+    with open(folder + "/result.json", "w") as f:
+        json.dump(dict(broke=what, frames=one.frames, steps=getattr(one.done, "n", 0), saves=one.saves, refused=one.refused,
+                       notes=one.notes, complaints=getattr(one, "missing", [])), f, indent=1)
+    if hasattr(one.done, "f"):
+        one.done.f.close()
+        with open(folder + "/steps.jsonl", "rb") as f, gzip.open(folder + "/steps.jsonl.gz", "wb") as z:
+            shutil.copyfileobj(f, z)
+        os.remove(folder + "/steps.jsonl")
+    if what and one.g:
+        with open(one.g.log_path, "rb") as f:
+            f.seek(max(0, os.path.getsize(one.g.log_path) - 2_000_000))
+            open(folder + "/log.txt", "wb").write(f.read())
+    elif not one.notes:
+        for f in glob.glob(folder + "/*.st") + glob.glob(folder + "/*.sav"):
+            os.remove(f)
+    one.clean()
+
+
+def plan_of(folder, last):
+    p = json.load(open(folder + "/plan.json"))
+    path = folder + "/steps.jsonl"
+    steps = [json.loads(l) for l in (gzip.open(path + ".gz", "rt") if os.path.exists(path + ".gz") else open(path))]
+    p["steps"] = steps
+    if last:
+        parts = sorted(glob.glob(folder + "/part*.json"), key=lambda f: json.load(open(f))["step"])[-last:]
+        if parts:
+            at = json.load(open(parts[0]))
+            p.update(start=["state", os.path.abspath(parts[0][:-4] + "st")], view=at["view"], steps=steps[at["step"]:])
+    p["slots"], p["load"], p["pause"] = folder, 0, ""
+    return p
+
+
+def again(p, exe, label):
+    folder = f"{game.WORK}/soak-{label}"
+    shutil.rmtree(folder, ignore_errors=True)
+    one = Long(p, exe, folder)
+    for f in glob.glob(p["slots"] + "/*.st"):               # savestates made before the part that is played
+        shutil.copy(f, folder)
+    what = one.play()
+    return what or (f"notes: {[{k: v for k, v in n.items() if k != 'frame'} for n in one.notes]}" if one.notes else ""), one
+
+
+def table(folders):
+    for folder in folders:
+        rows = [json.loads(l) for l in open(folder + "/samples.jsonl")]
+        print(folder)
+        for i in sorted({round(k * (len(rows) - 1) / 12) for k in range(13)}):
+            r = rows[i]
+            print(f"  {r['frame']:>9} frames  anon {r['RssAnon'] // 1024:>5} MiB  data {r['VmData'] // 1024:>5}  threads {r['Threads']:>3}"
+                  f"  files {r['files']:>3}  maps {r['maps']:>5}  log {r['log'] // 1024:>6} KiB  bench {r['bench']:.2f} s")
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="run.py soak", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=("run", "again", "shrink", "table"))
+    ap.add_argument("more", nargs="*")
+    ap.add_argument("--hours", type=float, default=1)
+    ap.add_argument("--frames", type=int, default=1_000_000)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--rom", action="append", default=[])
+    ap.add_argument("--from", dest="start", default="")
+    ap.add_argument("--load", type=float, default=0, help="pause while the computer's load is above this")
+    ap.add_argument("--pause", default="", help="pause while this file is there")
+    ap.add_argument("--one", action="store_true")
+    ap.add_argument("--safe", action="store_true")
+    ap.add_argument("--modes", action="store_true")
+    ap.add_argument("--last", type=int, nargs="?", const=1, default=0)
+    ap.add_argument("--bin", help="a folder with tbs/ and tla/, each with a built program: used instead of building")
+    ap.add_argument("--out", default=FOLDER)
+    ap.add_argument("--work", default=os.path.join(build.OUT, "soak-work"))
+    a = ap.parse_args(argv)
+    if a.what == "table":
+        table(a.more)
+        return 0
+    fuzz.SLOW = 240                                         # a busy computer and the checked build are no hang
+    found = run.roms(a.rom)
+    if a.what == "run":
+        found = {w: r for w, r in found.items() if not a.more or w in a.more}
+    else:
+        p = plan_of(a.more[0], a.last)
+        found = {p["game"]: found[p["game"]]}
+        a.safe = a.safe or a.more[0].rstrip("/").endswith("-safe")
+    if not found:
+        print("No ROM of these games: name yours with --rom FILE.")
+        return 3
+    game.setup(a.work)
+    os.environ.setdefault("XDG_RUNTIME_DIR", a.work)        # or the graphics library's first line is an "error:"
+    if not glob.glob("/dev/dri/render*"):                   # with a graphics card the game draws on it without any screen
+        game.screen()
+    for w, rom in found.items():
+        game.use(w, "", rom)
+    if a.what == "run":
+        return many(a, found)
+    exe = programs(a, found)[p["game"]]
+    if a.what == "shrink":
+        fuzz.again = lambda q, x, label="again": again(q, x, label)
+        path = a.more[0] + "/short.json"
+        json.dump(p, open(path, "w"))
+        return fuzz.shrink(path, exe, a.jobs)
+    what, one = again(p, exe, "again")
+    print(what or "nothing broke")
+    print("log: " + one.g.log_path)
+    return int(bool(what))
