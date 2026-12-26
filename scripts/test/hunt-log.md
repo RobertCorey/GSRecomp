@@ -101,7 +101,7 @@ asked. `bugs/arena_after_hit.py`: 44 and 26 frames of 1100, now none.
 hero stands beside the console's picture). Beside that picture everything was simply black while Reveal is on. The circle is now drawn
 from the game's own centre, size and ripple, checked against the console's rows (`shared_game/reveal_window.h`). `bugs/reveal_circle.py`.
 
-**20. Two monsters' breath** (The Broken Seal, wide views). Storm Blessing (Thunder Lizard, Storm Lizard) is one picture of a bolt that ends in a
+**20. Two monsters' breath** (The Broken Seal, wide views). Storm Blessing (Thunder Lizard) is one picture of a bolt that ends in a
 straight cut beside the console's picture; it goes on with its mirror image now. Dark Blessing (Kraken) had black streaks beside its smoke since
 round 12's fix for Neptune, which takes a black last pixel for a torn arena; not any more where captured artwork lies on the canvas.
 `bugs/monster_breath.py`.
