@@ -726,7 +726,66 @@ void test_bridge_handoff_through_unknown_veneer(gba::GbaBus& bus) {
                   std::to_string(delta) + ", want 7)");
         check(runtime_call_stack_depth() == 0u,
               "veneer handoff leaked a return frame");
+
+        // The caller has a native body by now, the veneer has none yet: the
+        // bridge starts at the veneer, and the missed call is the pending one.
+        // The veneer lies in the other work RAM, as TLA's do outside the ROM.
+        const uint32_t far_veneer = 0x02030000u + (thumb ? 0x100u : 0u);
+        std::memcpy(bus.ewram_ptr() + (far_veneer - 0x02000000u), ram + v, 12);
+        g_veneer_entries = 0;
+        check(runtime_fn_entry_observer_add(veneer_entry_observer) != 0,
+              "veneer observer could not be installed again");
+        g_cpu.R[0] = 0;
+        g_cpu.R[14] = kReturn | (thumb ? 1u : 0u);
+        const auto entry_before = gbarecomp::self_heal_interpreted_insns();
+        runtime_call_push_return(kReturn);
+        check(runtime_bridge_interpret(far_veneer, thumb, 0u, 1000u) == 1,
+              "bridge entered at the veneer did not finish");
+        const auto entry_delta =
+            gbarecomp::self_heal_interpreted_insns() - entry_before;
+        runtime_fn_entry_observer_remove(veneer_entry_observer);
+        check(g_cpu.R[15] == kReturn && g_cpu.R[0] == 0x77u,
+              "bridge entered at the veneer lost the return");
+        check(g_veneer_entries == 1u,
+              "known callee behind a missed veneer bypassed its entry observer");
+        check(entry_delta == 2u,
+              "bridge entered at the veneer interpreted the known callee (delta=" +
+                  std::to_string(entry_delta) + ", want 2)");
+        check(runtime_call_stack_depth() == 0u,
+              "bridge entered at the veneer leaked a return frame");
     }
+    g_cpu.cpsr = saved_cpsr;
+}
+
+// A loop of one routine, its head native and its tail not yet: the jump back to
+// the head is no call. Handed off as one, every turn nested a bridge in the
+// last, and TLA's second save in one session overflowed the call-return stack.
+void test_bridge_loop_through_native_head(gba::GbaBus& bus) {
+    const uint32_t saved_cpsr = g_cpu.cpsr;
+    const uint32_t head = 0x03007C00u, tail = head + 0x40u;
+    uint8_t* ram = bus.iwram_ptr();
+    const uint32_t h = head - 0x03000000u, t = tail - 0x03000000u;
+    put16(ram, h, 0x3801u);      // head: SUBS r0,#1
+    put16(ram, h + 2, 0x4718u);  //       BX r3 (the tail)
+    put16(ram, t, 0x2800u);      // tail: CMP r0,#0
+    put16(ram, t + 2, 0xD000u);  //       BEQ out
+    put16(ram, t + 4, 0x4710u);  //       BX r2 (the head)
+    put16(ram, t + 6, 0x4770u);  // out:  BX lr
+    gbarecomp::overlay_request_compile(head, true);
+    check(wait_healed(head, true), "loop head did not heal");
+    constexpr uint32_t kReturn = 0x08000200u;
+    g_cpu.R[0] = 3000u;
+    g_cpu.R[2] = head | 1u;
+    g_cpu.R[3] = tail | 1u;
+    g_cpu.R[13] = 0x03007000u;
+    g_cpu.R[14] = kReturn | 1u;
+    runtime_call_push_return(kReturn);
+    check(runtime_bridge_interpret(tail, true, 0u, 100000u) == 1,
+          "loop through a native head did not finish");
+    check(g_cpu.R[15] == kReturn && g_cpu.R[0] == 0u,
+          "loop through a native head ended wrongly");
+    check(runtime_call_stack_depth() == 0u,
+          "loop through a native head leaked return frames");
     g_cpu.cpsr = saved_cpsr;
 }
 
@@ -1484,6 +1543,7 @@ int main() {
     test_idle_backedge_overlay_compiles(bus);
     test_bridge_handoff_to_already_healed_callee(bus);
     test_bridge_handoff_through_unknown_veneer(bus);
+    test_bridge_loop_through_native_head(bus);
     test_top_level_ram_bridge_is_resumable(bus);
     test_bridge_handoff_drains_ready_callee(bus);
     test_ram_three_variant_alternation_no_reinterpretation(bus);
