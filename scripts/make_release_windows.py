@@ -238,6 +238,8 @@ def main() -> None:
               f"-DGBARECOMP_ROOT={(ROOT / 'engine').as_posix()}",
               f"-DSDL2_INCLUDE_DIR={(sdl / 'include/SDL2').as_posix()}",
               f"-DSDL2_LIBRARY={(sdl / 'lib/libSDL2.dll.a').as_posix()}",
+              # zlib1.dll, which the launcher's updater knows; the plain name now links MSYS2's libz-1.dll.
+              f"-DZLIB_LIBRARY={(mingw / 'lib/libzlib1.dll.a').as_posix()}",
               # This computer's folder names stay out of the programs, in __FILE__ and in the
               # engine's own search path.
               f"-DCMAKE_CXX_FLAGS=-ffile-prefix-map={ROOT.as_posix()}=.",
