@@ -10,7 +10,16 @@
 #include "game_exit.h"
 #include "host_window.h"
 
-extern "C" int main(int argc, char** argv);  // the game's runner
+// The game's runner.
+#if defined(_WIN32)
+// Not called main there (CMakeLists.txt): GCC begins every main with a call
+// that runs the static constructors. A DLL ran them when it was loaded, and
+// with mingw-w64 14 (MSYS2, December 2026) they then ran a second time: each
+// global object was made twice, and freed twice when the game closed.
+int gsr_runner_main(int argc, char** argv);
+#else
+extern "C" int main(int argc, char** argv);
+#endif
 
 extern "C"
 #if defined(_WIN32)
@@ -19,7 +28,11 @@ __declspec(dllexport)
 int gsr_game_main(int argc, char** argv, void* window_in, void** window_out) {
     gbarecomp::HostWindow::give_window(window_in);
     gbarecomp::HostWindow::keep_window_on_close(window_out != nullptr);
+#if defined(_WIN32)
+    const int code = gsr_runner_main(argc, argv);
+#else
     const int code = main(argc, argv);
+#endif
     gbarecomp::run_game_exit();
     std::fflush(stdout);
     std::fflush(stderr);

@@ -841,6 +841,9 @@ if(GSR_BUILD_LOCAL_RUNNER)
         # still builds the engine as the program itself.
         add_library(GoldenSunRecomp SHARED ${GSR_ENGINE_SOURCES}
             "${GBARECOMP_ROOT}/src/runtime/game_module.cpp")
+        # Not named main in a DLL: see engine/src/runtime/game_module.cpp.
+        set_property(SOURCE src/runner_main.cpp APPEND PROPERTY
+            COMPILE_DEFINITIONS main=gsr_runner_main)
         set_target_properties(GoldenSunRecomp PROPERTIES
             PREFIX "" OUTPUT_NAME GoldenSunEngine
             RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")

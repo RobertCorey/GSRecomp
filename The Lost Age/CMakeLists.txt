@@ -196,6 +196,9 @@ if(TLA_SPLIT_GAME_CODE AND MINGW)
     # share one player executable.
     add_library(TLARecomp SHARED ${TLA_ENGINE_SOURCES}
         "${GBARECOMP_ROOT}/src/runtime/game_module.cpp")
+    # Not named main in a DLL: see engine/src/runtime/game_module.cpp.
+    set_property(SOURCE src/tla_runner.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS main=gsr_runner_main)
     set_target_properties(TLARecomp PROPERTIES
         PREFIX "" OUTPUT_NAME TLAEngine
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
