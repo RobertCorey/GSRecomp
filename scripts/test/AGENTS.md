@@ -15,7 +15,7 @@ open. Details for people: `README.md` here.
 | show that a fix works and harms nothing | `prove` |
 | find why two builds differ | `diverge "NAME"` |
 | look for bugs nobody has reported | `hunt rooms tbs` and `tla`, then `hunt sheet tla 33`; read `hunt-log.md` first |
-| know whether a game plays like the original ROM | `original`, or `original tla battles --only 69` for one; a difference is real, or a feature that `original/lockstep.py` must leave out |
+| know whether a game plays like the original ROM | `original`, or `original tla battles --only 69` for one; `original tla recorded` plays the first 38 minutes of The Lost Age; a difference is real, or a feature that `original/lockstep.py` must leave out |
 | know whether a round of that made anything worse | `score`; `score --keep` when it did not |
 
 ## Rules
