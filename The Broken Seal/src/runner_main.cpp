@@ -9076,6 +9076,7 @@ int main(int argc, char** argv) {
         gsr::qol::reset();
         gsr::radial_psynergy::reset();
         gsr::autosave::reset();
+        gsr::save_files::reset();
         gsr::custom_battle::tbs::reset();
         gsr::random_weapons::tbs::reset();
         gsr::name_scroll::reset();
