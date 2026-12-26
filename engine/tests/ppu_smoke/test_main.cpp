@@ -273,6 +273,38 @@ void test_hblank_affine_reference_reload() {
     expect_pixel(line1, 255, 0, 0, "HBlank affine reference reload");
 }
 
+// The console fills the sprite line in OAM order (mGBA): each sprite takes a
+// pixel only from one of lower priority, and gives its priority to what is
+// there where it is transparent itself.
+void test_sprite_order() {
+    // Colours 1 red, 2 green, 3 blue; 0 is transparent.
+    const struct { const char* what; int priority[3]; int color[3]; int shown; } cases[] = {
+        {"a lifted sprite stays before later ones", {2, 1, 1}, {1, 0, 2}, 1},
+        {"a sprite replaced is not lifted", {2, 1, 1}, {1, 2, 0}, 2},
+        {"the lift goes to the sprite in front", {3, 2, 1}, {1, 2, 0}, 2},
+    };
+    const uint16_t colors[4] = {0, 0x001F, 0x03E0, 0x7C00};
+    for (const auto& k : cases) {
+        for (const bool wide : {false, true}) {
+            Fixture f;
+            if (wide) f.ppu.set_view_margins(24, 24, 0, 0);
+            for (int i = 0; i < 128; ++i) store16(&f.oam[i * 8], 0x0200);
+            for (int i = 0; i < 3; ++i) {
+                store16(&f.oam[i * 8], 0);
+                store16(&f.oam[i * 8 + 2], 0);
+                store16(&f.oam[i * 8 + 4], static_cast<uint16_t>(i + 1 + (k.priority[i] << 10)));
+                std::fill_n(&f.vram[0x10000 + (i + 1) * 32], 32, static_cast<uint8_t>(k.color[i] * 0x11));
+                store16(&f.pal[0x200 + 2 * (i + 1)], colors[i + 1]);
+            }
+            const uint16_t dispcnt = 0x1040;
+            store16(&f.io[0], dispcnt);
+            f.ppu.render_scanline(0, dispcnt, f.io.data(), f.vram.data(), f.oam.data(), f.pal.data());
+            const uint8_t* px = f.ppu.latched_framebuffer() + 3u * (wide ? 24u : 0u);
+            expect_pixel(px, k.shown == 1 ? 255 : 0, k.shown == 2 ? 255 : 0, k.shown == 3 ? 255 : 0, k.what);
+        }
+    }
+}
+
 void test_affine_hidden_state_roundtrip() {
     Fixture f;
     const uint16_t dispcnt = 0x0401;
@@ -1529,6 +1561,7 @@ int main() {
     test_alpha_native_domain_and_green_precision();
     test_brightness_native_domain_and_green_precision();
     test_hblank_affine_reference_reload();
+    test_sprite_order();
     test_affine_hidden_state_roundtrip();
     test_extended_view_geometry_and_clamp();
     test_extended_view_capability_policy();

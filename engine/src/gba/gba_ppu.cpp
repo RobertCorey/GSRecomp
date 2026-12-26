@@ -422,6 +422,29 @@ static inline int32_t read_s28_ref(const uint8_t* io, uint32_t off) {
 
 namespace {
 
+// One pixel of the sprite line, which the console fills in OAM order: a sprite
+// takes the pixel only from one of lower priority (a higher number), and where
+// it is transparent it still hands its priority and effect to what is there
+// (mGBA's SPRITE_DRAW_PIXEL_*_NORMAL). Golden Sun lays an empty 64x64
+// priority-1 sprite over the ship cabin's rug so whoever stands on it is drawn
+// over the rug (BG1, priority 2).
+struct SpritePixel {
+    uint16_t color = 0;
+    uint8_t priority = 4;  // 4: no sprite here
+    uint8_t slot = 0;
+    bool semi = false;
+
+    void put(int new_priority, int new_slot, bool new_semi, const uint16_t* new_color) {
+        if (new_priority >= priority || (!new_color && priority == 4)) return;
+        if (new_color) {
+            color = *new_color;
+            slot = static_cast<uint8_t>(new_slot);
+        }
+        priority = static_cast<uint8_t>(new_priority);
+        semi = new_semi;
+    }
+};
+
 bool obj_texel_opaque(const uint8_t* vram,
                       uint32_t obj_tile_base,
                       bool obj_1d_mapping,
@@ -937,17 +960,8 @@ void render_scanline_internal(uint8_t* rgb,
         uint32_t obj_tile_base = (bg_mode >= 3) ? 0x14000u : 0x10000u;
         bool obj_1d_mapping = (dispcnt & 0x0040u) != 0;
         const uint8_t* obj_pal = pal + 0x200;
-        // The console resolves sprites in OAM order into one line, and a
-        // later sprite of higher priority hands its priority to the pixel
-        // already there even where the later sprite is transparent
-        // (mGBA's SPRITE_DRAW_PIXEL_*_NORMAL). Golden Sun lays an empty
-        // 64x64 priority-1 sprite over the ship cabin's rug so whoever
-        // stands on it is drawn over the rug (BG1, priority 2). Walking
-        // from the last slot down, obj_lift[x] is the best priority that
-        // the transparent pixels of the slots after this one leave at x.
-        uint8_t obj_lift[GbaPpu::kScreenWidth];
-        std::memset(obj_lift, 4, sizeof obj_lift);
-        for (int idx = 127; idx >= 0; --idx) {
+        SpritePixel sprite_line[GbaPpu::kScreenWidth];
+        for (int idx = 0; idx < 128; ++idx) {
             const uint8_t* entry = oam + idx * 8;
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
@@ -983,9 +997,8 @@ void render_scanline_internal(uint8_t* rgb,
             // any OBJ of priority p+1 (this lets the player walk behind roof
             // and tree tops).
             // The stride must exceed 128 so an OBJ index (0..127) cannot bleed
-            // into the next priority's BG band. emit_obj submits
-            // lifted * 256 + idx, where lifted is the priority after obj_lift.
-            bool obj_target2 = (second_targets & (1u << 4)) != 0;
+            // into the next priority's BG band. The priority is the one
+            // SpritePixel ends up with.
             auto emit_obj = [&](int tex_x, int tex_y, int screen_x) {
                 if (screen_x < 0 || screen_x >= static_cast<int>(kScreenWidth)) return;
                 if (!layer_enabled(static_cast<uint32_t>(screen_x), 4)) return;
@@ -1009,7 +1022,7 @@ void render_scanline_internal(uint8_t* rgb,
                     if (off + 1 > 96u * 1024u) return;
                     pal_index = vram[off];
                     if (pal_index == 0) {
-                        if (priority < obj_lift[ux0]) obj_lift[ux0] = static_cast<uint8_t>(priority);
+                        sprite_line[ux0].put(priority, idx, obj_mode == 1, nullptr);
                         return;
                     }
                 } else {
@@ -1018,27 +1031,13 @@ void render_scanline_internal(uint8_t* rgb,
                     uint8_t b = vram[off];
                     pal_index = (px_in_tile & 1) ? (b >> 4) : (b & 0x0F);
                     if (pal_index == 0) {
-                        if (priority < obj_lift[ux0]) obj_lift[ux0] = static_cast<uint8_t>(priority);
+                        sprite_line[ux0].put(priority, idx, obj_mode == 1, nullptr);
                         return;
                     }
                     pal_index = static_cast<uint8_t>(pal_index | (palette_bank << 4));
                 }
                 const uint16_t color = load_u16_le(&obj_pal[pal_index * 2]);
-                uint32_t ux = static_cast<uint32_t>(screen_x);
-                // First target: a semi-transparent OBJ always, any other
-                // OBJ when BLDCNT selects the OBJ layer (GBATEK, "LCD I/O
-                // Color Special Effects"). Golden Sun's defend flash
-                // brightens the one non-semi-transparent party member this
-                // way (BLDCNT 0x3F90).
-                // The window's effect bit gates only the BLDCNT choice: a
-                // semi-transparent OBJ blends even where the window turns
-                // effects off (mGBA PreprocessSprite). The title's lens
-                // flare sits in a full-screen WIN0 with WININ 0x1616.
-                bool t1 = obj_mode == 1 ||
-                    (blend_enabled(ux) && (first_targets & (1u << 4)) != 0);
-                const int lifted = std::min(priority, static_cast<int>(obj_lift[ux]));
-                submit(ux, color, lifted * 256 + idx, 4, t1, obj_target2,
-                       obj_mode == 1);
+                sprite_line[ux0].put(priority, idx, obj_mode == 1, &color);
             };
             if (rot_scale) {
                 int bw = disable_or_double ? sw * 2 : sw;
@@ -1082,6 +1081,23 @@ void render_scanline_internal(uint8_t* rgb,
                              sx + tx * 8 + px);
                 }
             }
+        }
+        const bool obj_target2 = (second_targets & (1u << 4)) != 0;
+        for (uint32_t ux = 0; ux < kScreenWidth; ++ux) {
+            const SpritePixel& o = sprite_line[ux];
+            if (o.priority == 4) continue;
+            // First target: a semi-transparent OBJ always, any other
+            // OBJ when BLDCNT selects the OBJ layer (GBATEK, "LCD I/O
+            // Color Special Effects"). Golden Sun's defend flash
+            // brightens the one non-semi-transparent party member this
+            // way (BLDCNT 0x3F90).
+            // The window's effect bit gates only the BLDCNT choice: a
+            // semi-transparent OBJ blends even where the window turns
+            // effects off (mGBA PreprocessSprite). The title's lens
+            // flare sits in a full-screen WIN0 with WININ 0x1616.
+            const bool t1 = o.semi ||
+                (blend_enabled(ux) && (first_targets & (1u << 4)) != 0);
+            submit(ux, o.color, o.priority * 256 + o.slot, 4, t1, obj_target2, o.semi);
         }
     }
 
@@ -2020,10 +2036,9 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
         uint32_t obj_tile_base = (bg_mode >= 3) ? 0x14000u : 0x10000u;
         bool obj_1d_mapping = (dispcnt & 0x0040u) != 0;
         const uint8_t* obj_pal = pal + 0x200;
-        // Sprite priority lift, as in render_scanline_internal's OBJ loop.
-        static thread_local std::vector<uint8_t> obj_lift;
-        obj_lift.assign(out_w, 4);
-        for (int idx = 127; idx >= 0; --idx) {
+        static thread_local std::vector<SpritePixel> sprite_line;
+        sprite_line.assign(out_w, SpritePixel{});
+        for (int idx = 0; idx < 128; ++idx) {
             const uint8_t* entry = oam + idx * 8;
             uint16_t attr0 = load_u16_le(&entry[0]);
             uint16_t attr1 = load_u16_le(&entry[2]);
@@ -2115,7 +2130,6 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
             int tiles_h = sh / 8;
             int priority = static_cast<int>((attr2 >> 10) & 0x3u);
             // Composite key: see render_scanline_internal (same ordering).
-            bool obj_target2 = (second_targets & (1u << 4)) != 0;
             // A provider-authenticated placement is the only coordinate that
             // may extend an OBJ into the expanded margins. If either axis is
             // unknown, emit_obj below retains the canonical native fallback.
@@ -2171,12 +2185,17 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                      out_base >= native_last)) {
                     return;
                 }
-                auto lift_run = [&] {
+                auto put_run = [&](const uint16_t* color) {
                     for (uint32_t sub = 0; sub < pixel_scale; ++sub) {
                         const int out_x = out_base + static_cast<int>(sub);
                         if (out_x < 0 || out_x >= static_cast<int>(out_w)) continue;
-                        uint8_t& l = obj_lift[static_cast<std::size_t>(out_x)];
-                        if (priority < l) l = static_cast<uint8_t>(priority);
+                        if (obj_parked &&
+                            (!native_row || out_x < native_first ||
+                             out_x >= native_last)) {
+                            continue;
+                        }
+                        sprite_line[static_cast<std::size_t>(out_x)].put(
+                            priority, idx, obj_mode == 1, color);
                     }
                 };
                 int tile_x_in_sprite = tex_x >> 3;
@@ -2198,7 +2217,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                     if (off + 1 > 96u * 1024u) return;
                     pal_index = vram[off];
                     if (pal_index == 0) {
-                        lift_run();
+                        put_run(nullptr);
                         return;
                     }
                 } else {
@@ -2207,30 +2226,13 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                     uint8_t b = vram[off];
                     pal_index = (px_in_tile & 1) ? (b >> 4) : (b & 0x0F);
                     if (pal_index == 0) {
-                        lift_run();
+                        put_run(nullptr);
                         return;
                     }
                     pal_index = static_cast<uint8_t>(pal_index | (palette_bank << 4));
                 }
                 const uint16_t color = load_u16_le(&obj_pal[pal_index * 2]);
-                for (uint32_t sub = 0; sub < pixel_scale; ++sub) {
-                    const int out_x = out_base + static_cast<int>(sub);
-                    if (out_x < 0 || out_x >= static_cast<int>(out_w)) continue;
-                    if (obj_parked &&
-                        (!native_row || out_x < native_first ||
-                         out_x >= native_last)) {
-                        continue;
-                    }
-                    const uint32_t ux = static_cast<uint32_t>(out_x);
-                    if (!layer_enabled(ux, 4)) continue;
-                    // First target as in render_scanline_internal.
-                    const bool t1 = obj_mode == 1 ||
-                        (blend_enabled(ux) && (first_targets & (1u << 4)) != 0);
-                    const int lifted = std::min(priority, static_cast<int>(obj_lift[ux]));
-                    submit(ux, color, lifted * 256 + idx, 4,
-                           static_cast<uint8_t>(kWsMarginSourceObj), t1,
-                           obj_target2, obj_mode == 1);
-                }
+                put_run(&color);
             };
             if (rot_scale) {
                 int bw = disable_or_double ? sw * 2 : sw;
@@ -2274,6 +2276,17 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                              sx + tx * 8 + px + static_cast<int>(ox));
                 }
             }
+        }
+        const bool obj_target2 = (second_targets & (1u << 4)) != 0;
+        for (uint32_t ux = 0; ux < out_w; ++ux) {
+            const SpritePixel& o = sprite_line[ux];
+            if (o.priority == 4 || !layer_enabled(ux, 4)) continue;
+            // First target as in render_scanline_internal.
+            const bool t1 = o.semi ||
+                (blend_enabled(ux) && (first_targets & (1u << 4)) != 0);
+            submit(ux, o.color, o.priority * 256 + o.slot, 4,
+                   static_cast<uint8_t>(kWsMarginSourceObj), t1,
+                   obj_target2, o.semi);
         }
     }
 
