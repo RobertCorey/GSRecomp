@@ -120,13 +120,15 @@ class Game:
         e.update(env or {})
         self.log_path = os.path.join(self.dir, "log.txt")
         self.p = self.timer = self.last = None              # .last: the state it was closed in
+        program = exe or EXE[self.which]
         for attempt in range(3):                            # another program may take the port first
             self.port = free_port()
             with open(self.log_path, "w") as log:
                 self.p = subprocess.Popen(
-                    [exe or EXE[self.which], "--no-window", "--tcp", str(self.port), "--rom", ROM[self.which], "--save-path", self.save_path,
+                    # The game keeps its options beside the program it is called as: here, so that no run finds another's.
+                    [os.path.join(self.dir, os.path.basename(program)), "--no-window", "--tcp", str(self.port), "--rom", ROM[self.which], "--save-path", self.save_path,
                      "--view-width", w, "--view-height", h, *args], cwd=self.dir, env=e, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                    start_new_session=detached)
+                    start_new_session=detached, executable=program)
             if not detached:
                 running.add(self.p)
             if hasattr(ours, "started"):
