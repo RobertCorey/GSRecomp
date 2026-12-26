@@ -10,6 +10,7 @@
   run.py play ...               play by hand or by agent: press keys, get a picture and the facts back (run.py play)
   run.py prove                  a change: what failed before it and passes after it, and that nothing else changed
   run.py compare A.json B.json  two reports of `game`, from two builds or computers: did both do exactly the same?
+  run.py hunt rooms tbs|tla     looks for bugs nobody has reported: every room, in set-ups that must agree
   run.py diverge TEST           the first frame and address at which the two builds of `prove` part
 
 ROMs: --rom FILE (again for the second game), GSR_TEST_ROM, or the checkout's ROMs folder.
@@ -196,11 +197,11 @@ def about(found):
 
 
 def main(argv):
-    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux"):
+    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt"):
         import importlib
         return importlib.import_module(argv[0]).main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux"), metavar="what")
+    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
     ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order")

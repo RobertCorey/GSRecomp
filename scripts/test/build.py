@@ -144,12 +144,12 @@ def broken_seal(rom, sha):
     return os.path.join(build, "GoldenSunRecomp" + EXE)
 
 
-def python_with(*modules):
+def python_with(*modules, folder="python"):
     """A Python that has these modules: this one, or one in the build folder that gets them from PyPI once."""
     if subprocess.run([sys.executable, "-c", "import " + ",".join(modules)], capture_output=True).returncode == 0:
         return sys.executable
     # Beside the checkout's other test builds, so that the code before and after a fix share it.
-    folder = os.path.join(os.path.abspath(HERE + "/../.."), "The Broken Seal", "build", "tests", "python")
+    folder = os.path.join(os.path.abspath(HERE + "/../.."), "The Broken Seal", "build", "tests", folder)
     python = os.path.join(folder, *(("Scripts", "python.exe") if os.path.isdir(folder + "/Scripts") else ("bin", "python3")))
     if not os.path.exists(python) or subprocess.run([python, "-c", "import " + ",".join(modules)], capture_output=True).returncode:
         step("python", [sys.executable, "-m", "venv", "--clear", folder])
