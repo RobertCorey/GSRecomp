@@ -17,6 +17,7 @@ namespace gbarecomp { struct RunOptions; struct HistoryFrame; }
 
 void tla_install_gs_save_import(gbarecomp::RunOptions& options, bool headless);
 bool tla_gs_save_import_text(std::uint32_t text_id, std::string& out);
+void tla_gs_save_import_reset();
 bool tla_gs_save_import_visible();
 bool tla_gs_save_import_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height);
 

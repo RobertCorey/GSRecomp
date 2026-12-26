@@ -492,11 +492,13 @@ void menu_frame(gba::GbaBus& bus) {
     }
 }
 
+const std::uint32_t kNoKeys = TLA_ROM(0x080000ACu);  // Existing measured no-keys stand-in.
+
 int import_literal(std::uint32_t pc, std::uint32_t original, std::uint32_t* value) {
     if (!update_active() && g_enabled && pc == TLA_ROM(0x080381F8u) && original == TLA_ROM(0x0804D7FDu) &&
         g_cpu.R[14] == TLA_OVL("title", 0x020084DBu) && g_cpu.R[0] == 0) begin_import();
     if (g_import_menu.stage != ImportStage::Idle && pc == TLA_ROM(0x0804D1DAu) && original == 0x03001150u) {
-        *value = TLA_ROM(0x080000ACu); // Existing measured no-keys stand-in.
+        *value = kNoKeys;
         return 1;
     }
     return g_next_literal ? g_next_literal(pc, original, value) : 0;
@@ -509,6 +511,8 @@ int import_alu(std::uint32_t pc, std::uint32_t original, std::uint32_t* value) {
         std::fprintf(stderr, "[seamless] New Game\n");
         return 1;
     }
+    // A savestate made with our list open: the method chooser behind it waits for ever without keys (r6, import_literal). Ask again.
+    if (menu.stage == ImportStage::Idle && g_enabled && pc == TLA_ROM(0x0804D1EAu) && g_cpu.R[6] == kNoKeys) begin_import();
     if (menu.stage != ImportStage::Idle) {
         if (gba::GbaBus* bus = gbarecomp::active_bus()) {
             if (pc == TLA_ROM(0x0804D1EAu)) {
@@ -822,6 +826,13 @@ void tla_gs_save_import_on_entry(std::uint32_t pc) {
     default:
         break;
     }
+}
+// A savestate was loaded: an open import list belongs to the game that is gone, and Seamless mode's next step will not come.
+void tla_gs_save_import_reset() {
+    g_import_menu = {};
+    if (g_seamless == Seamless::Off) return;
+    g_seamless = Seamless::Off;
+    uncover();
 }
 bool tla_gs_save_import_visible() { return g_import_menu.stage != ImportStage::Idle; }
 

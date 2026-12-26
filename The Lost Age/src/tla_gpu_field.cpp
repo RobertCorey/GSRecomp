@@ -1010,6 +1010,7 @@ void tla_install_gpu_field() {
         gsr::autosave::reset();
         tla_save_files_reset();
         tla_new_game_reset();
+        tla_gs_save_import_reset();
         tla_sprite_memory_restore();
         tla_widescreen_on_savestate_load();
     });
