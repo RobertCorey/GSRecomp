@@ -158,14 +158,12 @@ def stage_compiler(mingw: Path, target: Path, engine_include: Path, stand_ins: l
     rule = output(gxx, "-DNDEBUG", "-std=c++20", "-Og", "-DGBARECOMP_OUTLINE_BUS=1", f"-I{engine_include}",
                   "-M", probe)
     root = os.path.normcase(os.path.realpath(mingw)) + os.sep
-    found = 0
     for word in re.split(r"(?<!\\)\s+", rule.replace("\\\n", " ")):
         path = os.path.realpath(word.replace("\\ ", " "))
         if os.path.normcase(path).startswith(root) and os.path.isfile(path):
             take(path[len(root):].replace("\\", "/"))
-            found += 1
-    if found < 50:
-        raise ValueError(f"Only {found} of the compiler's headers were found.")
+    if "include/stdint.h" not in copied or not any(name.endswith("/cstdint") for name in copied):
+        raise ValueError("The compiler's headers were not found.")
 
 
 def main() -> None:
