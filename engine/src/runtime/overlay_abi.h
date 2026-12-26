@@ -30,7 +30,10 @@ extern "C" {
 // ABI v6: generated dispatches restore the overlay-local image base before
 // every computed transfer. The bump rejects cached position-independent
 // overlay DLLs built without that restore.
-#define GBA_OVERLAY_ABI_VERSION 6u
+// ABI v7: overlay code calls the combined per-instruction helpers, as the
+// static code does. The bump rejects cached DLLs that time block transfers
+// and returns without the cartridge's read-ahead.
+#define GBA_OVERLAY_ABI_VERSION 7u
 
 typedef struct GbaOverlayCallbacks {
     uint32_t abi_version;  // must equal GBA_OVERLAY_ABI_VERSION
@@ -115,6 +118,23 @@ typedef struct GbaOverlayCallbacks {
     // ABI v5: position-independent RAM overlays snapshot this host-owned base
     // at entry. The dispatcher sets/restores it around every native call.
     uint32_t* runtime_image_base;
+
+    // ABI v7: the combined per-instruction helpers of runtime_arm.h, which
+    // slim_text (slim_pass.h) puts into the overlay body. Timing that spans
+    // more than one memory access is counted in them.
+    uint32_t* runtime_data_cost;                // &g_runtime_data_cost
+    int      (*runtime_insn_boundary)(void);    // bool in C++, as above
+    uint32_t (*runtime_insn_begin)(uint32_t pc, uint32_t width);
+    uint32_t (*runtime_fetch_ns_delta)(uint32_t pc, uint32_t width);
+    uint32_t (*runtime_refill_cycles)(uint32_t target, uint32_t width);
+    uint32_t (*runtime_ld_u32)(uint32_t addr, uint32_t ea);
+    uint32_t (*runtime_ld_u16)(uint32_t addr, uint32_t ea);
+    uint32_t (*runtime_ld_u8)(uint32_t addr, uint32_t ea);
+    uint32_t (*runtime_st_u32)(uint32_t pc, uint32_t addr, uint32_t ea, uint32_t value);
+    uint32_t (*runtime_st_u16)(uint32_t pc, uint32_t addr, uint32_t ea, uint32_t value);
+    uint32_t (*runtime_st_u8)(uint32_t pc, uint32_t addr, uint32_t ea, uint32_t value);
+    uint32_t (*runtime_ldm_u32)(uint32_t addr, uint32_t seq, uint32_t* dst);
+    uint32_t (*runtime_stm_u32)(uint32_t pc, uint32_t addr, uint32_t value, uint32_t seq);
 } GbaOverlayCallbacks;
 
 // Exported by every overlay DLL:

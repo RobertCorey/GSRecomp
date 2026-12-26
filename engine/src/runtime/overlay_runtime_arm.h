@@ -1,7 +1,7 @@
 // overlay_runtime_arm.h: the Stage-2 overlay shim.
 //
 // A runtime-recompiled overlay .c includes THIS instead of "runtime_arm.h".
-// The generated function body is byte-identical to the static corpus. It
+// The generated function body is the static corpus's, slim pass included. It
 // still says `g_cpu.R[15] = ...`, `runtime_tick(...)`, `bus_read_u32(...)`,
 // and so on. Only the prelude differs:
 //   - `g_cpu` is a macro for `(*g_ovl->cpu)`.
@@ -30,6 +30,7 @@ extern const GbaOverlayCallbacks* g_ovl;
 #define g_runtime_break_pc (*g_ovl->runtime_break_pc)
 #define g_runtime_fn_entry_hook (*g_ovl->runtime_fn_entry_hook)
 #define g_runtime_image_base (*g_ovl->runtime_image_base)
+#define g_runtime_data_cost (*g_ovl->runtime_data_cost)
 
 // CPSR flag accessors (generated code uses cpsr_c for ADC/SBC carry-in).
 static inline uint32_t cpsr_n(void) { return (g_ovl->cpu->cpsr & CPSR_N_BIT) ? 1u : 0u; }
@@ -86,6 +87,20 @@ static inline int  runtime_should_yield(void) { return g_ovl->runtime_should_yie
 static inline uint32_t runtime_mem_cycles(uint32_t a, uint32_t w, uint32_t s) { return g_ovl->runtime_mem_cycles(a, w, s); }
 static inline uint32_t runtime_mul_cycles(uint32_t rs, uint32_t sv, uint32_t ex) { return g_ovl->runtime_mul_cycles(rs, sv, ex); }
 static inline void runtime_idle_backedge(uint32_t header_pc) { g_ovl->runtime_idle_backedge(header_pc); }
+
+// ── Combined per-instruction helpers ──
+static inline int  runtime_insn_boundary(void) { return g_ovl->runtime_insn_boundary(); }
+static inline uint32_t runtime_insn_begin(uint32_t pc, uint32_t w) { return g_ovl->runtime_insn_begin(pc, w); }
+static inline uint32_t runtime_fetch_ns_delta(uint32_t pc, uint32_t w) { return g_ovl->runtime_fetch_ns_delta(pc, w); }
+static inline uint32_t runtime_refill_cycles(uint32_t t, uint32_t w) { return g_ovl->runtime_refill_cycles(t, w); }
+static inline uint32_t runtime_ld_u32(uint32_t a, uint32_t ea) { return g_ovl->runtime_ld_u32(a, ea); }
+static inline uint32_t runtime_ld_u16(uint32_t a, uint32_t ea) { return g_ovl->runtime_ld_u16(a, ea); }
+static inline uint32_t runtime_ld_u8(uint32_t a, uint32_t ea) { return g_ovl->runtime_ld_u8(a, ea); }
+static inline uint32_t runtime_st_u32(uint32_t pc, uint32_t a, uint32_t ea, uint32_t v) { return g_ovl->runtime_st_u32(pc, a, ea, v); }
+static inline uint32_t runtime_st_u16(uint32_t pc, uint32_t a, uint32_t ea, uint32_t v) { return g_ovl->runtime_st_u16(pc, a, ea, v); }
+static inline uint32_t runtime_st_u8(uint32_t pc, uint32_t a, uint32_t ea, uint32_t v) { return g_ovl->runtime_st_u8(pc, a, ea, v); }
+static inline uint32_t runtime_ldm_u32(uint32_t a, uint32_t s, uint32_t* dst) { return g_ovl->runtime_ldm_u32(a, s, dst); }
+static inline uint32_t runtime_stm_u32(uint32_t pc, uint32_t a, uint32_t v, uint32_t s) { return g_ovl->runtime_stm_u32(pc, a, v, s); }
 
 // ── Exceptions / PSR / mode ──
 static inline void runtime_swi(uint32_t imm) { g_ovl->runtime_swi(imm); }

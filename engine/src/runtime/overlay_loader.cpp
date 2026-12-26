@@ -759,6 +759,7 @@ bool region_bytes(uint32_t pc, OverlayWorkItem* w) {
 // runtime_should_yield returns bool (C++); the ABI field is int. Adapt rather
 // than reinterpret_cast a differing return type.
 int ovl_should_yield(void) { return runtime_should_yield() ? 1 : 0; }
+int ovl_insn_boundary(void) { return runtime_insn_boundary() ? 1 : 0; }
 
 void fill_callbacks() {
     g_callbacks.abi_version = GBA_OVERLAY_ABI_VERSION;
@@ -803,6 +804,20 @@ void fill_callbacks() {
     g_callbacks.runtime_mul_cycles = runtime_mul_cycles;
     g_callbacks.runtime_idle_backedge = runtime_idle_backedge;
     g_callbacks.runtime_image_base = &g_runtime_image_base;
+
+    g_callbacks.runtime_data_cost      = &g_runtime_data_cost;
+    g_callbacks.runtime_insn_boundary  = ovl_insn_boundary;
+    g_callbacks.runtime_insn_begin     = runtime_insn_begin;
+    g_callbacks.runtime_fetch_ns_delta = runtime_fetch_ns_delta;
+    g_callbacks.runtime_refill_cycles  = runtime_refill_cycles;
+    g_callbacks.runtime_ld_u32         = runtime_ld_u32;
+    g_callbacks.runtime_ld_u16         = runtime_ld_u16;
+    g_callbacks.runtime_ld_u8          = runtime_ld_u8;
+    g_callbacks.runtime_st_u32         = runtime_st_u32;
+    g_callbacks.runtime_st_u16         = runtime_st_u16;
+    g_callbacks.runtime_st_u8          = runtime_st_u8;
+    g_callbacks.runtime_ldm_u32        = runtime_ldm_u32;
+    g_callbacks.runtime_stm_u32        = runtime_stm_u32;
 
     g_callbacks.runtime_swi                  = runtime_swi;
     g_callbacks.runtime_irq                  = runtime_irq;

@@ -28,11 +28,13 @@
 #include "gba_bus.h"
 #include "crc32.h"
 #include "hot_queue_policy.h"
+#include "interpreter.h"
 #include "overlay_loader.h"
 #include "overlay_compile.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 #include "self_heal.h"
+#include "thumb_decode.h"
 
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
@@ -955,6 +957,66 @@ void test_rom_heal_unaffected(gba::GbaBus& bus, std::vector<uint8_t>& rom) {
 //    region resolution cleanly (no crash, no heal, marked so it isn't
 //    retried). region_bytes() itself is file-local, so this exercises it
 //    through its only caller, overlay_request_compile. ────────────────────
+// ── Test 13b: healed cartridge code takes the console's time. A function that
+//    saves registers, copies four words and returns with POP {.., PC} must
+//    cost what the interpreter charges for it: the read-ahead during a block
+//    transfer and the return's wait are counted in helpers that healed code
+//    has to call as the static code does. A branch that is not taken waits
+//    for its own fetch. ──────────────────────────────────────────────────
+void test_rom_heal_timing(gba::GbaBus& bus, std::vector<uint8_t>& rom) {
+    constexpr uint32_t kPc = 0x08000600u;
+    constexpr uint32_t kReturn = 0x08000101u;  // Thumb
+    const uint16_t code[] = {
+        0xB5F0u,  // PUSH {r4-r7,lr}
+        0xC878u,  // LDMIA r0!, {r3-r6}
+        0xC178u,  // STMIA r1!, {r3-r6}
+        0x6803u,  // LDR r3, [r0]
+        0x2301u,  // MOVS r3, #1
+        0x3301u,  // ADDS r3, #1
+        0xBDF0u,  // POP {r4-r7,pc}
+    };
+    constexpr std::size_t kCount = sizeof(code) / sizeof(code[0]);
+    for (std::size_t i = 0; i < kCount; ++i) {
+        rom[0x600u + 2u * i] = static_cast<uint8_t>(code[i]);
+        rom[0x601u + 2u * i] = static_cast<uint8_t>(code[i] >> 8);
+    }
+    bus.write16(0x04000204u, 0x4014u);  // the games' own cartridge timing
+
+    armv4t::CPUState cpu{};
+    cpu.thumb = true;
+    cpu.R[0] = 0x03000800u;
+    cpu.R[1] = 0x03000900u;
+    cpu.R[13] = 0x03007E00u;
+    cpu.R[14] = kReturn;
+    cpu.R[15] = kPc;
+    uint64_t want = 0;
+    for (std::size_t i = 0; i < kCount; ++i) {
+        uint32_t cycles = 0;
+        armv4t::Interpreter::step(
+            cpu, bus, armv4t::ThumbDecoder::decode(code[i], cpu.R[15]), &cycles);
+        want += cycles;
+    }
+
+    gbarecomp::overlay_request_compile(kPc, /*thumb=*/true);
+    check(wait_healed(kPc, true), "ROM timing function did not heal");
+    const ArmCpuState saved = g_cpu;
+    g_cpu.R[0] = 0x03000800u;
+    g_cpu.R[1] = 0x03000900u;
+    g_cpu.R[13] = 0x03007E00u;
+    g_cpu.R[14] = kReturn;
+    g_cpu.cpsr |= CPSR_T_BIT;
+    runtime_call_push_return(kReturn & ~1u);
+    g_runtime_shadow_cycles = 0;  // counts the cycles; no devices are attached
+    g_runtime_shadow_tick = 1;
+    check(overlay_try_dispatch(kPc, 1) == 1, "ROM timing function did not dispatch");
+    g_runtime_shadow_tick = 0;
+    const unsigned long long got = g_runtime_shadow_cycles;
+    check(got == want, "healed cartridge code took " + std::to_string(got) +
+                           " cycles, interpreted " + std::to_string(want));
+    g_cpu = saved;
+    bus.write16(0x04000204u, 0u);
+}
+
 void test_unmapped_region_never_heals() {
     constexpr uint32_t kPc = 0x05000100u;  // PAL RAM: not BIOS/ROM/IWRAM/EWRAM
     gbarecomp::overlay_request_compile(kPc, false);
@@ -1490,6 +1552,7 @@ int main() {
     test_ram_genuinely_new_variant_still_bridges(bus);
     test_ram_cap_eviction_lru(bus);
     test_rom_heal_unaffected(bus, rom);
+    test_rom_heal_timing(bus, rom);
     test_unmapped_region_never_heals();
     test_disk_pic_cross_address_reuse(bus, cache_root);
     test_warm_load_multivariant_after_restart(bus, cache_root);
