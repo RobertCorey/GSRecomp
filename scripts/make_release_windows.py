@@ -15,11 +15,14 @@ build folders; this needs nothing but a checkout, so GitHub can run it.
 """
 import argparse
 import ctypes
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import urllib.request
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -29,10 +32,13 @@ from stage_release_headers import stage_headers
 
 ROOT = Path(__file__).resolve().parents[1]
 P = "mingw-w64-x86_64-"
-PACKAGES = [P + n for n in ("gcc", "binutils", "cmake", "ninja", "SDL2", "zlib", "python")]
+PACKAGES = [P + n for n in ("gcc", "binutils", "cmake", "ninja", "zlib", "python")]
 NOTICE_PACKAGES = [P + n for n in (
     "gcc", "gcc-libs", "binutils", "crt", "crt-git", "headers", "headers-git", "gmp", "mpfr", "mpc", "isl",
-    "zlib", "zstd", "libiconv", "gettext-runtime", "libwinpthread", "libwinpthread-git", "SDL2")]
+    "zlib", "zstd", "libiconv", "gettext-runtime", "libwinpthread", "libwinpthread-git")]
+# SDL's own build, the version of the Mac and Android downloads. MSYS2's SDL2 is now a layer over SDL3.
+SDL = "2.32.10"
+SDL_SHA256 = "83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2"
 RUNTIMES = ("SDL2.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")
 ASSETS = ("launcher_logo.png", "cartridge_broken_seal.png", "cartridge_lost_age.png")
 # folder, build folder, engine target, player target, player program, engine plug-in, builder, game library
@@ -44,7 +50,8 @@ GAMES = (
 NOTICES = """Third-party software in this folder
 ===================================
 
-SDL2 (SDL2.dll): zlib license. https://www.libsdl.org/
+SDL2 (SDL2.dll, the SDL project's own build): zlib license.
+https://www.libsdl.org/
 Dear ImGui (launcher and in-game menus): MIT license.
 https://github.com/ocornut/imgui
 dr_flac (music mod FLAC files, built into the engine): public domain or
@@ -79,6 +86,39 @@ def copy(source: Path, target: Path) -> None:
         raise ValueError(f"{source} is missing")
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
+
+
+def fetch_sdl(work: Path) -> Path:
+    """The folder with SDL2's bin, include and lib."""
+    name = f"SDL2-devel-{SDL}-mingw.tar.gz"
+    archive = work / name
+    if not archive.is_file() or hashlib.sha256(archive.read_bytes()).hexdigest() != SDL_SHA256:
+        work.mkdir(parents=True, exist_ok=True)
+        url = f"https://github.com/libsdl-org/SDL/releases/download/release-{SDL}/{name}"
+        with urllib.request.urlopen(url, timeout=120) as answer:
+            archive.write_bytes(answer.read())
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != SDL_SHA256:
+            raise ValueError(f"{name} is not the file expected.")
+    with tarfile.open(archive) as tar:
+        tar.extractall(work, filter="data")
+    return work / f"SDL2-{SDL}/x86_64-w64-mingw32"
+
+
+def check_libraries(package: Path, objdump: Path) -> None:
+    """Every DLL a program names is beside it or part of Windows; Windows itself would not say which is missing."""
+    made_later = {game[6].lower() for game in GAMES}    # from the player's ROM
+    system = Path(os.environ["SystemRoot"], "System32")
+    missing = []
+    for path in sorted([*package.rglob("*.exe"), *package.rglob("*.dll")]):
+        name = path.relative_to(package).as_posix()
+        if name.startswith("games/mingw64/"):       # stage_compiler follows these itself
+            continue
+        for dll in re.findall(r"DLL Name: (\S+)", output(objdump, "-p", path)):
+            if not (dll.lower().startswith("api-ms-win-") or dll.lower() in made_later
+                    or (path.parent / dll).is_file() or (system / dll).is_file()):
+                missing.append(f"{name} needs {dll}")
+    if missing:
+        raise ValueError("not in the package: " + "; ".join(missing))
 
 
 def set_manifest(program: Path, manifest: bytes) -> None:
@@ -191,12 +231,13 @@ def main() -> None:
     work = ROOT / "The Broken Seal/build/windows-release"
     jobs = os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL") or str(os.cpu_count())
     os.environ.setdefault("MAKE", str(mingw / "bin/mingw32-make.exe"))   # GCC's parallel link asks for it
+    sdl = fetch_sdl(work / "sdl")
     common = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
               f"-DCMAKE_C_COMPILER={(mingw / 'bin/cc.exe').as_posix()}",
               f"-DCMAKE_CXX_COMPILER={(mingw / 'bin/c++.exe').as_posix()}",
               f"-DGBARECOMP_ROOT={(ROOT / 'engine').as_posix()}",
-              f"-DSDL2_INCLUDE_DIR={(mingw / 'include/SDL2').as_posix()}",
-              f"-DSDL2_LIBRARY={(mingw / 'lib/libSDL2.dll.a').as_posix()}",
+              f"-DSDL2_INCLUDE_DIR={(sdl / 'include/SDL2').as_posix()}",
+              f"-DSDL2_LIBRARY={(sdl / 'lib/libSDL2.dll.a').as_posix()}",
               # This computer's folder names stay out of the programs, in __FILE__ and in the
               # engine's own search path.
               f"-DCMAKE_CXX_FLAGS=-ffile-prefix-map={ROOT.as_posix()}=.",
@@ -231,14 +272,14 @@ def main() -> None:
     for name in ASSETS:
         copy(ROOT / "assets" / name, package / "assets" / name)
     for name in (*RUNTIMES, "zlib1.dll"):
-        copy(mingw / "bin" / name, package / name)
+        copy((sdl if name == "SDL2.dll" else mingw) / "bin" / name, package / name)
     stage(ROOT, package, "both")
     for (game, engine, _, program, plugin, builder, _), build in zip(GAMES, builds):
         folder = package / "games" / game
         for name in (program, plugin):
             copy(build / name, folder / name)
         for name in RUNTIMES:
-            copy(mingw / "bin" / name, folder / name)
+            copy((sdl if name == "SDL2.dll" else mingw) / "bin" / name, folder / name)
         copy(build / f"{builder}.exe", folder / "builder/gsr_builder.exe")
         copy(next(build.rglob("gba_recompile.exe")), folder / "builder/gba_recompile.exe")
         copy(build / f"lib{engine}_api.a", folder / f"builder/engine/lib{engine}_api.a")
@@ -269,6 +310,7 @@ def main() -> None:
              and any(form in path.read_bytes() for form in {own_path, own_path.replace(b"\\", b"/")})]
     if named:
         raise ValueError(f"This computer's folder names are in {', '.join(named)}")
+    check_libraries(package, mingw / "bin/objdump.exe")
     clean = dict(os.environ, PATH=os.path.join(os.environ["SystemRoot"], "System32"))   # no MinGW on it
     run(package / "GoldenSunLauncher.exe", "--check-update-package", env=clean)
     scan = [part for rom in roms for part in ("--rom", rom)]
