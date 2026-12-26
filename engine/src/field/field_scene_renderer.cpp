@@ -181,6 +181,7 @@ const char* kBackgroundFragment =
     "uniform int u_effect_wrap_canvas;\n"
     "uniform int u_effect_fill_beyond;\n"
     "uniform int u_effect_repeats;\n"
+    "uniform int u_effect_size_code;\n"
     "#endif\n"
     "uniform sampler2D u_top_record;\n" // pass 1's result; read only in pass 2
     "uniform int u_row_mode_filter;\n"  // 1: keep only rows whose mode agrees
@@ -819,6 +820,11 @@ const char* kBackgroundFragment =
     "    bool wrap_beyond = ((u_effect_wrap_canvas != 0 &&\n"
     "                         (outside_native || u_effect_extra != 0)) ||\n"
     "                        u_effect_fill_beyond != 0) &&\n"
+    // After a hit the layer holds the arena on the rows it fills and is set
+    // to the canvas, a smaller map, on the black ones above and below. The
+    // frame's own registers say canvas then, and the margins went black
+    // beside the arena.
+    "        bg_size_code == u_effect_size_code &&\n"
     "        bg_wraps != 0 && (tex_x < 0 || tex_y < 0 ||\n"
     "                          tex_x >= 128 || tex_y >= 128);\n"
     // Neptune tears the arena away with a canvas that is painted black from
@@ -899,7 +905,8 @@ const char* kBackgroundFragment =
     // canvas stamp is EffectBlend::Maximum), so the same rule joins ours.
     "      index = max(base, spark);\n"
     "    }\n"
-    "    if (u_effect_hide == 2 && bg_wraps != 0 && tex_x < 128 && tex_y < 128)\n"
+    "    if (u_effect_hide == 2 && bg_wraps != 0 &&\n"
+    "        bg_size_code == u_effect_size_code && tex_x < 128 && tex_y < 128)\n"
     "      index = 0;\n"
     "    }\n"
     "  } else {\n"
@@ -5001,6 +5008,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         if (affine) {
             surface_->set_uniform_int(prog, "u_effect_fill_beyond",
                                       fill_beyond ? 1 : 0);
+            surface_->set_uniform_int(prog, "u_effect_size_code",
+                                      static_cast<int>(L.size_code));
             surface_->set_uniform_int(prog, "u_effect_repeats",
                                       repeats_on_screen && !hide_here ? 1 : 0);
         }

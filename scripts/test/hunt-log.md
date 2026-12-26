@@ -92,6 +92,11 @@ to a stop at the right in the same way, is kept: he still moves, and so do the f
 opens and closes the map by the display mode: 2 on the lines that show it, 0 on the black ones. Such a frame was taken for one of mode
 0, which has no world map beside the console's picture. `bugs/map_opens.py`: 148 rows, now none.
 
+**18. The arena goes black at the sides after a hit** (both games, views wider than the console's; in every fight). Once a hit's sparks are
+gone, the layer they were on holds the arena again, but only on the arena's own lines; on the black lines above and below, and in the
+registers at the end of the frame, it is still set to the spell's canvas. The margins believed the end of the frame. Now each line is
+asked. `bugs/arena_after_hit.py`: 44 and 26 frames of 1100, now none.
+
 ## What the finder reports that is no bug
 
 - Text boxes, the menu and the money window stand elsewhere in the wide views. That is meant.
