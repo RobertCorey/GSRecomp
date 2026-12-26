@@ -728,6 +728,11 @@ add_executable(audio_drc_tests tests/audio_drc/test_main.cpp)
 target_include_directories(audio_drc_tests PRIVATE src/runtime)
 add_test(NAME audio_drc_tests COMMAND audio_drc_tests)
 
+add_executable(audio_samples_tests tests/audio_samples/test_main.cpp)
+target_include_directories(audio_samples_tests PRIVATE src/gba)
+target_link_libraries(audio_samples_tests PRIVATE gbarecomp_gba)
+add_test(NAME audio_samples_tests COMMAND audio_samples_tests)
+
 add_executable(m4a_volume_tests
     tests/m4a_volume/test_main.cpp
     tests/codegen/stubs.cpp)
