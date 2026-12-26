@@ -24,6 +24,9 @@ EXE, ROM, WORK = {}, {}, ""                             # set by setup() and use
 KEYS = dict(A=1, B=2, SE=4, ST=8, R=16, L=32, U=64, D=128, RB=256, LB=512)
 BATTLE, WORLD = 0x1FE, 2
 LIMIT = int(os.environ.get("GSR_TEST_LIMIT", 300))          # seconds a game may take over one answer
+# 0: as fast as it can. 1: at the console's own speed, 59.73 frames a second, as a player sees it; 2: twice that.
+SPEED = float(os.environ.get("GSR_TEST_SPEED") or 0)
+FRAME = 280896 / 16777216                                # seconds
 running = set()                                         # every copy, so that none outlives the tests
 ours = threading.local()                                 # .started: the copies this thread's test has started
 
@@ -121,11 +124,13 @@ class Game:
                  GSR_UNPACKER_CATCH="1", GBARECOMP_LOG_DIR=self.dir, GBARECOMP_CONTROLS_DIR=self.dir,
                  GBARECOMP_STATE_BASE=os.path.join(self.dir, "state"), GBARECOMP_HEAL_CACHE=os.path.join(self.dir, "heal"),
                  # Judges by the clock on the wall, which means nothing at this speed; a hang fails by time instead.
+                 # Off at normal speed too: there it calls The Broken Seal's own start a hang, also in a window (seconds without a HALT).
                  GBARECOMP_HANG_WATCHDOG="0", SDL_AUDIODRIVER="dummy", SDL_MAC_BACKGROUND_APP="1")
         e.update(env or {})
         self.log_path = os.path.join(self.dir, "log.txt")
         self.p = self.timer = self.last = None              # .last: the state it was closed in
         program = exe or EXE[self.which]
+        self.pace = dict(frames=0, seconds=0.0, late=0, longest=0.0)    # with SPEED: how well it was kept
         for attempt in range(3):                            # another program may take the port first
             self.port = free_port()
             with open(self.log_path, "w") as log:
@@ -189,6 +194,29 @@ class Game:
                 self.steps.append(step)
         elif k["cmd"] in ("savestate_load", "savestate_save") and not self.quiet:
             self.steps.append([k["cmd"][10:], k["path"]])
+        if SPEED and k["cmd"] == "run_frames" and k["n"]:
+            return self.paced(k)
+        return self.ask(k)
+
+    def paced(self, k):
+        """The same frames one by one, each when it is due. What the test does between two commands is no delay of the game's."""
+        due = start = time.monotonic()
+        for _ in range(k["n"]):
+            before = time.monotonic()
+            r = self.ask(dict(k, n=1))
+            now = time.monotonic()
+            due += FRAME / SPEED
+            self.pace["longest"] = max(self.pace["longest"], now - before)
+            if now > due:                                   # does not hurry afterwards: late is late, and is counted
+                self.pace["late"] += 1
+                due = now
+            else:
+                time.sleep(due - now)
+        self.pace["frames"] += k["n"]
+        self.pace["seconds"] += time.monotonic() - start
+        return dict(r, frames=k["n"])
+
+    def ask(self, k):
         self.asked = time.monotonic()
         self.s.sendall((json.dumps(k, separators=(",", ":"), ensure_ascii=False) + "\n").encode())
         line = self.f.readline()

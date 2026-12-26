@@ -13,6 +13,7 @@
   run.py hunt rooms tbs|tla     looks for bugs nobody has reported: every room, in set-ups that must agree
   run.py fuzz run [--safe]      plays at random, saves, loads and changes the view until something breaks; keeps the presses
   run.py original [tbs|tla]     plays beside the original ROM on an emulator and compares the memory after every frame
+  run.py shortcuts [tbs|tla]    do the tests' own shortcuts change the game? the same presses with and without each (Linux)
   run.py score [--keep]         bugs fixed with proof and rooms without a lead; says what got worse since it was last kept
   run.py diverge TEST           the first frame and address at which the two builds of `prove` part
 
@@ -143,6 +144,10 @@ def one(case):
             shutil.copytree(g.dir + "/end", os.path.join(folder, str(i + 1)))
         shutil.rmtree(g.dir, ignore_errors=True)
     row = dict(name=name, seconds=time.time() - start, marks=marks, evidence=folder if os.path.isdir(folder) else "")
+    if game.SPEED:
+        paces = [g.pace for g in game.ours.started if g.pace["frames"]]
+        row["pace"] = dict(frames=sum(p["frames"] for p in paces), seconds=sum(p["seconds"] for p in paces),
+                           late=sum(p["late"] for p in paces), longest=max((p["longest"] for p in paces), default=0))
     if skipped:
         return show(dict(row, ok=True, skipped=True, detail=str(wrong[0])))
     if os.environ.get("GSR_TEST_KNOWN") == "off":           # prove.py judges for itself
@@ -163,6 +168,18 @@ def play(cases, jobs):
 
 def cases_of(which):
     return [(*c, None) for c in scenes.SCENES[which]] + bugs.cases(which)
+
+
+def pace(rows):
+    """What a run with --speed says of itself: a computer too slow for it did not test normal speed."""
+    paces = [r["pace"] for r in rows if r.get("pace", {}).get("frames")]
+    if not paces:
+        return ""
+    frames, seconds, late = (sum(p[k] for p in paces) for k in ("frames", "seconds", "late"))
+    kept = frames * game.FRAME / game.SPEED / seconds
+    return (f"Speed {game.SPEED:g}: {frames} frames, {frames / seconds:.2f} a second where {game.SPEED / game.FRAME:.2f} were asked for; "
+            f"{late} late, the longest took {max(p['longest'] for p in paces) * 1000:.0f} ms"
+            + ("" if kept > 0.98 else ". TOO SLOW: this computer did not keep the speed, so this was no test of it"))
 
 
 def moments(report):
@@ -213,11 +230,11 @@ def about(found):
 
 
 def main(argv):
-    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window"):
+    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "shortcuts"):
         import importlib
         return importlib.import_module(argv[0]).main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window"), metavar="what")
+    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "shortcuts"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
     ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order")
@@ -225,8 +242,13 @@ def main(argv):
     ap.add_argument("--only", default="", help="only checks whose name holds this")
     ap.add_argument("--list", action="store_true", help="only name the checks")
     ap.add_argument("--work", default=os.path.join(build.OUT, "work"), help="where evidence and reports go")
+    ap.add_argument("--speed", type=float, default=game.SPEED, metavar="N", help="play at N times the console's own speed (1: as a player sees it) "
+                    "instead of as fast as it can; then `compare` its report with a fast one")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="how many games play at once")
     a = ap.parse_args(argv)
+    if not 0 <= a.speed < float("inf"):
+        ap.error("--speed wants 0 (as fast as it can) or a number above it")
+    game.SPEED = a.speed
     if a.what == "compare":
         if len(a.reports) != 2:
             ap.error("compare needs two reports")
@@ -279,7 +301,9 @@ def main(argv):
     bad = [r for r in rows if not r["ok"] and not r.get("known")]
     report = os.path.join(a.work, a.what + ".json")
     with open(report, "w", encoding="utf-8") as f:
-        json.dump(dict(about(found), what=a.what, rows=[shareable(r) for r in rows]), f, indent=1)
+        json.dump(dict(about(found), what=a.what, speed=a.speed, rows=[shareable(r) for r in rows]), f, indent=1)
+    if pace(rows):
+        print(pace(rows))
     changed = subprocess.run(["git", "-C", HERE, "status", "--porcelain", "--", HERE], capture_output=True, text=True).stdout
     if changed.strip():
         print("Note: the tests themselves have uncommitted changes:\n" + changed.rstrip())
