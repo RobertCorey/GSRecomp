@@ -1193,6 +1193,16 @@ extern "C" void bus_write_u8_slow(uint32_t addr, uint8_t val) {
     if (io) runtime_resync_horizon();
 }
 
+// ── Stage 1: lazy device catch-up state ─────────────────────────────────────
+// g_pending_cycles: guest cycles advanced on the master clock but not yet
+// materialized into device state. g_event_budget: cycles remaining until the
+// next scheduled device event; when it reaches 0, runtime_tick materializes
+// (tick_devices) and reschedules. tick_devices chunks internally to exact
+// sub-event boundaries, so materializing a batched delta is bit-identical to
+// per-instruction ticking, at a fraction of the call overhead.
+static unsigned long long g_pending_cycles = 0;
+static long long          g_event_budget   = 0;
+
 // Block timing (runtime_arm.h). Always 0 in the normal game code.
 extern "C" uint32_t g_runtime_deferred_cycles = 0;
 // Set while a deferred debt is paid in the middle of an instruction (before
@@ -1317,13 +1327,30 @@ extern "C" uint32_t runtime_refill_cycles(uint32_t target, uint32_t width) {
     return n + (runtime_mem_cycles(target + width, width, 1u) - 1u);
 }
 
+// Cycles that a first access waits for the video hardware. The devices may lag
+// behind the clock by g_pending_cycles, never past an event.
+extern "C" uint32_t runtime_video_wait(uint32_t addr, uint32_t width) {
+    if ((addr >> 24) != 0x06u || g_runtime_shadow_tick) return 0u;
+    const auto* bus = gbarecomp::g_active_bus;
+    const auto* ppu = gbarecomp::g_active_ppu;
+    if (!bus || !ppu) return 0u;
+    return ppu->vram_wait(addr, width, static_cast<uint32_t>(g_pending_cycles),
+                          bus->io().raw());
+}
+
 // A load is followed by one internal cycle, which the game code counts itself:
 // the console reads ahead during it as well.
 static inline uint32_t load_cycles(uint32_t ea, uint32_t width) {
-    if (ea >= 0x08000000u || ((g_cpu.R[15] >> 24) & 0xFu) < 0x8u)
-        return runtime_mem_cycles(ea, width, 2u);
-    const uint32_t wait = runtime_mem_cycles(ea, width, 0u);
+    if (ea >= 0x08000000u) return runtime_mem_cycles(ea, width, 2u);
+    const uint32_t wait = runtime_mem_cycles(ea, width, 0u) + runtime_video_wait(ea, width);
     return wait + prefetch_saving(g_cpu.R[15], wait + 1u);
+}
+
+static inline uint32_t store_cycles(uint32_t ea, uint32_t width) {
+    const uint32_t video = runtime_video_wait(ea, width);
+    if (!video) return runtime_mem_cycles(ea, width, 2u);
+    const uint32_t wait = runtime_mem_cycles(ea, width, 0u) + video;
+    return wait + prefetch_saving(g_cpu.R[15], wait);
 }
 
 extern "C" uint32_t runtime_ld_u32(uint32_t addr, uint32_t ea) {
@@ -1354,7 +1381,7 @@ extern "C" uint32_t runtime_st_u32(uint32_t pc, uint32_t addr, uint32_t ea,
     flush_deferred_for_access(addr);
     runtime_trace_event(RUNTIME_TRACE_MEM_WRITE, pc, addr, value, 4u);
     bus_write_u32_inline(addr, value);
-    return runtime_mem_cycles(ea, 4u, 2u);
+    return store_cycles(ea, 4u);
 }
 extern "C" uint32_t runtime_st_u16(uint32_t pc, uint32_t addr, uint32_t ea,
                                    uint32_t value) {
@@ -1362,7 +1389,7 @@ extern "C" uint32_t runtime_st_u16(uint32_t pc, uint32_t addr, uint32_t ea,
     flush_deferred_for_access(addr);
     runtime_trace_event(RUNTIME_TRACE_MEM_WRITE, pc, addr, value, 2u);
     bus_write_u16_inline(addr, static_cast<uint16_t>(value));
-    return runtime_mem_cycles(ea, 2u, 2u);
+    return store_cycles(ea, 2u);
 }
 extern "C" uint32_t runtime_st_u8(uint32_t pc, uint32_t addr, uint32_t ea,
                                   uint32_t value) {
@@ -1370,14 +1397,15 @@ extern "C" uint32_t runtime_st_u8(uint32_t pc, uint32_t addr, uint32_t ea,
     flush_deferred_for_access(addr);
     runtime_trace_event(RUNTIME_TRACE_MEM_WRITE, pc, addr, value, 1u);
     bus_write_u8_inline(addr, static_cast<uint8_t>(value));
-    return runtime_mem_cycles(ea, 1u, 2u);
+    return store_cycles(ea, 1u);
 }
 
 extern "C" uint32_t runtime_ldm_u32(uint32_t addr, uint32_t seq,
                                     uint32_t* dst) {
     cost_bk(kBkLdm);
     flush_deferred_for_access(addr);
-    const uint32_t c = runtime_mem_cycles(addr, 4u, seq);
+    const uint32_t c = runtime_mem_cycles(addr, 4u, seq) +
+                       (seq ? 0u : runtime_video_wait(addr, 4u));
     add_block_wait(addr, seq, seq ? c : c + 1u);  // a load has one internal cycle
     *dst = bus_read_u32_inline(addr);
     return c;
@@ -1386,7 +1414,8 @@ extern "C" uint32_t runtime_stm_u32(uint32_t pc, uint32_t addr,
                                     uint32_t value, uint32_t seq) {
     cost_bk(kBkStm);
     flush_deferred_for_access(addr);
-    const uint32_t c = runtime_mem_cycles(addr, 4u, seq);
+    const uint32_t c = runtime_mem_cycles(addr, 4u, seq) +
+                       (seq ? 0u : runtime_video_wait(addr, 4u));
     add_block_wait(addr, seq, c);
     runtime_trace_event(RUNTIME_TRACE_MEM_WRITE, pc, addr, value, 4u);
     bus_write_u32_inline(addr, value);
@@ -1657,16 +1686,6 @@ static inline void cyc_probe(const char* what, uint32_t amt) {
     std::fprintf(stderr, "[cycprobe] %-12s [%s] +%u  clk=%llu->%llu  pc=%08x cpsr=%08x\n",
                  what, g_tick_ctx, amt, now, now + amt, g_cpu.R[15], g_cpu.cpsr);
 }
-
-// ── Stage 1: lazy device catch-up state ─────────────────────────────────────
-// g_pending_cycles: guest cycles advanced on the master clock but not yet
-// materialized into device state. g_event_budget: cycles remaining until the
-// next scheduled device event; when it reaches 0, runtime_tick materializes
-// (tick_devices) and reschedules. tick_devices chunks internally to exact
-// sub-event boundaries, so materializing a batched delta is bit-identical to
-// per-instruction ticking, at a fraction of the call overhead.
-static unsigned long long g_pending_cycles = 0;
-static long long          g_event_budget   = 0;
 
 static inline void recompute_event_budget(gba::GbaBus* bus, gba::GbaPpu* ppu) {
     CostTimer _ct(&g_cost_recompute_budget_ns, &g_cost_recompute_budget_calls);

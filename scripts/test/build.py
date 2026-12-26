@@ -222,7 +222,8 @@ def lost_age(rom, sha):
     corpus = os.path.join(out, "corpus")
     recompiler, timing = os.path.join(TOOLS, "gbarecomp_build", "gba_recompile" + EXE), os.path.join(ROOT, "scripts", "block_timing.py")
     os.makedirs(out, exist_ok=True)
-    key = fingerprint(sha, recompiler, timing, os.path.join(LOST_AGE, "config"), os.path.join(LOST_AGE, "tools"))
+    key = fingerprint(sha, recompiler, timing, os.path.join(ROOT, "scripts", "slim_corpus.py"),
+                      os.path.join(LOST_AGE, "config"), os.path.join(LOST_AGE, "tools"))
     with made(os.path.join(out, "corpus.key"), key) as old:
         if not old:
             shutil.rmtree(corpus, ignore_errors=True)

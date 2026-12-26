@@ -48,6 +48,12 @@ struct Bus {
         return static_cast<int32_t>(access_cycles(addr, width, sequential));
     }
 
+    // Cycles that a first (non-sequential) access waits because the video
+    // hardware is using that memory at this moment. Asked before the access.
+    virtual uint32_t video_wait(uint32_t /*addr*/, uint8_t /*width*/) const {
+        return 0;
+    }
+
     // What is left of `wait` cycles away from the cartridge bus when the code
     // at executing_pc is read ahead meanwhile (see data_access_cycles).
     virtual int32_t prefetch_stall(int32_t wait, uint32_t /*executing_pc*/) {

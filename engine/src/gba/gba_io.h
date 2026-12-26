@@ -116,6 +116,7 @@ public:
     // Optional wiring. PPU is consulted for VCOUNT/DISPSTAT flag bits.
     // IE/IF/IME are backed directly in the IO array.
     void set_ppu(GbaPpu* p) { ppu_ = p; }
+    const GbaPpu* ppu() const { return ppu_; }
     // The bus is needed to execute DMA transfers; without it, writes
     // to DMAxCNT_H silently store the register without copying any
     // bytes and the BIOS's VRAM/PAL/OAM uploads vanish.

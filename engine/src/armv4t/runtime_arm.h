@@ -649,6 +649,9 @@ static inline void bus_write_u8(uint32_t a, uint8_t v) { bus_write_u8_inline(a, 
 // ordinary `sequential` and `signed_variant` values are 0/1 flags.
 uint32_t runtime_mem_cycles(uint32_t addr, uint32_t width,
                             uint32_t sequential);
+// What a first (non-sequential) access to VRAM waits because the video
+// hardware reads it at this moment. The runtime_ld/st/ldm/stm helpers add it.
+uint32_t runtime_video_wait(uint32_t addr, uint32_t width);
 uint32_t runtime_mul_cycles(uint32_t rs_value, uint32_t signed_variant,
                             uint32_t extra);
 

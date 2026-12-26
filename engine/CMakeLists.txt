@@ -160,6 +160,7 @@ set_property(TARGET gbarecomp_armv4t PROPERTY POSITION_INDEPENDENT_CODE ON)
 add_library(gbarecomp_recompile_core STATIC
     src/recompile/function_finder.cpp
     src/recompile/emit_function.cpp
+    src/recompile/slim_pass.cpp
 )
 target_include_directories(gbarecomp_recompile_core PUBLIC src/recompile)
 target_link_libraries(gbarecomp_recompile_core PUBLIC gbarecomp_armv4t)
@@ -480,8 +481,7 @@ endif()
 
 add_executable(gba_recompile
     tools/gba_recompile/main.cpp
-    tools/gba_recompile/config.cpp
-    tools/gba_recompile/slim_pass.cpp)
+    tools/gba_recompile/config.cpp)
 target_include_directories(gba_recompile PRIVATE
     tools/gba_recompile
     src/armv4t

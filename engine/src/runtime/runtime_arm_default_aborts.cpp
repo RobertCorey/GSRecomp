@@ -734,6 +734,9 @@ struct PreReadBus : armv4t::Bus {
     int32_t prefetch_stall(int32_t wait, uint32_t pc) override {
         return raw->prefetch_stall(wait, pc);
     }
+    uint32_t video_wait(uint32_t a, uint8_t w) const override {
+        return runtime_video_wait(a, w);
+    }
 };
 
 // runtime_bridge_interpret: the core that interprets a missed subtree. It is
@@ -993,8 +996,18 @@ extern "C" int runtime_bridge_interpret(uint32_t entry_pc, bool entry_thumb,
             // its native entry observers and instruction overrides are skipped.
             // Actual returns were popped above; an unrelated jump without a
             // matching live LR is not an outstanding call to hand off.
-            const bool tail_call = branched && !is_call && !call_nest.empty() &&
-                (cpu.R[14] & ~1u) == (call_nest.back() & ~1u);
+            // The missed call itself is outstanding too: once its caller has a
+            // native body but the veneer has none yet, the bridge starts at the
+            // veneer, with nothing of its own on call_nest. Only a BX to other
+            // memory counts: a loop inside one routine also branches with its
+            // caller's LR, and handing its head off would nest a bridge a turn.
+            const bool from_entry = call_nest.empty() && !top_level && !irq_cont &&
+                forced_stop_pc == 0u && insn.op == armv4t::IrOp::BX &&
+                (newpc >> 24) != (entry_pc >> 24) && newpc != stop_pc &&
+                (cpu.R[14] & ~1u) == stop_pc;
+            const bool tail_call = branched && !is_call &&
+                (from_entry || (!call_nest.empty() &&
+                                (cpu.R[14] & ~1u) == (call_nest.back() & ~1u)));
             if (is_call || tail_call) {
 
                 // Native call-boundary handoff. The bridge exists to interpret
@@ -1224,6 +1237,9 @@ struct ForceInterpBus : armv4t::Bus {
     }
     int32_t prefetch_stall(int32_t wait, uint32_t pc) override {
         return raw->prefetch_stall(wait, pc);
+    }
+    uint32_t video_wait(uint32_t a, uint8_t w) const override {
+        return runtime_video_wait(a, w);
     }
 };
 }  // namespace

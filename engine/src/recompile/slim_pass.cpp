@@ -391,6 +391,25 @@ void pass_load(Lines& lines, std::map<std::string, long>* counts) {
         const std::string ea = rest.substr(0, rest.size() - (width.size() + 9));
         if (!is_ident_with(ea, "_ea_")) continue;
 
+        // LDRSH: a byte at an odd address, else a halfword, on two lines.
+        if (width == "2" && i >= 2) {
+            const std::string odd = ind + "if (" + ea + " & 1u) ";
+            const std::string byte = "bus_read_u8(" + ea + ");";
+            const std::string half = "bus_read_u16(" + ea + ");";
+            std::string& first = at(i - 2);
+            std::string& second = at(i - 1);
+            if (starts_with(first, odd) && ends_with(first, byte) &&
+                starts_with(second, ind + "else ") && ends_with(second, half)) {
+                first.replace(first.size() - byte.size(), byte.size(),
+                              "runtime_ld_u8(" + ea + ", " + ea + ");");
+                second.replace(second.size() - half.size(), half.size(),
+                               "runtime_ld_u16(" + ea + ", " + ea + ");");
+                lines[i] = ind + cyc + " += g_runtime_data_cost;";
+                bump(counts, "load");
+                continue;
+            }
+        }
+
         std::vector<long> prev{i - 1};
         {
             const std::string& p = at(i - 1);

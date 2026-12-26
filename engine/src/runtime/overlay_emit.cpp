@@ -8,6 +8,7 @@
 #include "function_finder.h"  // FunctionFinder, FunctionSeed, Function, CpuMode
 #include "emit_function.h"    // emit_function_body_str
 #include "arm_codegen.h"      // RelocatableImage
+#include "slim_pass.h"        // slim_text
 
 namespace gbarecomp {
 
@@ -88,7 +89,9 @@ std::string emit_overlay_c(uint32_t pc, bool thumb,
     out += "OVL_EXPORT void overlay_init(const GbaOverlayCallbacks* cb) { g_ovl = cb; }\n\n";
     std::snprintf(hdr, sizeof(hdr), "OVL_EXPORT void func_%08X(void) {\n", pc);
     out += hdr;
-    out += body;
+    // As in the static code: the combined helpers also count what the console
+    // saves by reading ahead, so both take the same time.
+    out += slim_text(body);
     out += "}\n";
     return out;
 }

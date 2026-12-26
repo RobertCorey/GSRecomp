@@ -2,11 +2,12 @@
 every frame.
 
   run.py original                             a few minutes: some rooms, talks, shops and fights of each game
-  run.py original tla rooms people events menus battles saves sound
+  run.py original tla rooms people events menus battles saves ship sound
                                               all of them, hours; --every 10 for each tenth, --only 44 for one
   run.py original tbs story --checkpoints DIR The Broken Seal's recorded playthrough
+  run.py original tla recorded                The Lost Age from New Game to the first town, its shops and the first Djinni
   run.py original --broken                    does it notice? takes one HP from somebody in the original, half way through a fight,
-                                              and changes the coins that it saves
+                                              and changes the coins that it saves or carries
 
 It also counts the frames that only one of them dropped. The original drops more where it saves and where it writes to video
 memory on the world map: the recompiled games do not wait for either. More than one in a thousand of the recompiled game's own
@@ -37,6 +38,21 @@ FOLDER = os.path.join(build.OUT, "original")
 MGBA = "https://github.com/mgba-emu/mgba.git", "662dada8b79070bde93829a44d583c517fc5ec2d"
 
 
+def right_block_reads(source):
+    """The first word of a block transfer is the slow one. mGBA takes the difference off instead of adding it, so that LDM from
+    the cartridge is 4 cycles too short with the games' settings."""
+    path = os.path.join(source, "src", "gba", "memory.c")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    seq, nonseq = "memory->waitstatesSeq32[region]", "memory->waitstatesNonseq32[region]"
+    wrong, right = f"int wait = {seq} - {nonseq};", f"int wait = {nonseq} - {seq};"
+    if text.count(wrong) == 2:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace(wrong, right))
+    elif text.count(right) != 2:
+        raise RuntimeError(f"{path} is not the version of mGBA that this correction is for")
+
+
 def console():
     """The emulator as a program that takes the same commands as the recompiled games."""
     source, folder = os.environ.get("GSR_TEST_MGBA") or os.path.join(FOLDER, "mgba"), os.path.join(FOLDER, "build")
@@ -45,6 +61,8 @@ def console():
         url, commit = MGBA
         for i, command in enumerate((["init", "-q"], ["fetch", "-q", "--depth", "1", url, commit], ["checkout", "-q", "FETCH_HEAD"])):
             build.step(f"emulator-fetch-{i + 1}", ["git", "-C", source, *command])
+    if not os.environ.get("GSR_TEST_MGBA"):
+        right_block_reads(source)
     build.step("emulator-configure", ["cmake", "-S", HERE, "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DMGBA={source}"])
     build.step("emulator-build", ["cmake", "--build", folder, "--parallel", build.JOBS, "--target", "console"])
     return os.path.join(folder, "console" + build.EXE)
@@ -84,7 +102,7 @@ def one(which, kind, what, program, exe, rom, work, checkpoints, frames, picture
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="run.py original", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, events, menus, battles, saves, sound, story")
+    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, events, menus, battles, saves, ship, sound, story, recorded")
     ap.add_argument("--only", help="only this room, group of enemies or checkpoint")
     ap.add_argument("--every", type=int, default=1, metavar="N", help="only each Nth")
     ap.add_argument("--frames", type=int, default=0, help="how long to play each, or to talk to each person")
@@ -112,13 +130,19 @@ def main(argv):
     todo = []
     for which in found:
         chosen = [j for j in jobs.names(which, kinds) if a.only in (None, str(j[1]))][::a.every] if kinds else jobs.SHORT[which]
-        todo += [(which, *j) for j in chosen if not a.broken or j[0] in ("battles", "saves")]
+        todo += [(which, *j) for j in chosen if not a.broken or j[0] in ("battles", "saves", "recorded")]
     if not todo:
         raise build.Unable("nothing to play: no such ROM here, or no such room, group or checkpoint")
     work = os.path.join(FOLDER, "work")
     game.setup(work)
     game.screen()
     program, exes = console(), {which: build.game(which, found[which]) for which in found}
+    if any(j[1] == "recorded" for j in todo):
+        game.WORK, game.LIMIT = work, 3600
+        game.use("tla", exes["tla"], found["tla"])
+        away = jobs.replay(work)
+        if away:
+            print(f"The recording leads elsewhere now, from {away}. It is compared all the same.")
     rows = []
     with ProcessPoolExecutor(a.jobs) as pool:
         waits = [pool.submit(one, *j, program, exes[j[0]], found[j[0]], work, a.checkpoints, a.frames, 25 * (a.pictures or a.card), a.broken, a.card) for j in todo]

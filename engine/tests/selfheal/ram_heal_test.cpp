@@ -28,11 +28,13 @@
 #include "gba_bus.h"
 #include "crc32.h"
 #include "hot_queue_policy.h"
+#include "interpreter.h"
 #include "overlay_loader.h"
 #include "overlay_compile.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 #include "self_heal.h"
+#include "thumb_decode.h"
 
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
@@ -726,7 +728,66 @@ void test_bridge_handoff_through_unknown_veneer(gba::GbaBus& bus) {
                   std::to_string(delta) + ", want 7)");
         check(runtime_call_stack_depth() == 0u,
               "veneer handoff leaked a return frame");
+
+        // The caller has a native body by now, the veneer has none yet: the
+        // bridge starts at the veneer, and the missed call is the pending one.
+        // The veneer lies in the other work RAM, as TLA's do outside the ROM.
+        const uint32_t far_veneer = 0x02030000u + (thumb ? 0x100u : 0u);
+        std::memcpy(bus.ewram_ptr() + (far_veneer - 0x02000000u), ram + v, 12);
+        g_veneer_entries = 0;
+        check(runtime_fn_entry_observer_add(veneer_entry_observer) != 0,
+              "veneer observer could not be installed again");
+        g_cpu.R[0] = 0;
+        g_cpu.R[14] = kReturn | (thumb ? 1u : 0u);
+        const auto entry_before = gbarecomp::self_heal_interpreted_insns();
+        runtime_call_push_return(kReturn);
+        check(runtime_bridge_interpret(far_veneer, thumb, 0u, 1000u) == 1,
+              "bridge entered at the veneer did not finish");
+        const auto entry_delta =
+            gbarecomp::self_heal_interpreted_insns() - entry_before;
+        runtime_fn_entry_observer_remove(veneer_entry_observer);
+        check(g_cpu.R[15] == kReturn && g_cpu.R[0] == 0x77u,
+              "bridge entered at the veneer lost the return");
+        check(g_veneer_entries == 1u,
+              "known callee behind a missed veneer bypassed its entry observer");
+        check(entry_delta == 2u,
+              "bridge entered at the veneer interpreted the known callee (delta=" +
+                  std::to_string(entry_delta) + ", want 2)");
+        check(runtime_call_stack_depth() == 0u,
+              "bridge entered at the veneer leaked a return frame");
     }
+    g_cpu.cpsr = saved_cpsr;
+}
+
+// A loop of one routine, its head native and its tail not yet: the jump back to
+// the head is no call. Handed off as one, every turn nested a bridge in the
+// last, and TLA's second save in one session overflowed the call-return stack.
+void test_bridge_loop_through_native_head(gba::GbaBus& bus) {
+    const uint32_t saved_cpsr = g_cpu.cpsr;
+    const uint32_t head = 0x03007C00u, tail = head + 0x40u;
+    uint8_t* ram = bus.iwram_ptr();
+    const uint32_t h = head - 0x03000000u, t = tail - 0x03000000u;
+    put16(ram, h, 0x3801u);      // head: SUBS r0,#1
+    put16(ram, h + 2, 0x4718u);  //       BX r3 (the tail)
+    put16(ram, t, 0x2800u);      // tail: CMP r0,#0
+    put16(ram, t + 2, 0xD000u);  //       BEQ out
+    put16(ram, t + 4, 0x4710u);  //       BX r2 (the head)
+    put16(ram, t + 6, 0x4770u);  // out:  BX lr
+    gbarecomp::overlay_request_compile(head, true);
+    check(wait_healed(head, true), "loop head did not heal");
+    constexpr uint32_t kReturn = 0x08000200u;
+    g_cpu.R[0] = 3000u;
+    g_cpu.R[2] = head | 1u;
+    g_cpu.R[3] = tail | 1u;
+    g_cpu.R[13] = 0x03007000u;
+    g_cpu.R[14] = kReturn | 1u;
+    runtime_call_push_return(kReturn);
+    check(runtime_bridge_interpret(tail, true, 0u, 100000u) == 1,
+          "loop through a native head did not finish");
+    check(g_cpu.R[15] == kReturn && g_cpu.R[0] == 0u,
+          "loop through a native head ended wrongly");
+    check(runtime_call_stack_depth() == 0u,
+          "loop through a native head leaked return frames");
     g_cpu.cpsr = saved_cpsr;
 }
 
@@ -955,6 +1016,69 @@ void test_rom_heal_unaffected(gba::GbaBus& bus, std::vector<uint8_t>& rom) {
 //    region resolution cleanly (no crash, no heal, marked so it isn't
 //    retried). region_bytes() itself is file-local, so this exercises it
 //    through its only caller, overlay_request_compile. ────────────────────
+// ── Test 13b: healed cartridge code takes the console's time. A function that
+//    saves registers, copies four words and returns with POP {.., PC} must
+//    cost what the interpreter charges for it: the read-ahead during a block
+//    transfer and the return's wait are counted in helpers that healed code
+//    has to call as the static code does. A branch that is not taken waits
+//    for its own fetch. ──────────────────────────────────────────────────
+void test_rom_heal_timing(gba::GbaBus& bus, std::vector<uint8_t>& rom) {
+    constexpr uint32_t kPc = 0x08000600u;
+    constexpr uint32_t kReturn = 0x08000101u;  // Thumb
+    const uint16_t code[] = {
+        0xB5F0u,  // PUSH {r4-r7,lr}
+        0xC878u,  // LDMIA r0!, {r3-r6}
+        0xC178u,  // STMIA r1!, {r3-r6}
+        0x6803u,  // LDR r3, [r0]
+        0x2302u,  // MOVS r3, #2
+        0x5EC4u,  // LDRSH r4, [r0, r3]
+        0x2301u,  // MOVS r3, #1
+        0xD000u,  // BEQ over the next one: not taken
+        0x3301u,  // ADDS r3, #1
+        0xBDF0u,  // POP {r4-r7,pc}
+    };
+    constexpr std::size_t kCount = sizeof(code) / sizeof(code[0]);
+    for (std::size_t i = 0; i < kCount; ++i) {
+        rom[0x600u + 2u * i] = static_cast<uint8_t>(code[i]);
+        rom[0x601u + 2u * i] = static_cast<uint8_t>(code[i] >> 8);
+    }
+    bus.write16(0x04000204u, 0x4014u);  // the games' own cartridge timing
+
+    armv4t::CPUState cpu{};
+    cpu.thumb = true;
+    cpu.R[0] = 0x03000800u;
+    cpu.R[1] = 0x03000900u;
+    cpu.R[13] = 0x03007E00u;
+    cpu.R[14] = kReturn;
+    cpu.R[15] = kPc;
+    uint64_t want = 0;
+    for (std::size_t i = 0; i < kCount; ++i) {
+        uint32_t cycles = 0;
+        armv4t::Interpreter::step(
+            cpu, bus, armv4t::ThumbDecoder::decode(code[i], cpu.R[15]), &cycles);
+        want += cycles;
+    }
+
+    gbarecomp::overlay_request_compile(kPc, /*thumb=*/true);
+    check(wait_healed(kPc, true), "ROM timing function did not heal");
+    const ArmCpuState saved = g_cpu;
+    g_cpu.R[0] = 0x03000800u;
+    g_cpu.R[1] = 0x03000900u;
+    g_cpu.R[13] = 0x03007E00u;
+    g_cpu.R[14] = kReturn;
+    g_cpu.cpsr |= CPSR_T_BIT;
+    runtime_call_push_return(kReturn & ~1u);
+    g_runtime_shadow_cycles = 0;  // counts the cycles; no devices are attached
+    g_runtime_shadow_tick = 1;
+    check(overlay_try_dispatch(kPc, 1) == 1, "ROM timing function did not dispatch");
+    g_runtime_shadow_tick = 0;
+    const unsigned long long got = g_runtime_shadow_cycles;
+    check(got == want, "healed cartridge code took " + std::to_string(got) +
+                           " cycles, interpreted " + std::to_string(want));
+    g_cpu = saved;
+    bus.write16(0x04000204u, 0u);
+}
+
 void test_unmapped_region_never_heals() {
     constexpr uint32_t kPc = 0x05000100u;  // PAL RAM: not BIOS/ROM/IWRAM/EWRAM
     gbarecomp::overlay_request_compile(kPc, false);
@@ -1484,12 +1608,14 @@ int main() {
     test_idle_backedge_overlay_compiles(bus);
     test_bridge_handoff_to_already_healed_callee(bus);
     test_bridge_handoff_through_unknown_veneer(bus);
+    test_bridge_loop_through_native_head(bus);
     test_top_level_ram_bridge_is_resumable(bus);
     test_bridge_handoff_drains_ready_callee(bus);
     test_ram_three_variant_alternation_no_reinterpretation(bus);
     test_ram_genuinely_new_variant_still_bridges(bus);
     test_ram_cap_eviction_lru(bus);
     test_rom_heal_unaffected(bus, rom);
+    test_rom_heal_timing(bus, rom);
     test_unmapped_region_never_heals();
     test_disk_pic_cross_address_reuse(bus, cache_root);
     test_warm_load_multivariant_after_restart(bus, cache_root);
