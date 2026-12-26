@@ -364,7 +364,9 @@ uint32_t GbaPpu::vram_wait(uint32_t addr, uint32_t width, uint32_t elapsed,
     if (width != 1u && (addr & 0x1FFFFu) >= sprites) return 0u;
     const uint32_t layers = vram_layers_on(io);
     if (!layers) return 0u;
-    const uint32_t until = cycles_until_next_event() - elapsed;  // the HBlank
+    const uint32_t next = cycles_until_next_event();  // the HBlank
+    if (elapsed >= next) return 0u;  // cycles from before a loaded savestate
+    const uint32_t until = next - elapsed;
     const uint32_t have = width == 4u ? 1u : 0u;  // of the wait, in the plain cost
     uint32_t need = have, wait = until;
     for (uint32_t i = 0; i < 16u; ++i) {
