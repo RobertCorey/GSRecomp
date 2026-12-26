@@ -1,5 +1,5 @@
 /* The original ROM on the mGBA emulator, answering the same commands over TCP as the recompiled game with --tcp, so
- * that game.py can play either. Only for tests: built by original.py, never part of the game.
+ * that game.py can play either. Only for tests: built by __init__.py, never part of the game.
  *
  *   console PORT ROM SAVE        SAVE is read and written like a cartridge's
  *
@@ -26,8 +26,16 @@ static struct mCore* core;
 static mColor* video;
 static unsigned width, height;
 
+/* The game reads some addresses where nothing is. The console then answers with whatever was on its lines last, and that is
+ * a chance sample of the sound when its DMA came right before. Counted, as no two runs agree there. */
+static int chances;
+
 static void quiet(struct mLogger* l, int category, enum mLogLevel level, const char* format, va_list args) {
 	(void) l; (void) category;
+	if (!strncmp(format, "Bad memory Load", 15)) {
+		struct GBA* gba = core->board;
+		chances += gba->cpu->gprs[ARM_PC] - gba->dmaPC == (gba->cpu->executionMode == MODE_THUMB ? WORD_SIZE_THUMB : WORD_SIZE_ARM);
+	}
 	if (level & (mLOG_FATAL)) {
 		vfprintf(stderr, format, args);
 		fputc('\n', stderr);
@@ -243,7 +251,8 @@ static void answer(FILE* f, const char* line) {
 		while (n-- > 0) {
 			frame();
 		}
-		fprintf(f, "{\"ok\":true,\"frame\":%u}\n", core->frameCounter(core));
+		fprintf(f, "{\"ok\":true,\"frame\":%u,\"chances\":%i}\n", core->frameCounter(core), chances);
+		chances = 0;
 	} else if (!strcmp(cmd, "watch")) {                     /* one frame: every instruction that changes the word at addr */
 		uint32_t at = number(line, "addr", 0x02000000), old = core->rawRead32(core, at, -1), now, pc = 0;
 		int before = core->frameCounter(core), n = 0;

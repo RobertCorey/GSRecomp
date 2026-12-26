@@ -215,7 +215,7 @@ class Pair:
         """One frame in both. Returns the differences, [] when there are none, None when they cannot be compared now: one
         is in the middle of its work, or needed more refreshes for it."""
         self.g.run(1, keys)
-        self.o.run(1, keys)
+        self.chance = self.o.run(1, keys)["chances"] > 0
         self.frames += 1
         a = self.ram(self.g)
         if self.early:
@@ -319,7 +319,7 @@ class Pair:
                 if self.level and self.pc_g == REST[self.which]:
                     self.look()
                 continue
-            if d and not self.kept(d) and self.off_the_stack(d):
+            if d and not self.kept(d) and (self.chance or self.off_the_stack(d)):
                 self.blips.append((self.frames, self.g.room(), d))
                 self.together()
                 self.level = False
