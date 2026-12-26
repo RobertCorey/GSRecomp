@@ -15,6 +15,9 @@ OUT = os.path.join(GAME, "build", "tests")
 TOOLS = os.path.join(OUT, "tools")
 MAC, WINDOWS = sys.platform == "darwin", os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
+# In Windows the engine is a DLL, and a small program of its own starts it (engine/src/runtime/player_main.cpp).
+TARGETS = {"tbs": ("GoldenSunRecomp", "GoldenSunGame", *(["GoldenSunPlayer"] if WINDOWS else [])),
+           "tla": ("TLARecomp", "TLAGame", *(["TLAPlayer"] if WINDOWS else []))}
 JOBS = os.environ.get("GSR_TEST_JOBS") or str(max(1, (os.cpu_count() or 4) - 2))
 # jsmolka/gba-tests, MIT licence: small public GBA programs that check a processor.
 GBA_TESTS = "https://github.com/jsmolka/gba-tests.git", "a7113b67e63f83a9b321696ddd7042ccfad6c881"
@@ -140,7 +143,7 @@ def safe(which, rom):
         step("safe-configure-" + which, ["cmake", "-S", source, "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug",
                                          *("-D" + g for g in given), f"-DCMAKE_CXX_FLAGS={SAFE}", f"-DCMAKE_C_FLAGS={SAFE}",
                                          f"-D{name}_GAME_CODE_OPT=-Og;-fno-sanitize=all"])
-    targets = ("GoldenSunRecomp", "GoldenSunGame") if which == "tbs" else ("TLARecomp", "TLAGame")
+    targets = TARGETS[which]
     step("safe-build-" + which, ["cmake", "--build", folder, "--parallel", JOBS, "--target", *targets])
     return os.path.join(folder, targets[0] + EXE)
 
@@ -164,7 +167,7 @@ def broken_seal(rom, sha):
                             f"-DGSR_GAME_CODE_ROOT={corpus}", f"-DGSR_GENERATED_DIR={corpus}/main",
                             f"-DGSR_OVERLAY_ROOT={corpus}", f"-DGSR_STAMPS_DIR={corpus}/stamps",
                             f"-DGSR_GAME_ROM_SHA1={sha}"])
-    step("game-build", ["cmake", "--build", build, "--parallel", JOBS, "--target", "GoldenSunRecomp", "GoldenSunGame"])
+    step("game-build", ["cmake", "--build", build, "--parallel", JOBS, "--target", *TARGETS["tbs"]])
     return os.path.join(build, "GoldenSunRecomp" + EXE)
 
 
@@ -212,5 +215,5 @@ def lost_age(rom, sha):
                                 f"-DGBARECOMP_ROOT={ROOT}/engine", f"-DTLA_GENERATED_DIR={corpus}/main",
                                 f"-DTLA_GAME_ROM_SHA1={sha}", f"-DTLA_GAME_CODE_COMPILE_JOBS={heavy}",
                                 "-DTLA_SPLIT_GAME_CODE=ON", "-DTLA_ENABLE_LTO=OFF"])
-    step("lost-age-build", ["cmake", "--build", build, "--parallel", JOBS, "--target", "TLARecomp", "TLAGame"])
+    step("lost-age-build", ["cmake", "--build", build, "--parallel", JOBS, "--target", *TARGETS["tla"]])
     return os.path.join(build, "TLARecomp" + EXE)
