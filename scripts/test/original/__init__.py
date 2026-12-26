@@ -8,7 +8,10 @@ every frame.
   run.py original --broken                    does it notice? takes one HP from somebody in the original, half way through a fight
 
 What it lists is a difference in what the game itself keeps: a real one, or something the recompiled game does otherwise on purpose.
-With --pictures the pictures are compared too; those are leads only, as the two draw a few lines sooner or later.
+With --pictures the pictures are compared too, as the plain renderer draws them; with --card, as the graphics card does, which is
+what players see. Those are leads only, as the two draw a few lines sooner or later. Known with --card, and no faults: the top line
+of deserts (changed on purpose); near the top of the screen a sprite that changes every frame, which the console draws before its
+new tiles arrive; big sprites in battle openings, which the console leaves out when a line has too many; the flicker reduction.
 
 The emulator is mGBA (MPL 2.0), fetched once from its repository and built here; GSR_TEST_MGBA names a copy you already have."""
 import argparse
@@ -48,7 +51,7 @@ def show(d, most=6):
     return ", ".join(f"0x{a:08X} is {x:X}, not {y:X}" for a, _, x, y in d[:most]) + (f" and {len(d) - most} more places" if len(d) > most else "")
 
 
-def one(which, kind, what, program, exe, rom, work, checkpoints, frames, pictures, broken):
+def one(which, kind, what, program, exe, rom, work, checkpoints, frames, pictures, broken, card=False):
     """One job in a process of its own pool."""
     game.WORK, game.LIMIT, emulator.PROGRAM = work, 3600, program
     game.use(which, exe, rom)
@@ -58,7 +61,7 @@ def one(which, kind, what, program, exe, rom, work, checkpoints, frames, picture
     title, start, pair = f"{which}-{kind}-{what}", time.time(), None
     row = dict(name=f"{which} {kind} {what}", frames=0, wrong=[], leads=[], late=0)
     try:
-        pair = jobs.play(which, kind, what, frames, pictures, broken, title)
+        pair = jobs.play(which, kind, what, frames, pictures, broken, title, card)
         row.update(frames=pair.frames, late=len(pair.late), leads=[list(x) for x in pair.unlike],
                    wrong=[f"frame {f}, room {r}: {show(d)}" for f, r, d in pair.found] + [f"its log: {l}" for l in pair.g.complaints()])
         if row["wrong"]:
@@ -79,6 +82,7 @@ def main(argv):
     ap.add_argument("--every", type=int, default=1, metavar="N", help="only each Nth")
     ap.add_argument("--frames", type=int, default=0, help="how long to play each, or to talk to each person")
     ap.add_argument("--pictures", action="store_true")
+    ap.add_argument("--card", action="store_true")
     ap.add_argument("--broken", action="store_true")
     ap.add_argument("--checkpoints", default=os.environ.get("GSR_TEST_CHECKPOINTS", ""))
     ap.add_argument("--rom", action="append", default=[])
@@ -110,7 +114,7 @@ def main(argv):
     program, exes = console(), {which: build.game(which, found[which]) for which in found}
     rows = []
     with ProcessPoolExecutor(a.jobs) as pool:
-        waits = [pool.submit(one, *j, program, exes[j[0]], found[j[0]], work, a.checkpoints, a.frames, 25 * a.pictures, a.broken) for j in todo]
+        waits = [pool.submit(one, *j, program, exes[j[0]], found[j[0]], work, a.checkpoints, a.frames, 25 * (a.pictures or a.card), a.broken, a.card) for j in todo]
         for w in waits:
             r = w.result()
             rows.append(r)
