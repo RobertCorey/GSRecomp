@@ -37,6 +37,7 @@
 #include <cstdlib>
 
 #include "field_scene.h"
+#include "../../shared_game/reveal_window.h"
 
 inline bool golden_sun_player_window_margins(
         const gsr::FieldScene& scene, gsr::SceneMargins& margins,
@@ -56,6 +57,18 @@ inline bool golden_sun_player_window_margins(
     const std::uint32_t block = word(field_slot + 0x5Cu);
     const std::uint32_t type_and_size = word(block + 0x528u);
     const unsigned type = type_and_size & 0xFFFFu;
+    if (type == 8u) {
+        const std::uint32_t view = word(field_slot);
+        if (view == 0u) return false;
+        const auto pixels = [&](std::uint32_t at, std::uint32_t camera) {
+            return static_cast<int>(static_cast<std::int32_t>(
+                word(at) - (word(camera) & 0xFFFF0000u)) / 65536);
+        };
+        return gsr::reveal_window(scene, margins.iris,
+                                  pixels(block + 0x52Cu, view + 0xE4u),
+                                  pixels(block + 0x530u, view + 0xE8u) - 16,
+                                  type_and_size >> 16);
+    }
     if (type != 9u && type != 77u) return false;
     const int above_feet = type == 9u ? 16 : 8;
     const double flat = type == 9u ? 1.5 : 0.75;

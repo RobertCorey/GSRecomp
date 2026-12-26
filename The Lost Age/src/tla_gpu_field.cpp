@@ -61,6 +61,7 @@
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/held_palette_effect.h"
 #include "../../shared_game/party_window_fade.h"
+#include "../../shared_game/reveal_window.h"
 
 namespace {
 
@@ -159,6 +160,23 @@ gsr::IrisWindow iris_window(gba::GbaBus* bus, int* last_k) {
     out.a2 = static_cast<float>(25 * k * k);
     out.b2 = out.a2 / 1.5f;
     return out;
+}
+
+// Reveal's circle (reveal_window.h), from the same effect block.
+void tla_reveal_window(gba::GbaBus* bus, const gsr::FieldScene& scene,
+                       gsr::IrisWindow& out) {
+    const std::uint32_t block = bus->read32(0x0300007Cu);
+    const std::uint32_t field = bus->read32(0x03000020u);
+    if ((block >> 24) != 0x02u || (field >> 24) != 0x02u ||
+        bus->read16(block + 0x528u) != 8u)
+        return;
+    const auto pixels = [&](std::uint32_t at, std::uint32_t camera) {
+        return static_cast<int>(static_cast<std::int32_t>(
+            bus->read32(at) - (bus->read32(camera) & 0xFFFF0000u)) / 65536);
+    };
+    gsr::reveal_window(scene, out, pixels(block + 0x52Cu, field + 0xE4u),
+                       pixels(block + 0x530u, field + 0xE8u) - 16,
+                       bus->read16(block + 0x52Au));
 }
 
 // ---- Room graphics behind menus (Golden Sun 1's build_room_vram) ----------
@@ -426,6 +444,7 @@ void capture() {
     capture->ripple_phase = bus->read8(0x0300122Cu);
     static int iris_k = -1;
     capture->iris = iris_window(bus, &iris_k);
+    if (!capture->iris.found) tla_reveal_window(bus, scene, capture->iris);
     capture->camera_hold_y = tla_camera_hold_y();
     tla_camera_kept_bounds(capture->kept, capture->kept_lo, capture->kept_edge);
     capture->rom = bus->rom_ptr();

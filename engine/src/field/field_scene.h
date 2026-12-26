@@ -124,6 +124,9 @@ struct IrisWindow {
     float a2 = 0.0f, b2 = 0.0f;   // squared half-width and half-height
     // The console's own rows still decide inside its 240x160 picture.
     bool margins_only = false;
+    // Reveal's rippling edge: which of its 32 steps the centre's row is at
+    // (reveal_window.h); -1 for a plain ellipse.
+    int ripple = -1;
 };
 
 struct SceneObject;

@@ -1742,6 +1742,7 @@ const char* kWindowFragment =
     "uniform int u_iris;\n"
     "uniform vec2 u_iris_centre;\n"
     "uniform vec2 u_iris_axes;\n"
+    "uniform int u_iris_ripple;\n"
     "uniform int u_has_obj_window;\n"  // 1: obj_window_mask was drawn this frame
     "uniform int u_curtains;\n"        // the windows change every other row
     "out vec4 o_colour;\n"
@@ -1802,6 +1803,15 @@ const char* kWindowFragment =
     "}\n"
     "\n"
     "bool iris_inside(ivec2 p) {\n"
+    // Reveal (reveal_window.h): whole pixels, as the game cuts them.
+    "  if (u_iris_ripple >= 0) {\n"
+    "    ivec2 at = p - ivec2(u_iris_centre);\n"
+    "    int w = int(sqrt(max(0.0, u_iris_axes.x - 1.5 * float(at.y * at.y))));\n"
+    "    if (w == 0) return false;\n"
+    "    int turn = (2 * at.y + u_iris_ripple) & 31;\n"
+    "    w += int(4.0 * sin(float(turn) * 0.19634954));\n"
+    "    return at.x >= -w && at.x < w;\n"
+    "  }\n"
     "  vec2 d = vec2(p) + 0.5 - u_iris_centre;\n"
     "  return d.x * d.x / u_iris_axes.x + d.y * d.y / u_iris_axes.y <= 1.0;\n"
     "}\n"
@@ -1834,7 +1844,9 @@ const char* kWindowFragment =
     "        return;\n"
     "      }\n"
     "      if (outside_native) {\n"
-    "        o_colour = vec4(float(winout & 0x3F) / 255.0, 0.0, 0.0, 1.0);\n"
+    "        int seen = u_iris != 0 && u_iris_ripple >= 0 && iris_inside(screen)\n"
+    "            ? winin : winout;\n"
+    "        o_colour = vec4(float(seen & 0x3F) / 255.0, 0.0, 0.0, 1.0);\n"
     "        return;\n"
     "      }\n"
     "    }\n"
@@ -4466,6 +4478,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                                   curtain_rows(scene) ? 1 : 0);
         surface_->set_uniform_vec2(window_, "u_iris_centre", iris.cx, iris.cy);
         surface_->set_uniform_vec2(window_, "u_iris_axes", iris.a2, iris.b2);
+        surface_->set_uniform_int(window_, "u_iris_ripple", iris.ripple);
     }
 
     // Every sampler2D unit gets a valid RGBA8 texture even on Pass 1 (never

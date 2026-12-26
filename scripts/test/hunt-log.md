@@ -97,6 +97,10 @@ gone, the layer they were on holds the arena again, but only on the arena's own 
 registers at the end of the frame, it is still set to the spell's canvas. The margins believed the end of the frame. Now each line is
 asked. `bugs/arena_after_hit.py`: 44 and 26 frames of 1100, now none.
 
+**19. Reveal leaves the hero in the dark** (both games, views wider than the console's, near a room's edge, where the camera stops and the
+hero stands beside the console's picture). Beside that picture everything was simply black while Reveal is on. The circle is now drawn
+from the game's own centre, size and ripple, checked against the console's rows (`shared_game/reveal_window.h`). `bugs/reveal_circle.py`.
+
 ## What the finder reports that is no bug
 
 - Text boxes, the menu and the money window stand elsewhere in the wide views. That is meant.
