@@ -88,6 +88,10 @@ on, since its last piece has the first one's picture. His rockets stop dead once
 there: both are left out. `bugs/daedalus_forest.py`: 72 and 192 columns without forest, 1056 pixels of smoke, now none. Azul, who drifts
 to a stop at the right in the same way, is kept: he still moves, and so do the fighters whom a close camera leaves off the screen.
 
+**17. The world map opens in a small box after a fight** (both games, views wider than the console's; after every fight there). The game
+opens and closes the map by the display mode: 2 on the lines that show it, 0 on the black ones. Such a frame was taken for one of mode
+0, which has no world map beside the console's picture. `bugs/map_opens.py`: 148 rows, now none.
+
 ## What the finder reports that is no bug
 
 - Text boxes, the menu and the money window stand elsewhere in the wide views. That is meant.

@@ -325,7 +325,17 @@ const std::uint8_t* field_scene_rows_drawn_mode(const std::uint8_t* io,
         if (!row_io_valid[y]) continue;
         const std::uint8_t* row = row_io_table + std::size_t(y) * FieldScene::kLineIoBytes;
         if (!first) first = row;
-        else if ((row[0] & 7u) != (first[0] & 7u)) return nullptr;
+        else if ((row[0] & 7u) != (first[0] & 7u)) {
+            // The world map opens after a fight, and closes before one, by the
+            // display mode alone: 2 on the lines that show it, 0 on the black
+            // ones. It is a frame of the map all the same. Taken for one of
+            // mode 0, it was shown as wide as the console's screen only.
+            const std::uint8_t* map = (row[0] & 7u) == 2u ? row : first;
+            const std::uint8_t* black = map == row ? first : row;
+            return (map[0] & 7u) == 2u && (black[0] & 7u) == 0u &&
+                   (map[0] & ~7u) == (black[0] & ~7u) && map[1] == black[1]
+                ? map : nullptr;
+        }
     }
     if (!first || (first[0] & 7u) == (io[0] & 7u)) return nullptr;
     return first;

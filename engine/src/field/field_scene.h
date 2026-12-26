@@ -302,7 +302,9 @@ bool field_scene_capture(FieldScene* out,
 //
 // When every latched row agrees on a display mode that `io` does not, this
 // returns the first latched row (kLineIoBytes long) for the caller to copy
-// over `io`. Otherwise it returns nullptr.
+// over `io`. The same goes for the world map opening after a fight: mode 2 on
+// the lines that show it, mode 0 on the black ones, and it returns the first
+// line of the map. Otherwise it returns nullptr.
 const std::uint8_t* field_scene_rows_drawn_mode(const std::uint8_t* io,
                                                 const std::uint8_t* row_io_table,
                                                 const bool* row_io_valid);
