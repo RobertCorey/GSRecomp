@@ -990,15 +990,8 @@ extern "C" int runtime_bridge_interpret(uint32_t entry_pc, bool entry_thumb,
             // its native entry observers and instruction overrides are skipped.
             // Actual returns were popped above; an unrelated jump without a
             // matching live LR is not an outstanding call to hand off.
-            // The missed call itself is outstanding too: once its caller has a
-            // native body but the veneer has none yet, the bridge starts at the
-            // veneer, with nothing of its own on call_nest.
-            const bool from_entry = call_nest.empty() && !top_level && !irq_cont &&
-                forced_stop_pc == 0u && newpc != stop_pc &&
-                (cpu.R[14] & ~1u) == stop_pc;
-            const bool tail_call = branched && !is_call &&
-                (from_entry || (!call_nest.empty() &&
-                                (cpu.R[14] & ~1u) == (call_nest.back() & ~1u)));
+            const bool tail_call = branched && !is_call && !call_nest.empty() &&
+                (cpu.R[14] & ~1u) == (call_nest.back() & ~1u);
             if (is_call || tail_call) {
 
                 // Native call-boundary handoff. The bridge exists to interpret
