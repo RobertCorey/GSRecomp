@@ -504,6 +504,8 @@ struct Backend {
     ConfigUiState  cfg{};
     bool           cfg_ready = false;
     uint16_t       menu_held_keys = 0; // menu presses wait for release before gameplay
+    uint16_t       tapped_keys = 0;    // just pressed, even if already let go (see pump())
+    uint64_t       tapped_frame = 0;   // the guest frame of that press
     SDL_GameController* pad = nullptr;    // first attached controller
     int            pad_bind[10];          // SDL_GameControllerButton per bit
     int            pad_bind_alt[10] = {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
@@ -3868,6 +3870,22 @@ HostWindow::Events HostWindow::pump() {
             b->pad = open_first_controller();
             if (b->pad) controller_connected(b);
         }
+        // One pressed and let go between two readings of the keys (a quick tap
+        // in a slow frame) would be lost: hold it until the guest has had a
+        // whole frame to read it.
+        const uint16_t tapped_before = b->tapped_keys;
+        if (e.type == SDL_KEYDOWN && e.key.repeat == 0) {
+            for (int bit = 0; bit < 10; ++bit)
+                if (b->bind_sc[bit] != SDL_SCANCODE_UNKNOWN &&
+                    b->bind_sc[bit] == e.key.keysym.scancode)
+                    b->tapped_keys |= static_cast<uint16_t>(1u << bit);
+        } else if (e.type == SDL_CONTROLLERBUTTONDOWN && b->pad &&
+                   e.cbutton.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(b->pad))) {
+            for (int bit = 0; bit < 10; ++bit)
+                if (b->pad_bind[bit] == e.cbutton.button || b->pad_bind_alt[bit] == e.cbutton.button)
+                    b->tapped_keys |= static_cast<uint16_t>(1u << bit);
+        }
+        if (b->tapped_keys != tapped_before) b->tapped_frame = b->cfg.guest_frame;
         if (e.type == SDL_QUIT) {
             ev.quit = true;
         } else if (e.type == SDL_WINDOWEVENT &&
@@ -3910,6 +3928,14 @@ HostWindow::Events HostWindow::pump() {
                     if (hb.key == SDLK_UNKNOWN || hb.key != sym ||
                         !hotkey_mods_ok(hb, mods))
                         continue;
+                    // Alt+Return is not also Start for the game.
+                    if (hb.mods) {
+                        for (int bit = 0; bit < 10; ++bit)
+                            if (b->bind_sc[bit] == e.key.keysym.scancode) {
+                                b->tapped_keys &= static_cast<uint16_t>(~(1u << bit));
+                                b->menu_held_keys |= static_cast<uint16_t>(1u << bit);
+                            }
+                    }
                     fire_hotkey(h, b, ev);
                 }
             }
@@ -4050,6 +4076,8 @@ HostWindow::Events HostWindow::pump() {
         if (fire_phase && hotkey_held(b, b->hotkeys[HK_AUTOFIRE_B], ks))
             keys &= static_cast<uint16_t>(~(1u << 1));
     }
+    if (b->cfg.guest_frame - b->tapped_frame > 1u) b->tapped_keys = 0;
+    keys &= static_cast<uint16_t>(~b->tapped_keys);
     // In particular, closing with controller B must not also cancel in-game.
     ev.host_keyinput = keys;
     const uint16_t held = static_cast<uint16_t>(~keys & 0x03FFu);
