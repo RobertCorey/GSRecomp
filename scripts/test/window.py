@@ -2,7 +2,7 @@
 
 Presses, clicks and the window's own buttons are made inside the program (hands.mm) at the point where macOS hands them over, so all from
 there to the game is the real way. Windows open on your screen; leave them alone. Not covered: a real keyboard, controller or
-Bluetooth, and how it sounds. --exe tests programs you have; else they are built."""
+Bluetooth, very short controller taps, and how it sounds. --exe tests programs you have; else they are built."""
 import argparse
 import os
 import shutil
@@ -413,6 +413,39 @@ def steady(p):
     return wrong
 
 
+def launcher(app, which):
+    """Return alone starts building a game that needs it; Escape cancels it; the question goes away with Return."""
+    folder = os.path.join(WORK, which + " launcher")
+    shutil.rmtree(folder, ignore_errors=True)
+    files = os.path.join(folder, "Library", "Application Support", "Golden Sun Recompiled")
+    local = os.path.join(files, "games", ("The Broken Seal", "The Lost Age")[which == "tla"], "local")
+    os.makedirs(local)
+    with open(local + "/launcher-rom.txt", "w") as f:       # the ROM it was given last time
+        f.write(os.path.realpath(game.ROM[which]) + "\n")
+    h, wrong = hands.start(os.path.join(app, "Contents", "MacOS", "GoldenSunLauncher"), [], folder).connect(), []
+    try:
+        h.until(lambda: h.frames()[0] > 300, 20)
+        h.do("focus 1")
+        h.key("RIGHT" if which == "tla" else "LEFT", after=0.4)
+        h.key("RETURN", after=2)
+        h.do("focus 1")
+        h.key("RETURN", after=2)
+        if not h.until(lambda: os.path.exists(files + "/local/collection-build.log"), 15):
+            wrong.append("Return on the question does not start the build")
+        else:
+            h.do("focus 1")
+            h.key("ESCAPE", after=1)
+            if not h.until(lambda: "Build cancelled" in h.do("dialog"), 10):
+                wrong.append(f"Escape does not cancel the build: {h.do('dialog')!r}")
+        if h.p.poll() is not None:
+            wrong.append("the launcher ended")
+    except RuntimeError as e:
+        wrong.append(str(e))
+    h.kill()
+    print(f"{'FAIL' if wrong else 'ok  '} {which} launcher" + "".join(f"\n       {w}" for w in wrong), flush=True)
+    return not wrong
+
+
 CHECKS = (early_load, keyboard, controller, changed_keys, full_screen, sizes, views, menu, pauses, quitting, steady)
 
 
@@ -436,6 +469,7 @@ def main(argv):
     ap.add_argument("--rom", action="append", default=[])
     ap.add_argument("--exe", action="append", default=[], help="one for each ROM, The Broken Seal first")
     ap.add_argument("--jobs", type=int, default=1, help="how many windows at once; timing suffers")
+    ap.add_argument("--launcher", metavar="APP", help="also check this Golden Sun Recompiled.app, in a home folder of its own")
     a = ap.parse_args(argv)
     if sys.platform != "darwin":
         print("Only on a Mac: hands.mm works inside macOS's own window code.")
@@ -458,5 +492,7 @@ def main(argv):
     cases = [(w, c) for w in found for c in CHECKS if a.only in f"{w} {c.__name__.replace('_', ' ')}"]
     with ThreadPoolExecutor(a.jobs) as pool:
         good = list(pool.map(one, cases))
+    if a.launcher:
+        good += [launcher(os.path.abspath(a.launcher), w) for w in found if a.only in w + " launcher"]
     print(f"{'PASSED' if all(good) and good else 'FAILED'}: {sum(good)} of {len(good)} passed. Pictures and logs: {WORK}")
     return int(not (good and all(good)))

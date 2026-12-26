@@ -8,10 +8,37 @@
 #include <mach/mach_time.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <algorithm>
 #include <atomic>
 #include <string>
 #include <thread>
 #include <vector>
+// Programs without SDL that the launcher starts (the game builder) load this file too.
+#pragma weak SDL_GetError
+#pragma weak SDL_GetGlobalMouseState
+#pragma weak SDL_GetKeyboardFocus
+#pragma weak SDL_GetRendererOutputSize
+#pragma weak SDL_GetWindowFlags
+#pragma weak SDL_GetWindowFromID
+#pragma weak SDL_GetWindowPosition
+#pragma weak SDL_GetWindowSize
+#pragma weak SDL_GetWindowSizeInPixels
+#pragma weak SDL_JoystickAttachVirtual
+#pragma weak SDL_JoystickDetachVirtual
+#pragma weak SDL_JoystickGetDeviceInstanceID
+#pragma weak SDL_JoystickInstanceID
+#pragma weak SDL_JoystickOpen
+#pragma weak SDL_JoystickSetVirtualAxis
+#pragma weak SDL_JoystickSetVirtualButton
+#pragma weak SDL_NumJoysticks
+#pragma weak SDL_RenderGetLogicalSize
+#pragma weak SDL_RenderGetScale
+#pragma weak SDL_RenderGetViewport
+#pragma weak SDL_RenderPresent
+#pragma weak SDL_RenderReadPixels
+#pragma weak SDL_RenderSetLogicalSize
+#pragma weak SDL_RenderSetScale
+#pragma weak SDL_RenderSetViewport
 
 static NSWindow* window() {
     for (NSWindow* w in NSApp.windows) if (w.frame.size.width > 200 && !w.sheet && [w.className hasPrefix:@"SDL"]) return w;
@@ -88,6 +115,15 @@ static void mouse(NSEventType type, double x, double y) {
 static std::string f(const char* form, ...) {
     char b[600]; va_list a; va_start(a, form); vsnprintf(b, sizeof b, form, a); va_end(a); return b;
 }
+// The words and buttons of a question the program itself asks, and an answer to it.
+static void words(NSView* v, std::string& out, const std::string& answer) {
+    if ([v isKindOfClass:NSButton.class]) {
+        const std::string t = ((NSButton*)v).title.UTF8String ?: "";
+        out += "[" + t + "] ";
+        if (!answer.empty() && t == answer) [(NSButton*)v performSelector:@selector(performClick:) withObject:nil afterDelay:0 inModes:@[NSModalPanelRunLoopMode, NSDefaultRunLoopMode]];
+    } else if ([v isKindOfClass:NSTextField.class]) out += std::string(((NSTextField*)v).stringValue.UTF8String ?: "") + " | ";
+    for (NSView* c in v.subviews) words(c, out, answer);
+}
 static std::string act(const std::string& line) {
     char what[32] = ""; double a = 0, b = 0, c = 0;
     sscanf(line.c_str(), "%31s %lf %lf %lf", what, &a, &b, &c);
@@ -114,6 +150,15 @@ static std::string act(const std::string& line) {
     }
     if (w == "picture") { picture_path = line.substr(8); picture_path.erase(picture_path.find_last_not_of("\r\n") + 1); return "ok"; }
     if (w == "error") return std::string("ok ") + SDL_GetError();
+    if (w == "dialog") {
+        std::string answer = line.size() > 7 ? line.substr(7) : "", out;
+        answer.erase(answer.find_last_not_of("\r\n") + 1);
+        NSWindow* asks = NSApp.modalWindow;                 // SDL hangs its boxes on the window
+        if (asks.attachedSheet) asks = asks.attachedSheet;
+        if (asks) words(asks.contentView, out, answer);
+        std::replace(out.begin(), out.end(), '\n', ' ');
+        return "ok " + out;
+    }
     NSWindow* win = window(); SDL_Window* sdl = sdl_window();
     if (!win || !sdl) return "error no window";
     if (w == "key") { key(int(a), b != 0, c != 0); return "ok"; }
