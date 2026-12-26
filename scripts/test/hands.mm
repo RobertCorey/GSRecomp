@@ -75,7 +75,16 @@ static void save_picture(SDL_Renderer* r) {
     }
     picture_path.clear();
 }
-static void render_present(SDL_Renderer* r) { save_picture(r); SDL_RenderPresent(r); frame(0); }
+// A turbo button: down for one picture out of so many.
+static void key(int code, bool down, bool repeat);
+static std::atomic<int> turbo_left{0}; static int turbo_key, turbo_every, turbo_at;
+static void turbo() {
+    if (turbo_left <= 0) return;
+    if (turbo_at == 0) key(turbo_key, true, false);
+    if (turbo_at == 1) { key(turbo_key, false, false); --turbo_left; }
+    turbo_at = (turbo_at + 1) % turbo_every;
+}
+static void render_present(SDL_Renderer* r) { save_picture(r); SDL_RenderPresent(r); frame(0); turbo(); }
 #define SWAP(mine, theirs) __attribute__((used, section("__DATA,__interpose"))) static const struct { const void *a, *b; } \
     swap_##theirs = {(const void*)mine, (const void*)theirs};
 SWAP(render_present, SDL_RenderPresent)
@@ -143,6 +152,16 @@ static std::string act(const std::string& line) {
         while (now() < end) { seen |= *(volatile uint16_t*)(*ram + (unsigned(a) & 0x7FFF)); usleep(300); }
         return f("ok %u", seen);
     }
+    if (w == "presses") {                                   // how often a halfword went from nothing to something since the last question
+        static std::atomic<int> count{0}; static std::atomic<unsigned> where{0};
+        auto** ram = (uint8_t**)dlsym(RTLD_DEFAULT, "g_fast_iwram");
+        if (!ram || !*ram) return "error no memory";
+        if (!where.exchange(unsigned(a) & 0x7FFF)) std::thread([ram] {
+            for (bool was = true;; usleep(300)) { const bool is = *(volatile uint16_t*)(*ram + where) != 0; count += is && !was; was = is; }
+        }).detach();
+        return f("ok %d", count.exchange(0));
+    }
+    if (w == "turbo") { turbo_key = int(a); turbo_every = int(c); turbo_at = 0; turbo_left = int(b); return "ok"; }
     if (w == "cycles") { auto* n = (unsigned long long*)dlsym(RTLD_DEFAULT, "g_runtime_cycles"); return n ? f("ok %llu", *n) : "error no counter"; }
     if (w == "frames") {                                    // pictures shown so far, late ones and the longest gap since the last question
         const double gap = longest.exchange(0); const long l = late.exchange(0);

@@ -156,6 +156,10 @@ def keyboard(p):
         lost = sum(not quick(h, first, second) for _ in range(20))
         if lost:
             wrong.append(f"{lost} of 20 very short {what}s are lost")
+    back(h)
+    # Only told, never failed: a press of one picture is also missed when pictures and frames drift, more or less by chance.
+    print(f"   {p.which}: a turbo button pressing every 2nd picture: the game notices {turbo(h, 2)} of 300")
+    back(h)
     return wrong + pace(h)
 
 
@@ -164,6 +168,19 @@ def quick(h, down, up):
     h.s.sendall(f"{down}\n{up}\nwatch {hands.HELD[h.which]} 120\n".encode())
     h.f.readline(), h.f.readline()
     return bool(int(h.f.readline().split()[1]) & 0x3FF)
+
+
+def presses(h):
+    """How many presses the game itself has noticed since this was last asked."""
+    return int(h.do(f"presses {hands.HELD[h.which]}"))
+
+
+def turbo(h, every, times=300):
+    """A key down for one picture out of so many: how many of the presses the game notices."""
+    presses(h)
+    h.do(f"turbo {hands.KEY['C']} {times} {every}")
+    time.sleep(times * every / 60 + 0.5)
+    return presses(h)
 
 
 def controller(p):
@@ -340,7 +357,14 @@ def pauses(p):
     time.sleep(1)
     if h.cycles() != c:
         wrong.append("Shift+P does not pause")
-    h.key("P", mods=("SHIFT",), after=0.5); after("Shift+P")
+    presses(h)
+    h.key("C", hold=0.1, after=0.5)
+    h.key("P", mods=("SHIFT",), after=0.5)
+    if h.cycles() == c:
+        wrong.append("Shift+P does not go on")
+    if presses(h):
+        wrong.append("a button tapped while paused reaches the game afterwards")
+    after("Shift+P")
     h.do(f"key {hands.KEY['TAB']} 1")
     time.sleep(0.3)
     v = h.speed(2)
