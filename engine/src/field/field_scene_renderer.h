@@ -534,6 +534,9 @@ private:
     bool world_loaded_ = true;
     int room_min_x_ = 0, room_max_x_ = 0, room_min_y_ = 0, room_max_y_ = 0;
     int room_camera_x_ = 0, room_camera_y_ = 0;
+    // The camera the frame was shown with (follow_shown_camera).
+    int shown_camera_x_ = 0, shown_camera_y_ = 0;
+    void follow_shown_camera(const FieldScene& scene);
     // The game's camera keep-out rectangles (FieldGameProfile::
     // keep_out_list_addr), room pixels, half-open: x0, y0, x1, y1 each. The
     // most any map lists is 2 (every map overlay in The Lost Age's ROM was
@@ -549,6 +552,7 @@ private:
         int pos_x = 0, pos_y = 0;   // integer position (= the layer's scroll)
         bool parallax = false;
         bool have_record = false;
+        bool with_camera = false;   // keeps up with the camera, by itself still
     };
     LayerWrap layer_wrap_[4];
     // Each layer's region_y when the current map loaded

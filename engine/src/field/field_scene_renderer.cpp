@@ -2367,7 +2367,15 @@ bool FieldSceneRenderer::room_reference_for(const FieldScene& scene, int bg,
                                             bool* from_record) const {
     *from_record = false;
     const int own = room_layer_agreement(scene, bg, nullptr);
-    if (own < 0 || own >= kRoomCheckMinAgreement) return true;
+    if (own >= kRoomCheckMinAgreement) return true;
+    if (own < 0) {
+        // Nothing to compare: a scroll just above or left of the grid (-2 is
+        // 65534) names no place in it. The record holds it with its sign (the
+        // ship under water, The Broken Seal's map 188: region y -90).
+        *from_record = layer_wrap_[bg].have_record &&
+            room_layer_agreement(scene, bg, nullptr, true) >= kRoomCheckMinAgreement;
+        return true;
+    }
     if (!layer_wrap_[bg].have_record) return false;
     const int agree = room_layer_agreement(scene, bg, nullptr, true);
     if (agree < kRoomCheckMinAgreement) return false;
@@ -3663,6 +3671,7 @@ bool FieldSceneRenderer::upload_room(const std::uint8_t* ewram,
         // its top row drew vertical streaks.
         w.parallax = !autoscroll &&
                      (word(0x10) != 0x10000u || word(0x14) != 0x10000u);
+        w.with_camera = !autoscroll && !w.parallax;
     }
 
     // Altin's rest positions, kept only on the maps that use them; any other
@@ -3712,6 +3721,37 @@ bool FieldSceneRenderer::upload_room(const std::uint8_t* ewram,
 
     room_valid_ = true;
     return true;
+}
+
+// Work RAM is read at VBlank, when the game may have moved the camera for the
+// next frame already, while the rows' registers hold the scroll this frame was
+// shown with. The room's edges must go with the picture: under Sol Sanctum's
+// quake (The Broken Seal's map 13, camera y 46 to 48 at random) the camera ran
+// up to a row ahead, and the margins drew a row of the map below the room.
+// A layer that keeps up with the camera tells how far: its shown scroll less
+// its recorded position. Only one that holds the same scroll on every row (no
+// haze), and only a step the camera can take in a frame.
+void FieldSceneRenderer::follow_shown_camera(const FieldScene& scene) {
+    shown_camera_x_ = room_camera_x_;
+    shown_camera_y_ = room_camera_y_;
+    if (!room_valid_ || scene.video_mode != 0) return;
+    for (int bg = 3; bg >= 1; --bg) {
+        const LayerWrap& rec = layer_wrap_[bg];
+        if (!scene.layers[bg].enabled || !rec.have_record || !rec.with_camera)
+            continue;
+        int dx = 0, dy = 0;
+        row_offset_from_record(scene, bg, 0, rec.pos_x, rec.pos_y, &dx, &dy);
+        bool same = std::abs(dx) <= kRowNearRecord && std::abs(dy) <= kRowNearRecord;
+        for (int y = 1; same && y < FieldScene::kRows; ++y) {
+            int x_here = 0, y_here = 0;
+            row_offset_from_record(scene, bg, y, rec.pos_x, rec.pos_y, &x_here, &y_here);
+            same = x_here == dx && y_here == dy;
+        }
+        if (!same) continue;
+        shown_camera_x_ += dx;
+        shown_camera_y_ += dy;
+        return;
+    }
 }
 
 bool FieldSceneRenderer::in_keep_out(int room_x, int room_y) const {
@@ -4089,6 +4129,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     const float camera_x = static_cast<float>((240 - output_w_) / 2);
     const float camera_y = static_cast<float>((160 - output_h_) / 2);
 
+    follow_shown_camera(scene);
+
     // Measured on every recorded frame: 100% on each good world-map frame,
     // 0% on the two pause-menu frames.
     {
@@ -4142,8 +4184,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                                    static_cast<float>(room_max_x_),
                                    static_cast<float>(room_max_y_));
         surface_->set_uniform_vec2(prog, "u_ewram_camera",
-                                   static_cast<float>(room_camera_x_),
-                                   static_cast<float>(room_camera_y_));
+                                   static_cast<float>(shown_camera_x_),
+                                   static_cast<float>(shown_camera_y_));
         static_assert(kKeepOutMax == 2, "u_keep_out's size in the shader");
         surface_->set_uniform_int(prog, "u_keep_out_count", keep_out_count_);
         for (int i = 0; i < keep_out_count_; ++i) {
@@ -4982,8 +5024,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
             const int h = O.affine && O.double_size ? O.height * 2 : O.height;
             const bool on_console =
                 O.x + w > 0 && O.x < 240 && O.y + h > 0 && O.y < 160;
-            const int rx = room_camera_x_ + O.x;
-            const int ry = room_camera_y_ + O.y;
+            const int rx = shown_camera_x_ + O.x;
+            const int ry = shown_camera_y_ + O.y;
             const bool in_room = rx + w > room_min_x_ && rx < room_max_x_ &&
                                  ry + h > room_min_y_ && ry < room_max_y_;
             if (!on_console && !in_room) return;
