@@ -2567,6 +2567,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 ImGui::Spacing();
                 bool start_build = ImGui::Button(offer_both_builds ? text.build_both : text.build_start);
                 ImGui::SetItemDefaultFocus();
+                // Return and A only work on a button that is marked: mark this
+                // one at once, not after the first arrow key.
+                if (ImGui::IsWindowAppearing()) ImGui::SetNavCursorVisible(true);
                 bool both = offer_both_builds;
                 if (offer_both_builds) {
                     ImGui::SameLine();
