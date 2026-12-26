@@ -182,6 +182,10 @@ const char* kBackgroundFragment =
     "uniform int u_effect_fill_beyond;\n"
     "uniform int u_effect_repeats;\n"
     "uniform int u_effect_size_code;\n"
+    // flash_sides(): the one colour of the canvas's left and of its right
+    // side, 0 without one, and the size code of the map they were read from.
+    "uniform int u_flash;\n"
+    "#define u_flash_sides ivec3(u_flash & 255, (u_flash >> 8) & 255, u_flash >> 16)\n"
     "#endif\n"
     "uniform sampler2D u_top_record;\n" // pass 1's result; read only in pass 2
     "uniform int u_row_mode_filter;\n"  // 1: keep only rows whose mode agrees
@@ -846,15 +850,9 @@ const char* kBackgroundFragment =
     "      closed = last != 0 && (row_u16(reg_row, 0x50) & 0xC0u) == 0u &&\n"
     "          (gsr_raw_fetch(u_palette,\n"
     "          ivec2((u_palette_half + last) & 511, 0), 0).r & 0x7FFFu) == 0u;\n"
-    "      if (last != 0 && !closed) {\n"
+    "      if (last != 0 && bg_size_code == u_flash_sides.z &&\n"
+    "          last == (side == 0 ? u_flash_sides.x : u_flash_sides.y))\n"
     "        closed = true;\n"
-    "        for (int y = 12; y < bg_pixels - 16 && closed; y += 8) {\n"
-    "          int t = int(vram_byte(bg_screen_base +\n"
-    "              (y >> 3) * (bg_pixels >> 3) + (side >> 3)));\n"
-    "          closed = int(vram_byte(bg_char_base + t * 64 +\n"
-    "              4 * 8 + (side & 7))) == last;\n"
-    "        }\n"
-    "      }\n"
     "      if (closed) tex_x = side;\n"
     "    }\n"
     "    if (bg_wraps != 0) {\n"
@@ -1869,6 +1867,39 @@ const char* kWindowFragment =
     "  }\n"
     "  o_colour = vec4(float(control) / 255.0, 0.0, 0.0, 1.0);\n"
     "}\n";
+
+// A battle's affine layer whose outermost column has one colour from top to
+// bottom shows a flash (Charon's), which goes on beside the console's picture.
+// Bits 0-7 are that colour on the left and 8-15 on the right, 0 without one;
+// bits 16 and up are the map's size code.
+// The last rows lie under the text and may be left empty. Worked out here once
+// a frame: the shader must not read video memory in a loop (see below, the
+// strip shares).
+int flash_sides(const FieldScene& scene, int bg,
+                const std::vector<std::uint8_t>& vram) {
+    const std::uint8_t* io = scene.registers_for_row(FieldScene::kRows / 2);
+    const unsigned bgcnt = io[0x08 + bg * 2] |
+                           (static_cast<unsigned>(io[0x09 + bg * 2]) << 8);
+    const int size_code = static_cast<int>((bgcnt >> 14) & 3u);
+    const int pixels = 128 << size_code;
+    const std::size_t chars = ((bgcnt >> 2) & 3u) * 16384u;
+    const std::size_t map = ((bgcnt >> 8) & 31u) * 2048u;
+    const auto byte = [&](std::size_t at) {
+        return at < vram.size() ? static_cast<int>(vram[at]) : 0;
+    };
+    int out = size_code << 16;
+    for (int right = 0; right < 2; ++right) {
+        const int side = right ? pixels - 1 : 0;
+        int colour = -1;
+        for (int y = 12; y < pixels - 16 && colour != 0; y += 8) {
+            const int tile = byte(map + (y >> 3) * (pixels >> 3) + (side >> 3));
+            const int here = byte(chars + tile * 64 + 4 * 8 + (side & 7));
+            colour = colour < 0 || colour == here ? here : 0;
+        }
+        out |= colour << (right * 8);
+    }
+    return out;
+}
 
 // The first of the text's rows under a battle's band, 0 without one. There
 // BG0 lies in front of everything, black where nothing is written. It ends with
@@ -5023,6 +5054,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                                       fill_beyond ? 1 : 0);
             surface_->set_uniform_int(prog, "u_effect_size_code",
                                       static_cast<int>(L.size_code));
+            surface_->set_uniform_int(prog, "u_flash",
+                margin_mode == 2 ? flash_sides(scene, bg, uploaded_vram_) : 0);
             surface_->set_uniform_int(prog, "u_effect_repeats",
                                       repeats_on_screen && !hide_here ? 1 : 0);
         }

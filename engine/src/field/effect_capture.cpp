@@ -337,20 +337,23 @@ namespace {
 // the open in a wider view. As soon as such a row reaches from edge to edge
 // it goes on by itself, far enough for the widest view.
 void continue_row(const EffectSpark& stamp, std::uint32_t pc, std::uint32_t art,
-                  const std::uint8_t* pixels, std::size_t count) {
+                  const std::uint8_t* pixels, std::size_t count,
+                  std::uint64_t frame) {
     static struct {
         EffectSpark last;
+        std::uint64_t frame = 0;
         std::uint32_t pc = 0, art = 0;
         int pieces = 0;
     } row;
     constexpr int kFurther = 72;  // canvas pixels, each side
-    const bool goes_on = row.pieces > 0 && pc == row.pc && art == row.art &&
+    const bool goes_on = row.pieces > 0 && frame == row.frame && pc == row.pc && art == row.art &&
                          stamp.width == row.last.width &&
                          stamp.height == row.last.height &&
                          stamp.y == row.last.y &&
                          stamp.x == row.last.x + stamp.width;
     row.pieces = goes_on ? row.pieces + 1 : 1;
     row.last = stamp;
+    row.frame = frame;
     row.pc = pc;
     row.art = art;
     const int end = stamp.x - stamp.width / 2 + stamp.width;
@@ -444,7 +447,7 @@ void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
     if (piles_up(stamp, frame)) return;
     stamp_spark_expanding(&g_history, stamp, pixels, static_cast<std::size_t>(count));
     ++g_counts.kept;
-    continue_row(stamp, pc, art, pixels, static_cast<std::size_t>(count));
+    continue_row(stamp, pc, art, pixels, static_cast<std::size_t>(count), frame);
     g_counts.max_width = std::max(g_counts.max_width, stamp.width);
     g_counts.max_height = std::max(g_counts.max_height, stamp.height);
 }
