@@ -36,7 +36,7 @@ def check(G, view, mark):
         else:
             for at in range(len(data) // 4, len(data) * 3 // 4, 97):
                 data[at] ^= 0x55
-        os.remove(path)
+        game.remove(path)
         with open(path, "wb") as f:
             f.write(data)
         damaged[path] = bytes(data)

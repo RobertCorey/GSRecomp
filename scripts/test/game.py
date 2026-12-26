@@ -76,6 +76,15 @@ def screen(keep=False):
     return p
 
 
+def remove(path):
+    for _ in range(100):
+        try:
+            return os.remove(path)
+        except PermissionError:                             # Windows lets go of a library a moment after the game ended
+            time.sleep(0.1)
+    os.remove(path)
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

@@ -41,5 +41,5 @@ def check(G, view, mark):
         return ["the caller was not compiled while playing: this test shows nothing"]
     for path in files:
         if not os.path.basename(path).startswith(CALLER):
-            os.remove(path)
+            game.remove(path)
     return [] if start(view, cache, "after Felix") else ["the question about the other names is not asked"]

@@ -56,6 +56,7 @@ set GSR_TEST_ROM=C:\gsr\roms
 set GSR_TEST_TOOLCHAIN=C:/msys64/mingw64
 set GSR_TEST_OPENGL=C:\gsr\mesa\x64
 set GALLIUM_DRIVER=llvmpipe
+set GSR_TEST_LIMIT=1200
 if exist C:\gsr\src cd /d C:\gsr\src
 python %*
 """
