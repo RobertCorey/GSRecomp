@@ -260,6 +260,28 @@ starts, so it changes without a release: edit that file and push. The
 built-in copy (`kBuiltInMessageFromJim` in `launcher/collection_main.cpp`)
 shows until it arrives and when offline; update it before a release if needed.
 
+**On GitHub, without a ROM**: Actions > **Release** > Run workflow
+(`.github/workflows/release.yml`) makes the downloads for Windows, Linux
+(x64 and ARM64), macOS and Android and puts them in a draft release, which
+only people who can write to the repository see until one of them publishes
+it. With **upload** off it only tries the builds. The engines are linked
+against stand-in game code: the names of the tables and functions, nothing
+from a game (`scripts/stand_in_game_code.py`). The same scripts work by hand:
+`make_release_linux.sh`, `make_release_macos.sh`, `make_release_windows.py`
+(in MSYS2's MINGW64 shell) and `android/build_apk.py --release`.
+
+Android signs with the keystore in the secrets `ANDROID_KEYSTORE` (base64,
+key name `gsrecomp`) and `ANDROID_KEY_PASSWORD`. Keep the key: an app signed
+with another one cannot install over players' older app. A fork's app gets
+its own name, `io.github.<owner>.gsrecomp`, and stands beside the original.
+
+**Is a package clean?** `python scripts/check_release_package.py <zip or apk>`
+fails on every file that is not a file of this checkout, one of our programs,
+a compiler file or a notice, so a ROM, a save or a built game cannot slip in.
+The scripts above run it themselves. GitHub has no ROM to compare with, so run
+it once more before publishing, with `--rom <tbs.gba> --rom <tla.gba>`: this
+also looks for runs of the ROMs' bytes (needs NumPy).
+
 Open Build Studio's **Releases** page and select any combination of Windows x64,
 Linux x64, Linux ARM64 and Android. The page shows the active build stage,
 completed stages, elapsed time and live output. Packages and logs go to
@@ -333,18 +355,20 @@ build machine's (2.38 on Ubuntu 24.04).
 
 ```text
 xcode-select --install
-brew install cmake ninja pkg-config sdl2-compat sdl3
-python3 -m venv local/venv && local/venv/bin/pip install capstone unicorn numpy
+brew install cmake ninja
+scripts/make_release_macos.sh
+
+# or, to test it with your ROMs as well
+python3 -m venv local/venv && local/venv/bin/pip install numpy
 PYTHON=local/venv/bin/python scripts/make_release_macos.sh --rom <tbs.gba> --tla-rom <tla.gba>
 ```
 
 This makes `Releases/macos/Golden Sun Recompiled.app` and a zip of it. The
 script builds both games' engines, the launcher and the player builders,
-bundles SDL, signs the app ad hoc, checks that no file contains ROM bytes and
-runs both packaged builders on your ROMs (`--no-test` skips that last step).
-The Mac needs the cartridge pictures in `assets/`, as the other packages do.
-The app runs on the macOS version of the Mac that made it (or the one its SDL
-was built for, if that is newer) and later.
+builds and bundles SDL and signs the app ad hoc. With ROMs it also checks that
+no file contains their bytes and runs both packaged builders on them
+(`--no-test` skips that last step). The app runs on macOS 13.3 and later,
+whatever the Mac that made it runs (`MACOSX_DEPLOYMENT_TARGET`).
 
 The app holds no compiler: the launcher uses Apple's Command Line Tools and
 asks the player to install them. On first start it copies the games' tools to

@@ -1,16 +1,17 @@
 #!/bin/bash
 # Mac release (Apple Silicon): "Golden Sun Recompiled.app" with the launcher,
 # both game engines and the tools that build the games on the player's Mac.
-#   scripts/make_release_macos.sh --rom <The Broken Seal> --tla-rom <The Lost Age>
-# The ROMs make the game code the engines are linked against (kept in each
-# game's local/, made again with --recompile) and test the packaged builders
-# (skip with --no-test). No ROM, game library or generated code ships.
+#   scripts/make_release_macos.sh [--rom <The Broken Seal> --tla-rom <The Lost Age>]
+# No ROM is needed: the engines are linked against stand-in game code
+# (scripts/stand_in_game_code.py). With both ROMs the script also looks for
+# their bytes in the app and tests the packaged builders (--no-test skips that).
 #
-# Needs Apple's Command Line Tools, cmake, ninja and sdl2 (Homebrew), and a
-# Python with unicorn, capstone and numpy ($PYTHON, default python3). The app
-# runs on this Mac's macOS version (or the one its SDL2 was built for, if that
-# is newer) and later. The app is signed ad hoc, so macOS asks players
-# to allow it once (System Settings > Privacy & Security > Open Anyway).
+# Needs Apple's Command Line Tools, cmake and ninja (Homebrew), and a Python
+# ($PYTHON, default python3) with numpy if ROMs are given. SDL2 is built from
+# its source release, so the app runs on macOS $MACOSX_DEPLOYMENT_TARGET
+# (default below) and later, whatever this Mac runs. The app is signed ad hoc,
+# so macOS asks players to allow it once (System Settings > Privacy & Security
+# > Open Anyway).
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -23,15 +24,14 @@ repository=${GSR_RELEASE_REPOSITORY:-Shmargus/GSRecomp}
 rom=${GSR_ROM:-}
 tla_rom=${TLA_ROM:-}
 test_build=1
-recompile=0
-usage="usage: $0 --rom <path> --tla-rom <path> [--version <GitHub release tag>] [--repository <owner/repo>] [--recompile] [--no-test]"
+export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.3}
+usage="usage: $0 [--rom <path> --tla-rom <path>] [--version <GitHub release tag>] [--repository <owner/repo>] [--no-test]"
 while [ $# -gt 0 ]; do
     case "$1" in
         --rom) rom=$2; shift 2 ;;
         --tla-rom) tla_rom=$2; shift 2 ;;
         --version) version=$2; shift 2 ;;
         --repository) repository=$2; shift 2 ;;
-        --recompile) recompile=1; shift ;;
         --no-test) test_build=0; shift ;;
         *) echo "$usage" >&2; exit 2 ;;
     esac
@@ -40,11 +40,15 @@ fail() { echo "$1" >&2; exit 1; }
 [ "$(uname -sm)" = "Darwin arm64" ] || fail "This script needs a Mac with Apple Silicon."
 [[ "$version" =~ ^[A-Za-z0-9._-]+$ ]] || fail "Version may only contain letters, digits, '.', '-' and '_'."
 [[ "$repository" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]] || fail "Repository must be a GitHub owner/repository name."
-[ -f "$rom" ] && [ -f "$tla_rom" ] || fail "$usage"
-rom=$(cd "$(dirname "$rom")" && pwd)/$(basename "$rom")
-tla_rom=$(cd "$(dirname "$tla_rom")" && pwd)/$(basename "$tla_rom")
+if [ -n "$rom$tla_rom" ]; then
+    [ -f "$rom" ] && [ -f "$tla_rom" ] || fail "$usage"
+    rom=$(cd "$(dirname "$rom")" && pwd)/$(basename "$rom")
+    tla_rom=$(cd "$(dirname "$tla_rom")" && pwd)/$(basename "$tla_rom")
+    "$python" -c 'import numpy' || fail "$python needs numpy to look for ROM bytes in the app."
+fi
+# Our own app beside upstream's: the owner of the release page names it.
+app_id=io.github.$(printf '%s' "${repository%%/*}" | tr '[:upper:]' '[:lower:]').gsrecomp
 for tool in cmake ninja; do command -v "$tool" >/dev/null || fail "Missing $tool."; done
-"$python" -c 'import capstone, numpy, unicorn' || fail "$python needs unicorn, capstone and numpy."
 assets=(launcher_logo.png cartridge_broken_seal.png cartridge_lost_age.png)
 for asset in "${assets[@]}"; do [ -f "$root/assets/$asset" ] || fail "Missing assets/$asset."; done
 
@@ -55,42 +59,41 @@ if [ -z "$report_host" ] && [ -f "$tbs/local/report_host.txt" ]; then
 fi
 [ -n "$report_host" ] || echo "No local/report_host.txt: the launcher is built without Send report." >&2
 
-jobs=$(sysctl -n hw.ncpu)
-tools="$tbs/build/macos-tools"
+jobs=${CMAKE_BUILD_PARALLEL_LEVEL:-$(sysctl -n hw.ncpu)}
 tbs_build="$tbs/build/macos"
 tla_build="$tla/build/macos"
-tbs_code="$tbs/local/gs011_macos"
-tla_code="$tla/local/tla_macos"
+code="$tbs_build/stand-in"
+tla_code="$tla_build/stand-in"
+sdl="$tbs/build/macos-sdl"
 release="$root/Releases/macos"
 app="$release/Golden Sun Recompiled.app"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# ---- 1. Game code, for linking the engines ----------------------------------
-echo "Building the translator"
-cmake -S "$tbs" -B "$tools" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DGSR_BUILD_LOCAL_RUNNER=OFF -DGSR_BUILD_DESKTOP_TOOLS=ON -DGSR_ENABLE_LTO=OFF >/dev/null
-cmake --build "$tools" --target gsr_builder gba_recompile
-recompiler="$tools/gbarecomp_build/gba_recompile"
-if [ "$recompile" = 1 ] || [ ! -f "$tbs_code/gen/main/dispatch_table.cpp" ]; then
-    echo "Translating The Broken Seal"
-    "$tools/gsr_builder" --rom "$rom" --data "$tbs/config" --work "$tbs_code" \
-        --recompiler "$recompiler" --engine "$tools" --generate-only | grep -v '^@progress'
+# ---- 1. SDL2 and the stand-in game code -------------------------------------
+sdl_version=2.32.10
+sdl_sha256=5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
+if [ ! -f "$sdl/done-$sdl_version-$MACOSX_DEPLOYMENT_TARGET" ]; then
+    echo "Building SDL $sdl_version for macOS $MACOSX_DEPLOYMENT_TARGET"
+    rm -rf "$sdl"
+    mkdir -p "$sdl"
+    curl -fsSL --retry 3 -o "$sdl/sdl.tar.gz" \
+        "https://github.com/libsdl-org/SDL/releases/download/release-$sdl_version/SDL2-$sdl_version.tar.gz"
+    echo "$sdl_sha256  $sdl/sdl.tar.gz" | shasum -a 256 -c - >/dev/null || fail "The SDL2 download is damaged."
+    tar -xzf "$sdl/sdl.tar.gz" -C "$sdl"
+    cmake -S "$sdl/SDL2-$sdl_version" -B "$sdl/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        "-DCMAKE_INSTALL_PREFIX=$sdl/install" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF \
+        "-DCMAKE_C_FLAGS=-ffile-prefix-map=$root=." "-DCMAKE_OBJC_FLAGS=-ffile-prefix-map=$root=." >/dev/null
+    cmake --build "$sdl/build" --parallel "$jobs" --target install >/dev/null
+    touch "$sdl/done-$sdl_version-$MACOSX_DEPLOYMENT_TARGET"
 fi
-"$python" "$root/scripts/block_timing.py" "$tbs_code/gen" "${tbs_code}_block"
-if [ "$recompile" = 1 ] || [ ! -f "$tla_code/main/dispatch_table.cpp" ]; then
-    echo "Translating The Lost Age"
-    (cd "$tla" && "$python" tools/tla_recompile.py --rom "$tla_rom" --recompile "$recompiler" \
-        --out "$tla_code" --cache "$tla_build/recomp_cache")
-fi
-for part in main reloc; do
-    "$python" "$root/scripts/block_timing.py" "$tla_code/$part" "${tla_code}_block/$part"
-done
+"$python" "$root/scripts/stand_in_game_code.py" tbs "$code"
+"$python" "$root/scripts/stand_in_game_code.py" tla "$tla_code"
 
 # ---- 2. Engines, launcher, builders -----------------------------------------
-code="${tbs_code}_block"
 common=(-G Ninja "-DGBARECOMP_ROOT=$engine" "-DGSR_RELEASE_VERSION=$version"
     "-DGSR_RELEASE_REPOSITORY=$repository" "-DGSR_REPORT_HOST=$report_host"
+    "-DSDL2_INCLUDE_DIR=$sdl/install/include/SDL2" "-DSDL2_LIBRARY=$sdl/install/lib/libSDL2-2.0.0.dylib"
     -DGBARECOMP_SHIM_SOURCE_DIR=. "-DCMAKE_CXX_FLAGS=-ffile-prefix-map=$root=.")
 cmake -S "$tbs" -B "$tbs_build" "${common[@]}" -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG" "-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG" \
@@ -99,7 +102,7 @@ cmake -S "$tbs" -B "$tbs_build" "${common[@]}" -DCMAKE_BUILD_TYPE=Release \
     "-DGSR_STAMPS_DIR=$code/stamps" -DGSR_ENABLE_LTO=ON -DGSR_DEBUG_SYMBOLS=OFF >/dev/null
 cmake -S "$tla" -B "$tla_build" "${common[@]}" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -DNDEBUG" "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -DNDEBUG" \
-    "-DTLA_GENERATED_DIR=${tla_code}_block/main" -DTLA_SPLIT_GAME_CODE=ON \
+    "-DTLA_GENERATED_DIR=$tla_code/main" -DTLA_SPLIT_GAME_CODE=ON \
     -DTLA_GAME_CODE_OPT=-Og -DTLA_ENABLE_LTO=ON >/dev/null
 echo "Building The Broken Seal and the launcher"
 cmake --build "$tbs_build" --parallel "$jobs" \
@@ -129,18 +132,11 @@ stage_game() {  # <folder> <release_builder_data name> <engine> <builder> <build
 stage_game "The Broken Seal" broken-seal "$tbs_build/GoldenSunRecomp" "$tbs_build/gsr_builder" "$tbs_build"
 stage_game "The Lost Age" lost-age "$tla_build/TLARecomp" "$tla_build/tla_builder" "$tla_build"
 
-# SDL2, for the launcher and beside each engine. Homebrew's is sdl2-compat,
-# which loads SDL3 from its own folder while running.
+# SDL2, for the launcher and beside each engine.
 sdl2=$(otool -L "$contents/MacOS/GoldenSunLauncher" | awk '/libSDL2/ { print $1 }')
-[ -f "$sdl2" ] || fail "The launcher's SDL2 library was not found."
+[ -n "$sdl2" ] || fail "The launcher does not use SDL2."
 libraries=("$work/libSDL2-2.0.0.dylib")
-cp "$sdl2" "${libraries[0]}"
-if strings -a "$sdl2" | grep -q '@loader_path/libSDL3.dylib'; then
-    sdl3=$(brew --prefix sdl3)/lib/libSDL3.0.dylib
-    [ -f "$sdl3" ] || fail "sdl2-compat needs SDL3 (brew install sdl3)."
-    libraries+=("$work/libSDL3.dylib")
-    cp "$sdl3" "$work/libSDL3.dylib"
-fi
+cp -L "$sdl/install/lib/libSDL2-2.0.0.dylib" "${libraries[0]}"
 chmod u+w "${libraries[@]}"
 for library in "${libraries[@]}"; do
     install_name_tool -id "@rpath/$(basename "$library")" "$library" 2>/dev/null
@@ -153,6 +149,8 @@ while IFS= read -r file; do programs+=("$file"); done < <(find "$collection/game
 for program in "${programs[@]}"; do
     strip -x "$program" 2>/dev/null
     install_name_tool -change "$sdl2" @rpath/libSDL2-2.0.0.dylib "$program" 2>/dev/null
+    # CMake's own search path, to this computer's copy of SDL2.
+    install_name_tool -delete_rpath "$sdl/install/lib" "$program" 2>/dev/null || true
 done
 install_name_tool -add_rpath @executable_path/../Frameworks "${programs[0]}" 2>/dev/null
 
@@ -169,7 +167,7 @@ Third-party software in this app
 The launcher and the in-game menus use Dear ImGui (MIT license,
 https://github.com/ocornut/imgui). The engine plays music mod FLAC files with
 dr_flac (public domain or MIT No Attribution, https://github.com/mackron/dr_libs).
-SDL2, or sdl2-compat and SDL3, is included (zlib license, https://www.libsdl.org/).
+SDL2 is included (zlib license, https://www.libsdl.org/).
 TXT
 
 # The icon: the launcher's logo on a plain square, which macOS rounds.
@@ -186,6 +184,7 @@ iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 # The oldest macOS every part accepts.
 minimum=$(for file in "${programs[@]}" "$contents"/Frameworks/*; do
     vtool -show-build "$file" | awk '/minos/ { print $2 }'; done | sort -V | tail -1)
+[ "$minimum" = "$MACOSX_DEPLOYMENT_TARGET" ] || fail "Part of the app needs macOS $minimum, not $MACOSX_DEPLOYMENT_TARGET."
 number=$(printf '%s' "$version" | sed -E 's/^[vV]//; s/[^0-9.].*$//')
 cat > "$contents/Info.plist" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
@@ -194,7 +193,7 @@ cat > "$contents/Info.plist" <<XML
 <dict>
 	<key>CFBundleName</key><string>Golden Sun Recompiled</string>
 	<key>CFBundleDisplayName</key><string>Golden Sun Recompiled</string>
-	<key>CFBundleIdentifier</key><string>io.github.shmargus.gsrecomp</string>
+	<key>CFBundleIdentifier</key><string>$app_id</string>
 	<key>CFBundleExecutable</key><string>GoldenSunLauncher</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
@@ -230,7 +229,7 @@ for forbidden in 'libGoldenSunGame*' 'libTLAGame*' '*.gba' '*.sav' '*.state*' '*
 done
 hit=$(grep -rlaF -e "$root" -e "$HOME/" "$new" | head -n 1 || true)
 [ -z "$hit" ] || fail "This Mac's folder names are in $hit"
-"$python" "$root/scripts/release_rom_scan.py" --rom "$rom" --rom "$tla_rom" "$new"
+[ -z "$rom" ] || "$python" "$root/scripts/release_rom_scan.py" --rom "$rom" --rom "$tla_rom" "$new"
 test_game() {  # <folder> <rom> <library>: with only the packaged files
     echo "Testing the packaged builder of $1"
     cp -R "$collection/games/$1" "$work/test"
@@ -238,7 +237,7 @@ test_game() {  # <folder> <rom> <library>: with only the packaged files
     [ -f "$work/test/$3" ] || { cat "$work/test/builder/work/build-log.txt" >&2; fail "$1 did not build."; }
     rm -rf "$work/test"
 }
-if [ "$test_build" = 1 ]; then
+if [ -n "$rom" ] && [ "$test_build" = 1 ]; then
     test_game "The Broken Seal" "$rom" libGoldenSunGame.dylib
     test_game "The Lost Age" "$tla_rom" libTLAGame.dylib
 fi
@@ -255,5 +254,6 @@ mv "$new" "$app"
 ditto -c -k --norsrc --noextattr --noqtn --keepParent "$app" "$archive"
 unzip -q "$archive" -d "$work/unzipped"
 codesign --verify --deep --strict "$work/unzipped/$(basename "$app")"
+"$python" "$root/scripts/check_release_package.py" "$archive"
 echo "App:      $app (macOS $minimum or newer)"
 echo "Download: $archive ($(du -h "$archive" | cut -f1))"

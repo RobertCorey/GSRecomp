@@ -25,6 +25,21 @@ def helper(name, *args):
     return run(sys.executable, ROOT / "tools" / name, *args, capture=True)
 
 
+def reloc_entries(config):
+    """The image's origin:size for the translator, and its lines in tla_reloc_images.inc."""
+    text = config.read_text()
+    origin = re.search(r"runtime_start\s*=\s*(0x[0-9A-Fa-f]+)", text)
+    source = re.search(r"source_start\s*=\s*(0x[0-9A-Fa-f]+)", text)
+    sizes = re.findall(r"^size\s*=\s*(0x[0-9A-Fa-f]+)", text, re.M)
+    if not origin or not source or not sizes:
+        raise ValueError(f"{config.name}: missing code_copy origin/source/size.")
+    lines = [f"TLA_RELOC({config.stem}, {source[1]}u)"]
+    for start, end in re.findall(
+            r"^# identity-skip (0x[0-9A-Fa-f]+):(0x[0-9A-Fa-f]+)", text, re.M):
+        lines.append(f"TLA_SKIP({config.stem}, {start}u, {end}u)")
+    return origin[1][2:] + ":" + sizes[-1][2:], lines
+
+
 def generate(rom, recompiler, output, cache):
     rom_sha1,revision=identify(rom.read_bytes())
     config_root=ROOT/"config"/revision["config"]
@@ -65,20 +80,11 @@ def generate(rom, recompiler, output, cache):
     patched = helper("tla_selfpatch_rom.py", "--rom", rom, "--configs",
                      config_root / "reloc", "--out", selfpatch)
     for config in sorted((config_root / "reloc").glob("*.toml")):
-        text = config.read_text()
         name = config.stem
-        origin = re.search(r"runtime_start\s*=\s*(0x[0-9A-Fa-f]+)", text)
-        source = re.search(r"source_start\s*=\s*(0x[0-9A-Fa-f]+)", text)
-        sizes = re.findall(r"^size\s*=\s*(0x[0-9A-Fa-f]+)", text, re.M)
-        if not origin or not source or not sizes:
-            raise ValueError(f"{config.name}: missing code_copy origin/source/size.")
-        spec = origin[1][2:] + ":" + sizes[-1][2:]
+        spec, entries = reloc_entries(config)
         image(name, selfpatch / "selfpatch.gba" if name in patched else rom,
               selfpatch / (name + ".toml") if name in patched else config, spec)
-        lines.append(f"TLA_RELOC({name}, {source[1]}u)")
-        for start, end in re.findall(
-                r"^# identity-skip (0x[0-9A-Fa-f]+):(0x[0-9A-Fa-f]+)", text, re.M):
-            lines.append(f"TLA_SKIP({name}, {start}u, {end}u)")
+        lines += entries
 
     variants = fresh("variants")
     for line in helper("tla_mixer_variants.py", "--rom", rom, "--out", variants):

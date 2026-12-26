@@ -208,7 +208,12 @@ if(TLA_SPLIT_GAME_CODE AND MINGW)
     # The game runs on the player program's threads.
     target_link_options(TLAPlayer PRIVATE -Wl,--stack,16777216)
     target_link_libraries(TLAPlayer PRIVATE shell32)
-    add_dependencies(TLAPlayer TLARecomp TLAGame)
+    add_dependencies(TLAPlayer TLARecomp)
+    # scripts/stand_in_game_code.py: enough to link the engine, not a library.
+    option(GSR_STAND_IN_GAME_CODE "The game code only stands in for a real one" OFF)
+    if(NOT GSR_STAND_IN_GAME_CODE)
+        add_dependencies(TLAPlayer TLAGame)
+    endif()
 elseif(TLA_SPLIT_GAME_CODE AND ANDROID)
     # Android: the engine is a plug-in, libtla_engine.so, shipped in the app.
     # The phone builds libTLAGame.so from the player's ROM (player builder)

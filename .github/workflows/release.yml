@@ -1,0 +1,166 @@
+# Makes the downloads for every system, without any ROM, and puts them in a draft release.
+# A draft is seen only by people who can write to this repository, until one of them publishes it.
+# Started by hand: Actions > Release > Run workflow. A push to the branch release-trial
+# only tries the builds and keeps nothing.
+#
+# Android signs with the key in the secrets ANDROID_KEYSTORE (base64) and ANDROID_KEY_PASSWORD.
+# An app signed with another key does not install over an older one, so without them the job stops.
+name: Release
+on:
+  push:
+    branches: [release-trial]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as v1.0.0 (becomes the release's tag)
+        required: true
+      upload:
+        description: Put the downloads in a draft release (off = only try the builds)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency: release-${{ inputs.version || github.sha }}
+env:
+  VERSION: ${{ inputs.version || 'v0.0.0-trial' }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    steps:
+      - name: Check the version
+        run: '[[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]'
+      - if: inputs.upload
+        env: {GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}'}
+        run: >-
+          gh release view "$VERSION" --json isDraft --jq 'if .isDraft then "draft exists" else error("already published") end' ||
+          gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION"
+          --notes "Unofficial build from a fork of [Shmargus/GSRecomp](https://github.com/Shmargus/GSRecomp), which nearly all of the work is from. Bring your own ROMs: the downloads hold nothing from the games. How to install: README.txt in each download."
+
+  linux:
+    needs: draft
+    strategy:
+      matrix: {runner: [ubuntu-24.04, ubuntu-24.04-arm]}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions: {contents: write}
+    env: {CC: gcc-15, CXX: g++-15}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Tools
+        run: |
+          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-15 g++-15 ninja-build make binutils zip libsdl2-dev zlib1g-dev libgl-dev
+      - run: bash scripts/make_release_linux.sh --version "$VERSION" --repository "$GITHUB_REPOSITORY"
+      - if: inputs.upload
+        env: {GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}'}
+        run: gh release upload "$VERSION" Releases/linux*/GoldenSunRecompiled-*.zip --clobber
+
+  mac:
+    needs: draft
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: brew install ninja
+      - run: bash scripts/make_release_macos.sh --version "$VERSION" --repository "$GITHUB_REPOSITORY"
+      - if: inputs.upload
+        env: {GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}'}
+        run: gh release upload "$VERSION" Releases/macos/GoldenSunRecompiled-*.zip --clobber
+
+  windows:
+    needs: draft
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-python
+      - shell: msys2 {0}
+        run: |
+          git config --global --add safe.directory "*"   # the checkout was made by another Git
+          python scripts/make_release_windows.py --version "$VERSION" --repository "$GITHUB_REPOSITORY"
+      - if: inputs.upload
+        shell: bash
+        env: {GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}'}
+        run: gh release upload "$VERSION" Releases/windows/GoldenSunRecompiled-*.zip --clobber
+
+  android:
+    needs: draft
+    if: ${{ !contains(github.event.head_commit.message, '[no android]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350   # Clang for the phone takes hours the first time; after that it comes from the cache
+    permissions: {contents: write}
+    env: {LLVM: 21.1.8, SDL: 2.32.10}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 21}
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build python3-pil
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;29.0.14206865" "build-tools;36.1.0" "platforms;android-36" > /dev/null
+          mkdir -p ~/Android/llvm
+          curl -fsSL --retry 3 -o sdl.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-$SDL/SDL2-$SDL.tar.gz"
+          echo "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165  sdl.tar.gz" | sha256sum -c -
+          tar -xzf sdl.tar.gz -C ~/Android
+          curl -fsSL --retry 3 -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM/llvm-project-$LLVM.src.tar.xz"
+          echo "4633a23617fa31a3ea51242586ea7fb1da7140e426bd62fc164261fe036aa142  llvm.tar.xz" | sha256sum -c -
+          tar -xJf llvm.tar.xz -C ~/Android/llvm --strip-components=1 --wildcards '*/llvm/*' '*/clang/*' '*/lld/*' '*/cmake/*' '*/third-party/*' '*/libunwind/include/*'
+          rm sdl.tar.gz llvm.tar.xz
+      - uses: actions/cache/restore@v4
+        id: clang
+        with:
+          path: |
+            ~/Android/llvm-build/android-lto/bin/llvm
+            ~/Android/llvm-build/android-lto/lib/clang
+          key: phone-clang-${{ env.LLVM }}-ndk29-1
+      - name: Clang for the phone
+        if: steps.clang.outputs.cache-hit != 'true'
+        run: python3 -c "import sys; sys.path.insert(0, 'scripts/android'); import build_apk; build_apk.build_phone_llvm()"
+      - uses: actions/cache/save@v4
+        if: steps.clang.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/Android/llvm-build/android-lto/bin/llvm
+            ~/Android/llvm-build/android-lto/lib/clang
+          key: phone-clang-${{ env.LLVM }}-ndk29-1
+      - name: The app
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          GSR_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          export GSR_ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          if [ -n "$KEYSTORE" ]; then
+            base64 -d <<< "$KEYSTORE" > "$GSR_ANDROID_KEYSTORE"
+          elif [ "$UPLOAD" = true ]; then
+            echo "::error::The secrets ANDROID_KEYSTORE and ANDROID_KEY_PASSWORD are missing."; exit 1
+          else   # only trying the build: any key will do
+            unset GSR_ANDROID_KEY_PASSWORD
+            python3 -c "import sys; sys.path.insert(0, 'scripts/android'); import build_apk; build_apk.ensure_keystore()"
+          fi
+          python3 scripts/android/build_apk.py --release --version "$VERSION" --repository "$GITHUB_REPOSITORY" \
+            --output "Releases/android/GoldenSunRecompiled-android-arm64-$VERSION.apk"
+      - if: inputs.upload
+        env: {GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}'}
+        run: gh release upload "$VERSION" Releases/android/GoldenSunRecompiled-*.apk --clobber

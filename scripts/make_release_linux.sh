@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Combined Linux release: one root launcher/artwork and both game engines.
-# Uses the existing local/gs011_block and TLA local/tla_linux_block corpora.
+# Needs no ROM: the engines are linked against stand-in game code
+# (scripts/stand_in_game_code.py).
 # --launcher-only updates the root launcher/artwork.
 # --rom / --tla-rom (or GSR_ROM / TLA_ROM) select optional builder-test ROMs.
 # --no-test skips both tests; --dev preserves developer-launcher updates.
@@ -64,8 +65,8 @@ build=$work/build-collection
 if [ "$launcher_only" = 1 ]; then build=$work/build-launcher; fi
 tla_repo=$(cd "$repo/../The Lost Age" && pwd)
 tla_build=$work/build-tla
-tla_corpus=$tla_repo/local/tla_linux_block
-corpus=$repo/local/gs011_block
+tla_corpus=$work/stand-in/lost-age
+corpus=$work/stand-in/broken-seal
 # The ARM build (make_release_linux_arm64.sh runs this script on an emulated
 # ARM Ubuntu) gets its own folder and "-arm64" names; the launcher's update
 # check tells the two Linux zips apart by that word.
@@ -116,26 +117,12 @@ printf '%s\n' '#include "runtime_arm_types.h"' \
     | "$cxx" -std=c++20 -Og -Werror=attributes -I"$engine/src/armv4t" \
         -x c++ -c -o /dev/null -
 if [ "$launcher_only" != 1 ]; then
-[ -f "$corpus/main/dispatch_table.cpp" ] || {
-    echo "Missing $corpus. Build The Broken Seal in Build Studio first." >&2
-    exit 1
-}
-
-[ -f "$tla_repo/local/tla_linux/main/dispatch_table.cpp" ] || {
-    echo "Missing $tla_repo/local/tla_linux. Prepare The Lost Age Linux corpus first." >&2; exit 1;
-}
-# Rewrite the block-timing copy with the current block_timing.py and prelude,
-# as tla_build.sh does, so it matches the engine being linked (a copy left
-# from an older prelude references engine symbols that no longer exist).
-# Unchanged files are skipped through the tool's cache.
-for part in main reloc; do
-    python3 "$collection_root/scripts/block_timing.py" \
-        "$tla_repo/local/tla_linux/$part" "$tla_corpus/$part"
-done
+python3 "$collection_root/scripts/stand_in_game_code.py" tbs "$corpus"
+python3 "$collection_root/scripts/stand_in_game_code.py" tla "$tla_corpus"
 fi
 
 # ---- 1. Engine, launcher, builder, translator ------------------------------
-# The engine links against a library built from the block-timing corpus;
+# The engine links against a library built from the stand-in game code;
 # only the engine ships. Players build their own library from their ROM.
 # CMake clears cached project options when a compiler changes, then reruns
 # with defaults. Reapply the same arguments once after that migration so the
@@ -156,9 +143,13 @@ configure_release() {
     cmake "$@"
     if [ "$changed" = 1 ]; then cmake "$@"; fi
 }
+# This computer's folder names stay out of the programs, in __FILE__ and in the engine's own search path.
+private_paths=(-DGBARECOMP_SHIM_SOURCE_DIR=.
+    "-DCMAKE_CXX_FLAGS=-ffile-prefix-map=\"$collection_root\"=. -ffile-prefix-map=\"$work\"=."
+    "-DCMAKE_C_FLAGS=-ffile-prefix-map=\"$collection_root\"=. -ffile-prefix-map=\"$work\"=.")
 echo "Configuring $build"
 configure_release "$build" -S "$repo" -B "$build" -G Ninja \
-    "-DGBARECOMP_ROOT=$engine" \
+    "-DGBARECOMP_ROOT=$engine" "${private_paths[@]}" \
     "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx" \
     -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG" \
@@ -191,9 +182,8 @@ dependency_source() {
 imgui_source=$(dependency_source IMGUI imgui)
 toml_source=$(dependency_source TOMLPLUSPLUS tomlplusplus)
 # A fresh release tree avoids stale absolute paths in the developer build.
-# Use the existing Linux block corpus; never regenerate it through Windows.
 configure_release "$tla_build" -S "$tla_repo" -B "$tla_build" -G Ninja \
-    "-DGBARECOMP_ROOT=$engine" \
+    "-DGBARECOMP_ROOT=$engine" "${private_paths[@]}" \
     "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx" \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -DNDEBUG" \
@@ -224,7 +214,7 @@ if [ "$launcher_only" = 1 ]; then
     echo "Launcher: $dest/$name"
     exit 0
 fi
-echo "Building (the game code part takes a while the first time)"
+echo "Building"
 # One generated game-code file peaks at 650 MB (measured: The Lost Age's recompiled_011.cpp,
 # -Og). Ninja's default of one job per core plus two overran WSL's memory and
 # stalled in swap, so run only as many jobs as the free memory holds.
@@ -540,11 +530,14 @@ if [ -n "$links" ]; then
     echo "$links" >&2
     exit 1
 fi
+named=$(grep -rlaF -e "$collection_root" -e "$work" "$collection" || true)
+[ -z "$named" ] || { echo "${GITHUB_ACTIONS:+::error::}This computer's folder names are in:" $named >&2; exit 1; }
 "$collection/GoldenSunLauncher" --check-update-package
 if [ -n "$rom" ] && [ -n "$tla_rom" ]; then
     python3 "$collection_root/scripts/release_rom_scan.py" --rom "$rom" --rom "$tla_rom" --skip toolchain "$collection"
 fi
 (cd "$stage" && zip -qr -9 "$archive" "Golden Sun Recompiled")
+python3 "$collection_root/scripts/check_release_package.py" "$archive"
 safe_remove "$release_root/Golden Sun Recompiled"
 cp -r "$collection" "$release_root/"
 echo "Release folder: $release_root/Golden Sun Recompiled ($(du -sh "$collection" | cut -f1))"

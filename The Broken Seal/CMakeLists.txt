@@ -854,7 +854,12 @@ if(GSR_BUILD_LOCAL_RUNNER)
         # The game runs on the player program's threads.
         target_link_options(GoldenSunPlayer PRIVATE -Wl,--stack,16777216)
         target_link_libraries(GoldenSunPlayer PRIVATE shell32)
-        add_dependencies(GoldenSunPlayer GoldenSunRecomp GoldenSunGame)
+        add_dependencies(GoldenSunPlayer GoldenSunRecomp)
+        # scripts/stand_in_game_code.py: enough to link the engine, not a library.
+        option(GSR_STAND_IN_GAME_CODE "The game code only stands in for a real one" OFF)
+        if(NOT GSR_STAND_IN_GAME_CODE)
+            add_dependencies(GoldenSunPlayer GoldenSunGame)
+        endif()
     elseif(GSR_SPLIT_GAME_CODE AND ANDROID)
         # Android: the engine is a plug-in, libgs_engine.so, shipped in the
         # app. The phone builds libGoldenSunGame.so from the player's ROM and
