@@ -6,6 +6,8 @@
   run.py game                   builds the games from your ROMs and plays: real scenes, and one check for each old bug
   run.py full --checkpoints DIR     The Broken Seal's whole story too, before a release
   run.py linux game             engine, game or play in a Linux container, with nothing installed but Docker
+  run.py android game           the games on Android, on an emulator or a phone on a cable (run.py android --help)
+  run.py windows game           engine, game or play in Windows 11, in a virtual machine on a Mac (run.py windows --help)
 
   run.py play ...               play by hand or by agent: press keys, get a picture and the facts back (run.py play)
   run.py prove                  a change: what failed before it and passes after it, and that nothing else changed
@@ -109,6 +111,20 @@ def roms(named=()):
     return out
 
 
+def without_roms(argv):
+    """(the words without --rom FILE, the files): for the tests that run in another machine."""
+    rest, named = [], []
+    it = iter(argv)
+    for a in it:
+        if a == "--rom":
+            named.append(next(it, ""))
+        elif a.startswith("--rom="):
+            named.append(a[6:])
+        else:
+            rest.append(a)
+    return rest, named
+
+
 def sha1(path):
     with open(path, "rb") as f:
         return hashlib.sha1(f.read()).hexdigest()
@@ -208,23 +224,23 @@ def about(found):
     """What a report says of where it was made. No name, path or game data."""
     def git(*args):
         return subprocess.run(["git", "-C", build.ROOT, *args], capture_output=True, text=True).stdout.strip()
-    return dict(system=f"{platform.system()} {platform.machine()}", commit=git("rev-parse", "HEAD"),
+    return dict(system=build.ON.capitalize() or f"{platform.system()} {platform.machine()}", commit=git("rev-parse", "HEAD"),
                 changed=bool(git("status", "--porcelain", "-uno")), code=code(), roms={which: sha1(rom) for which, rom in found.items()})
 
 
 def main(argv):
-    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window"):
+    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "android", "windows"):
         import importlib
         return importlib.import_module(argv[0]).main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window"), metavar="what")
+    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "android", "windows"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
     ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order")
     ap.add_argument("--checkpoints", help="folder of recorded play, for full")
     ap.add_argument("--only", default="", help="only checks whose name holds this")
     ap.add_argument("--list", action="store_true", help="only name the checks")
-    ap.add_argument("--work", default=os.path.join(build.OUT, "work"), help="where evidence and reports go")
+    ap.add_argument("--work", default=build.work(), help="where evidence and reports go")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="how many games play at once")
     a = ap.parse_args(argv)
     if a.what == "compare":

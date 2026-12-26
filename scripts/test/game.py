@@ -178,8 +178,11 @@ class Game:
                 self.steps.append(step)
         elif k["cmd"] in ("savestate_load", "savestate_save") and not self.quiet:
             self.steps.append([k["cmd"][10:], k["path"]])
-        self.s.sendall((json.dumps(k, separators=(",", ":"), ensure_ascii=False) + "\n").encode())
-        line = self.f.readline()
+        try:
+            self.s.sendall((json.dumps(k, separators=(",", ":"), ensure_ascii=False) + "\n").encode())
+            line = self.f.readline()
+        except ConnectionError:                             # how Windows tells that the game has ended
+            line = ""
         if not line:
             self.p.wait(20)
             if self.timed_out:

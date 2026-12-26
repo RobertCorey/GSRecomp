@@ -21,7 +21,7 @@ TAKE = r"""
 import filecmp, os, shutil, subprocess, sys, tarfile
 shutil.rmtree("/w/in", ignore_errors=True); os.makedirs("/w/in"); os.makedirs("/w/src", exist_ok=True)
 tarfile.open(fileobj=sys.stdin.buffer, mode="r|").extractall("/w/in", filter="fully_trusted")
-new = {os.path.relpath(os.path.join(d, f), "/w/in") for d, _, fs in os.walk("/w/in") for f in fs}
+new = {os.path.relpath(os.path.join(d, f), "/w/in").replace(os.sep, "/") for d, _, fs in os.walk("/w/in") for f in fs}
 git = ["git", "-C", "/w/src", "-c", "user.name=test", "-c", "user.email=test@localhost"]
 if not os.path.exists("/w/src/.git"): subprocess.run([*git, "init", "-q"], check=True)
 for f in subprocess.run([*git, "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0"):
@@ -63,6 +63,27 @@ def pack(files):
     return out.getvalue()
 
 
+def checkout():
+    """[(path here, name there)] of this checkout's code as it is now."""
+    listed = subprocess.run(["git", "-C", build.ROOT, "ls-files", "-co", "--exclude-standard", "-z"], capture_output=True, text=True)
+    files = [(os.path.join(build.ROOT, n), n) for n in listed.stdout.split("\0") if n and os.path.exists(os.path.join(build.ROOT, n))]
+    if not files:
+        raise build.Unable("this is no Git checkout: " + listed.stderr.strip())
+    return files
+
+
+def unpack(back, name):
+    """Reports, and what the failed tests left, into a folder of build/tests."""
+    here = os.path.join(build.OUT, name)
+    os.makedirs(here, exist_ok=True)
+    try:
+        with tarfile.open(fileobj=io.BytesIO(back)) as t:
+            t.extractall(here, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+        print(f"  brought back to {here}")
+    except tarfile.TarError:
+        pass
+
+
 def into(command, data):
     if docker("exec", "-i", NAME, *command, input=data).returncode:
         raise build.Unable("could not copy to the container")
@@ -95,36 +116,16 @@ def main(argv):
         quiet("volume", "rm", NAME)
         quiet("rmi", NAME)
         return 0
-    rest, named = [], []
-    it = iter(argv)
-    for a in it:
-        if a == "--rom":
-            named.append(next(it, ""))
-        elif a.startswith("--rom="):
-            named.append(a[6:])
-        else:
-            rest.append(a)
+    rest, named = run.without_roms(argv)
     up()
-    listed = subprocess.run(["git", "-C", build.ROOT, "ls-files", "-co", "--exclude-standard", "-z"], capture_output=True, text=True)
-    files = [(os.path.join(build.ROOT, n), n) for n in listed.stdout.split("\0") if n and os.path.exists(os.path.join(build.ROOT, n))]
-    if not files:
-        raise build.Unable("this is no Git checkout: " + listed.stderr.strip())
-    into(["python3", "-c", TAKE], pack(files))
+    into(["python3", "-c", TAKE], pack(checkout()))
     if argv[0] in ("game", "play"):
         roms = run.roms(named)
         if roms:
             into(["sh", "-c", "mkdir -p /w/roms && tar xf - -C /w/roms"], pack([(os.path.realpath(p), w + ".gba") for w, p in roms.items()]))
-    code = docker("exec", "-w", "/w/src", "-e", "GSR_TEST_ROM=/w/roms", *(["-e", "GSR_TEST_JOBS=" + os.environ["GSR_TEST_JOBS"]] if "GSR_TEST_JOBS" in os.environ else []),
-                  NAME, "python3", "scripts/test/run.py", *rest).returncode
-    # Reports, and what the failed tests left.
-    here = os.path.join(build.OUT, "linux")
-    os.makedirs(here, exist_ok=True)
+    jobs = ["-e", "GSR_TEST_JOBS=" + os.environ["GSR_TEST_JOBS"]] if "GSR_TEST_JOBS" in os.environ else []
+    code = docker("exec", "-w", "/w/src", "-e", "GSR_TEST_ROM=/w/roms", *jobs, NAME, "python3", "scripts/test/run.py", *rest).returncode
     back = docker("exec", "-w", "/w/src/The Broken Seal/build/tests", NAME, "sh", "-c",
                   "tar cf - $(ls -d engine.json work/game.json work/out play/*.png 2>/dev/null)", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
-    try:
-        with tarfile.open(fileobj=io.BytesIO(back)) as t:
-            t.extractall(here, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
-        print(f"  brought back to {here}")
-    except tarfile.TarError:
-        pass
+    unpack(back, "linux")
     return code
