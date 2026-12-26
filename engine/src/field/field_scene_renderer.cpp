@@ -834,7 +834,9 @@ const char* kBackgroundFragment =
     // Neptune tears the arena away with a canvas that is painted black from
     // the left, line by line, and the margins kept showing the arena. A row
     // whose outermost canvas pixel is plain black, unblended, is closed on
-    // that side and stays closed beyond it: black has nothing to smear. And a
+    // that side and stays closed beyond it: black has nothing to smear. Not
+    // where artwork we follow lies on the canvas: Dark Blessing's smoke is as
+    // black, and its torn edge ran on as streaks. And a
     // side of one colour from top to bottom is a flash (Charon's), as wide as
     // the game could paint it: it goes on too, blended or not. The canvas's
     // last rows lie under the text and may be left empty.
@@ -847,7 +849,8 @@ const char* kBackgroundFragment =
     "          (tex_y >> 3) * (bg_pixels >> 3) + (side >> 3)));\n"
     "      int last = int(vram_byte(bg_char_base + tile * 64 +\n"
     "          (tex_y & 7) * 8 + (side & 7)));\n"
-    "      closed = last != 0 && (row_u16(reg_row, 0x50) & 0xC0u) == 0u &&\n"
+    "      closed = last != 0 && u_effect_extra == 0 &&\n"
+    "          (row_u16(reg_row, 0x50) & 0xC0u) == 0u &&\n"
     "          (gsr_raw_fetch(u_palette,\n"
     "          ivec2((u_palette_half + last) & 511, 0), 0).r & 0x7FFFu) == 0u;\n"
     "      if (last != 0 && bg_size_code == u_flash_sides.z &&\n"

@@ -369,6 +369,26 @@ void continue_row(const EffectSpark& stamp, std::uint32_t pc, std::uint32_t art,
     }
 }
 
+// Storm Blessing is one picture of a bolt, from its user past the far edge of
+// the console's screen, where it ends in a straight cut. Beside the console's
+// picture the bolt goes on with its own mirror image, whose first column is
+// the last one's neighbour.
+void continue_bolt(const EffectSpark& stamp, const std::uint8_t* pixels,
+                   std::size_t count) {
+    constexpr int kWidth = 72, kHeight = 62;  // no other artwork has this size
+    if (stamp.width != kWidth || stamp.height != kHeight ||
+        count < std::size_t(kWidth) * kHeight) return;
+    int lit[2] = {0, 0};  // of the outermost columns, as drawn
+    for (int y = 0; y < kHeight; ++y) {
+        lit[stamp.flip_x ? 1 : 0] += pixels[y * kWidth] != 0;
+        lit[stamp.flip_x ? 0 : 1] += pixels[y * kWidth + kWidth - 1] != 0;
+    }
+    EffectSpark more = stamp;
+    more.flip_x = !stamp.flip_x;
+    more.x += lit[1] > lit[0] ? kWidth : -kWidth;
+    stamp_spark_expanding(&g_history, more, pixels, count);
+}
+
 // Daedalus's rockets stop dead once they are off the screen, and go on
 // smoking: every frame another puff on the same spot, where the console never
 // showed it. In a wider view a column of smoke stood there until the summon
@@ -448,6 +468,7 @@ void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
     stamp_spark_expanding(&g_history, stamp, pixels, static_cast<std::size_t>(count));
     ++g_counts.kept;
     continue_row(stamp, pc, art, pixels, static_cast<std::size_t>(count), frame);
+    continue_bolt(stamp, pixels, static_cast<std::size_t>(count));
     g_counts.max_width = std::max(g_counts.max_width, stamp.width);
     g_counts.max_height = std::max(g_counts.max_height, stamp.height);
 }
