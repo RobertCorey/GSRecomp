@@ -819,7 +819,8 @@ int16_t GbaAudio::mix_one_sample(uint32_t direct_slot, bool include_direct,
                                  ChannelTap* tap) {
     if (!master_enable_) return 0;
 
-    // Per-channel contributions in the range [-15, +15]. Routing
+    // Per-channel contributions, 0 to 15 like the hardware's own: the low half
+    // of a square wave is 0 and not -volume, which would be twice as loud. Routing
     // bits are applied per side in mix_psg_samples below.
     int32_t ch1_sample = 0;
     int32_t ch2_sample = 0;
@@ -879,7 +880,7 @@ int16_t GbaAudio::mix_one_sample(uint32_t direct_slot, bool include_direct,
         }
         if (ch1_.active) {
             uint8_t high = kDutyPatterns[ch1_.duty][ch1_.waveform_phase];
-            ch1_sample = (high ? 1 : -1) * static_cast<int32_t>(ch1_.volume);
+            ch1_sample = high ? static_cast<int32_t>(ch1_.volume) : 0;
         }
     }
 
@@ -922,7 +923,7 @@ int16_t GbaAudio::mix_one_sample(uint32_t direct_slot, bool include_direct,
         }
         if (ch2_.active) {
             uint8_t high = kDutyPatterns[ch2_.duty][ch2_.waveform_phase];
-            ch2_sample = (high ? 1 : -1) * static_cast<int32_t>(ch2_.volume);
+            ch2_sample = high ? static_cast<int32_t>(ch2_.volume) : 0;
         }
     }
 
