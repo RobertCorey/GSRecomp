@@ -287,6 +287,15 @@ static void answer(FILE* f, const char* line) {
 			hex(f, rgb, 3);
 		}
 		fputs("\"}\n", f);
+	} else if (!strcmp(cmd, "audio_samples")) {             /* what has sounded since the last time: left, right, left, ... */
+		static int16_t samples[2 * 8192];
+		size_t n = mAudioBufferRead(core->getAudioBuffer(core), samples, 8192);
+		fprintf(f, "{\"ok\":true,\"rate\":%u,\"data\":\"", core->audioSampleRate(core));
+		hex(f, (const uint8_t*) samples, n * 4);
+		fputs("\"}\n", f);
+	} else if (!strcmp(cmd, "audio_channel")) {             /* 0 to 3: squares, wave, noise; 4 and 5: the samples */
+		core->enableAudioChannel(core, number(line, "id", 0), number(line, "on", 1));
+		fputs("{\"ok\":true}\n", f);
 	} else if (!strcmp(cmd, "state_hash")) {
 		fprintf(f, "{\"ok\":true,\"cycles\":%llu", (unsigned long long) mTimingGlobalTime(&gba->timing));
 		for (int i = 0; i < 5; ++i) {
@@ -329,7 +338,7 @@ int main(int argc, char** argv) {
 	core->baseVideoSize(core, &width, &height);
 	video = calloc(width * height, sizeof(*video));
 	core->setVideoBuffer(core, video, width);
-	core->setAudioBufferSize(core, 1024);
+	core->setAudioBufferSize(core, 8192);
 	if (!mCoreLoadFile(core, argv[2]) || !mCoreLoadSaveFile(core, argv[3], false)) {
 		fprintf(stderr, "cannot load the game or its save\n");
 		return 1;

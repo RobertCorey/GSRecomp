@@ -6,22 +6,27 @@ same job is the same play every time.
   events    enters a room by another door with many story flags set, no real game's mixture, so that its scenes play
   menus     opens the menu with a whole party that has many levels, items, Psynergy and Djinn, and uses what it finds
   battles   fights a group of enemies with such a party
+  saves     saves a whole party three times in the menu of each, and continues each from either's file
+  sound     listens to both in a room or, from 1000 on, in a fight with that group of enemies
   story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint"""
+import array
+import operator
 import os
 import random
 import struct
 
 import game
 
-from .lockstep import Pair
+from .emulator import Original, OriginalLostAge
+from .lockstep import KEPT, Pair
 
 ROOMS = {"tbs": range(3, 201), "tla": range(3, 325)}
 OWN = {"tla": {312}, "tbs": {190}}                         # the battle arenas: the link cable, and the recompiled game's own questions
 GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
-FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "story": 2000}
+FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "saves": 0, "sound": 300, "story": 2000}
 # A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
-SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189)],
-         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400)]}
+SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189), ("saves", 6), ("sound", 2), ("sound", 1040)],
+         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400), ("saves", 44), ("sound", 2), ("sound", 1069)]}
 
 
 def stretch(rng, choices, frames):
@@ -167,6 +172,115 @@ def battles(pair, group, rng, frames):
     pair.play(keys)
 
 
+PLAY_TIME = 0x02000244                                     # the list of files takes them a different time
+
+
+def saves(pair, room, rng, frames):
+    """The save files must hold the same, and each game must continue from the other's."""
+    g, o, tbs = pair.g, pair.o, pair.which == "tbs"
+    pair.new_game(skip_opening=True)
+    joined, members = party(g, rng)
+    g.poke(joined + members)
+    g.run(5)
+    g.warp(room, 1)
+    g.run(150)
+    if not pair.together():
+        return
+    at, used = 0, {}                                        # file: the coins in it
+    for file in sorted(rng.choices(range(3), k=3)):         # downwards only: the recompiled game's list has six more below
+        coins = struct.pack("<I", rng.randrange(1, 999999))
+        for x in (g, o):
+            x.poke([(g.COINS, coins if x is g or not pair.broken else b"\1\0\0\0")])
+            # Save your quest and the file; The Broken Seal always asks for a Yes, The Lost Age only when it is in use.
+            for k, wait in [("ST", 70), ("A", 70)] + [("D", 20)] * (file - at) + [("A", 70)] + \
+                    [("L", 40), ("A", 1)] * (tbs or file in used) + [("", 400)] + [("B", 60)] * 3:
+                x.tap(k, wait, 6)
+        at = file
+        used[file] = coins
+        pair.frames += 1000
+    want = bytearray(g.read(KEPT[0], KEPT[1] - KEPT[0]))
+    want[g.COINS - KEPT[0]:g.COINS - KEPT[0] + 4] = used[min(used)]     # resume() takes the first file
+    files = []
+    for x in (g, o):
+        x.close()
+        try:
+            with open(x.save_path, "rb") as f:
+                files.append(b"CAMELOT" in f.read())
+        except FileNotFoundError:
+            files.append(False)
+    if not any(files):                                      # a scene that gives no menu
+        pair.frames = 0
+        return
+    if not all(files):
+        raise RuntimeError("only one of them has saved")
+    for program in (type(g), Original if tbs else OriginalLostAge):
+        for x in (g, o):
+            with program(save=x.save_path) as again:
+                if not again.resume():
+                    raise RuntimeError(f"{program.__name__} does not continue from the file of {type(x).__name__}")
+                have = again.read(KEPT[0], KEPT[1] - KEPT[0])
+            d = [(KEPT[0] + i, KEPT[0] + i, *struct.unpack("<I", have[i:i + 4]), *struct.unpack("<I", want[i:i + 4]))
+                 for i in range(0, len(want), 4) if have[i:i + 4] != want[i:i + 4] and KEPT[0] + i != PLAY_TIME]
+            if d:
+                pair.found.append((pair.frames, f"{room}, {program.__name__} from the file of {type(x).__name__}", d))
+
+
+def alike(a, b, most=48):
+    """How alike two stretches of sound are, 1 for the same, wherever within `most` samples the second one lies; and how
+    many times as loud the first is."""
+    best, n = -1.0, len(a) - 2 * most
+    x = a[most:most + n]
+    mx = sum(x) / n
+    vx = sum(v * v for v in x) / n - mx * mx
+    for lag in range(2 * most + 1):
+        y = b[lag:lag + n]
+        my = sum(y) / n
+        vy = sum(v * v for v in y) / n - my * my
+        if vx < 100 and vy < 100:                           # silence in both
+            return 1.0, 1.0
+        best = max(best, (sum(map(operator.mul, x, y)) / n - mx * my) / max(1.0, vx * vy) ** .5)
+    return best, (vx / max(1.0, vy)) ** .5
+
+
+def sound(pair, what, rng, frames):
+    """What the player hears: as many samples as the original gives, and the same sound."""
+    g, o = pair.g, pair.o
+    pair.new_game(skip_opening=True)
+    fight = what >= 1000
+    if fight:
+        joined, members = party(g, rng)
+        g.poke(joined + members)
+        g.run(5)
+    g.warp(*((game.BATTLE, what - 1000) if fight else (what, 1)))
+    if fight and not g.until(g.battle, 400):
+        return
+    g.run(300)
+    if not pair.together():
+        return
+    keys = fighting(rng, frames) if fight else [""] * frames
+    heard = array.array("h"), array.array("h")
+    for i, k in enumerate([""] * 60 + keys):                # the emulator needs a moment to have every channel going
+        both = g.listen(1, k), o.listen(1, k)
+        pair.frames += 1
+        if pair.differences(pair.ram(g), pair.ram(o)):      # a frame longer in one: the rest cannot be compared
+            break
+        if i >= 60:
+            for h, new in zip(heard, both):
+                h.frombytes(new)
+    a, b = (h[::2] for h in heard)                          # the left side
+    if len(a) < 30000:
+        pair.frames = 0
+        return
+    if abs(len(a) - len(b)) > 8:
+        pair.found.append((pair.frames, f"{what}, samples of sound", [(1, 1, len(a), len(b))]))
+    # Mostly .99 and more. A beep of the square channels makes it less: the wave starts at another point of its period.
+    for at in range(0, min(len(a), len(b)) - 8192, 32768):
+        like, loud = alike(a[at:at + 8192], b[at:at + 8192])
+        if like < .6 or not .85 < loud < 1.18:
+            pair.found.append((pair.frames, f"{what}, sound {at / 65536:.1f} s in, thousandths alike and loud",
+                               [(1, 1, round(1000 * like), 1000), (2, 2, round(1000 * loud), 1000)]))
+
+
 def story(pair, name, rng, frames):
     from full import checkpoints
     row = next(r for n, r, _ in checkpoints.checkpoints() if n == name)
@@ -177,12 +291,13 @@ def story(pair, name, rng, frames):
         pair.play(["+".join(k for k, bit in game.KEYS.items() if m & bit) for m in masks] or exploring(rng, frames))
 
 
-KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, story)}
+KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, saves, sound, story)}
 
 
 def names(which, kinds):
     """[(kind, number or name)] of all there is."""
-    out = [(k, r) for k in ("rooms", "people", "events", "menus") for r in ROOMS[which] if r not in OWN[which]] + [("battles", r) for r in GROUPS[which]]
+    out = [(k, r) for k in ("rooms", "people", "events", "menus", "saves") for r in ROOMS[which] if r not in OWN[which]] + [("battles", r) for r in GROUPS[which]] + \
+        [("sound", r) for r in (*ROOMS[which], *(1000 + g for g in GROUPS[which])) if r not in OWN[which]]
     if which == "tbs" and "story" in kinds:
         from full import checkpoints
         out += [("story", n) for n, _, _ in checkpoints.checkpoints()]
