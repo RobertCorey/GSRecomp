@@ -167,8 +167,6 @@ def finish(which, rom, configure, targets):
     if ON:
         import android
         configure = configure + android.options()
-    elif WINDOWS:                                           # the program there is a small one that loads the engine
-        targets = [*targets, "GoldenSunPlayer" if which == "tbs" else "TLAPlayer"]
     step(name + "-configure", [*configure, "-B", folder])
     step(name + "-build", ["cmake", "--build", folder, "--parallel", JOBS, "--target", *targets])
     if WINDOWS and os.environ.get("GSR_TEST_OPENGL"):       # a Windows without a graphics card: windows.py
