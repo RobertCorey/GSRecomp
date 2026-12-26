@@ -106,7 +106,16 @@ straight cut beside the console's picture; it goes on with its mirror image now.
 round 12's fix for Neptune, which takes a black last pixel for a torn arena; not any more where captured artwork lies on the canvas.
 `bugs/monster_breath.py`.
 
-**Looked at without a find:** every Psynergy (349), every Djinni and monster attack of The Broken Seal (185) cast in Extra Wide and measured for
+**21. Sparks laid on twice** (The Lost Age, all wide views, every attack whose sparks add up). The game's stamps begin with a stub that
+runs on into the same routine, and the capture took both for a call: beside the console's picture everything was drawn a second time.
+**22. A monster's beam breaks off** (The Lost Age: Beam, Cycle Beam, Searing Beam, Extra Wide). Four pieces of 32 pixels; it goes on now.
+**23. A grey bar in Cruel Ruin's sky** (the last boss of The Lost Age, wide views). The sky is as wide as the console's screen and the two
+blank tiles after it were mirrored with it. All three: `bugs/monster_fire.py`. Found by giving every monster's attacks to the foes of one fight
+(enemy id at +0x128 in The Broken Seal, +0x14A in The Lost Age, with plenty of PP, or they only hit).
+
+**Open:** Twin Shear and Poison Flow end where their picture ends; in Tornado a trail stays a few frames longer beside the console's picture.
+
+**Looked at without a find:** every Psynergy (349), the attacks of every monster of both games (164 and 378), cast in Extra Wide and measured for
 cut edges; 28 casts of Psynergy outside fights beside the console's picture.
 
 ## What the finder reports that is no bug

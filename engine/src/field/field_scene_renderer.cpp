@@ -166,7 +166,7 @@ const char* kBackgroundFragment =
     "uniform int u_row_io_max;\n"       // last valid row index in u_row_io
     "uniform usampler2D u_hold_strip;\n"// precomputed hold_edge strip shares (2 x H)
     "uniform int u_hold_strip_max;\n"   // last valid row index in u_hold_strip
-    "uniform int u_beside;\n"           // u_id_grid holds backdrop_beside()
+    "uniform int u_beside;\n"           // u_id_grid holds backdrop_beside(), this wide
     "#ifndef GSR_BG_REGULAR_ONLY\n"
     // Each row's own affine reference point, the console's internal
     // accumulator rather than the register file: eight 16-bit halves per row,
@@ -1224,7 +1224,7 @@ const char* kBackgroundFragment =
     "    if (u_beside != 0 && outside_native && !outside_native_v) {\n"
     "      int col = console_px.x + ((int(hofs_raw & 0x1FFu) ^ 0x100) - 0x100);\n"
     "      if (col < 0) col = -1 - col;\n"
-    "      if (col > 255) col = 511 - col;\n"
+    "      if (col >= u_beside) col = 2 * u_beside - 1 - col;\n"
     "      index = int(gsr_raw_fetch(u_id_grid, ivec2(col, console_px.y), 0).r);\n"
     "    }\n"
     "    if (text_beyond) {\n"
@@ -4130,6 +4130,20 @@ bool FieldSceneRenderer::backdrop_beside(const FieldScene& scene,
         surface_->update_texture(beside_, 0, 0, kBesideWidth, kBesideHeight,
                                  beside_pixels_.data());
     if (rows > kBesideHeight / 2) beside_seam_ = false;
+    if (rows != 0) {
+        // Cruel Ruin's sky is only as wide as the console's screen: the
+        // map's last two tiles are blank, and mirrored they stood in the
+        // picture as a grey bar.
+        auto blank = [&](int x) {
+            const std::uint8_t first = beside_pixels_[40 * kBesideWidth + x];
+            for (int y = 41; y < 120; ++y)
+                if (beside_pixels_[y * kBesideWidth + x] != first) return false;
+            return true;
+        };
+        beside_wide_ = kBesideWidth;
+        while (beside_wide_ > 0 && blank(beside_wide_ - 1)) --beside_wide_;
+        if (beside_wide_ < 240) beside_wide_ = kBesideWidth;
+    }
     if (!beside_seam_) {
         // How far apart the colours are across the seam and beside it.
         auto apart = [&](int y, int a, int b) {
@@ -4142,10 +4156,11 @@ bool FieldSceneRenderer::backdrop_beside(const FieldScene& scene,
         };
         int seam = 0, near = 0;
         for (int y = 16; y < 136; ++y) {
-            seam += apart(y, 255, 0);
-            for (int x : {0, 1, 253, 254}) near += apart(y, x, x + 1);
+            seam += apart(y, beside_wide_ - 1, 0);
+            for (int x : {0, 1, beside_wide_ - 3, beside_wide_ - 2}) near += apart(y, x, x + 1);
         }
-        beside_seam_ = seam > 3 * 120 && seam * 2 > near;  // twice as far
+        beside_seam_ = beside_wide_ < kBesideWidth ||
+                       (seam > 3 * 120 && seam * 2 > near);  // twice as far
     }
     return beside_seam_;
 }
@@ -5240,7 +5255,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         gbarecomp::GpuTexture textures[14];
         std::copy_n(second_pass ? bg_textures3 : bg_textures2, 14, textures);
         const bool beside = bg == 1 && !affine && beside_seen;
-        surface_->set_uniform_int(prog, "u_beside", beside ? 1 : 0);
+        surface_->set_uniform_int(prog, "u_beside", beside ? beside_wide_ : 0);
         if (beside) textures[3] = beside_;
         surface_->draw_quads(prog, quads.data(), quads.size(), textures, 14);
     };

@@ -434,6 +434,7 @@ private:
     gbarecomp::GpuTexture beside_ = 0;
     std::vector<std::uint8_t> beside_pixels_;
     bool beside_seam_ = false;
+    int beside_wide_ = 0;  // its columns, without a blank end
     bool effect_enabled_ = false;
     int effect_layer_ = -1;
     bool effect_span_ = false;

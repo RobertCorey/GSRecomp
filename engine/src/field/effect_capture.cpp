@@ -369,6 +369,41 @@ void continue_row(const EffectSpark& stamp, std::uint32_t pc, std::uint32_t art,
     }
 }
 
+// The Beam of The Lost Age's monsters (Beam, Cycle Beam, Searing Beam) is four
+// equal pieces of 32 pixels from the monster's mouth on, enough to leave the
+// console's screen, but not a wider view. From the piece that crosses the
+// canvas's edge it goes on by itself, on that side only.
+void continue_beam(const EffectSpark& stamp, std::uint32_t pc, std::uint32_t art,
+                   const std::uint8_t* pixels, std::size_t count,
+                   std::uint64_t frame) {
+    static struct {
+        EffectSpark last;
+        std::uint64_t frame = 0;
+        std::uint32_t pc = 0, art = 0;
+        int pieces = 0, step = 0;
+    } beam;
+    constexpr int kPiece = 32;
+    constexpr int kFurther = 72;  // canvas pixels
+    const int step = stamp.x - beam.last.x;
+    const bool goes_on = beam.pieces > 0 && frame == beam.frame && pc == beam.pc &&
+                         art == beam.art && stamp.width == kPiece &&
+                         stamp.height == kPiece && stamp.y == beam.last.y &&
+                         std::abs(step) == kPiece &&
+                         (beam.pieces == 1 || step == beam.step);
+    beam.pieces = goes_on ? beam.pieces + 1 : 1;
+    beam.step = goes_on ? step : 0;
+    beam.last = stamp;
+    beam.frame = frame;
+    beam.pc = pc;
+    beam.art = art;
+    const int start = stamp.x - kPiece / 2, end = start + kPiece;
+    if (beam.pieces < 3 || (step > 0 ? end < kCanvasSide : start > 0)) return;
+    EffectSpark more = stamp;
+    for (more.x += step; more.x > -kFurther - kPiece &&
+                         more.x < kCanvasSide + kFurther + kPiece; more.x += step)
+        stamp_spark_expanding(&g_history, more, pixels, count);
+}
+
 // Storm Blessing is one picture of a bolt, from its user past the far edge of
 // the console's screen, where it ends in a straight cut. Beside the console's
 // picture the bolt goes on with its own mirror image, whose first column is
@@ -396,7 +431,7 @@ void continue_bolt(const EffectSpark& stamp, const std::uint8_t* pixels,
 // lies beside the canvas, on a spot that held more in the frame before
 // than anything that moves leaves behind.
 bool piles_up(const EffectSpark& stamp, std::uint64_t frame) {
-    constexpr int kPile = 8;  // the puffs rise by up to 3 pixels
+    constexpr int kPile = 4;  // the puffs rise by up to 3 pixels
     static std::vector<std::pair<int, int>> before, now;
     static std::uint64_t at = 0;
     if (frame != at) {
@@ -418,6 +453,7 @@ void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
                    std::uint32_t y_word, std::uint32_t width,
                    std::uint32_t height, std::uint64_t frame) {
     const auto& p = profile();
+    bool by_stub = false;
     if (p.stamp_slot) {
         // Read LIVE pointers: the previous presented frame may belong to a
         // different spell, or a savestate may have replaced the whole
@@ -430,6 +466,19 @@ void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
         if (!p.thumb_stub ||
             !memory.matches(pc + p.thumb_stub, p.header_template, 3 * 4)) return;
         pc += p.thumb_stub;
+        by_stub = true;
+    }
+    // The stub runs on into the ARM code, so one call is seen at both. Taken
+    // twice, sparks that add up were twice as bright beside the console's
+    // picture as in it.
+    static struct { std::uint32_t pc, art, x, y; std::uint64_t frame; } stub{};
+    if (by_stub) {
+        stub = {pc, art, x_word, y_word, frame};
+    } else {
+        const bool seen = stub.pc == pc && stub.art == art && stub.x == x_word &&
+                          stub.y == y_word && stub.frame == frame;
+        stub = {};
+        if (seen) return;
     }
     ++g_counts.entries;
     EffectSpark stamp;
@@ -468,6 +517,7 @@ void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
     stamp_spark_expanding(&g_history, stamp, pixels, static_cast<std::size_t>(count));
     ++g_counts.kept;
     continue_row(stamp, pc, art, pixels, static_cast<std::size_t>(count), frame);
+    continue_beam(stamp, pc, art, pixels, static_cast<std::size_t>(count), frame);
     continue_bolt(stamp, pixels, static_cast<std::size_t>(count));
     g_counts.max_width = std::max(g_counts.max_width, stamp.width);
     g_counts.max_height = std::max(g_counts.max_height, stamp.height);
