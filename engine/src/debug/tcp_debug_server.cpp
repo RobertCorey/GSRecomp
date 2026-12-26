@@ -891,6 +891,18 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
         out = body;
         return;
     }
+    if (contains("\"set_view\"")) {
+        uint64_t w = 0, h = 0;
+        if (!ctx.set_view || !extract_uint(req, "\"w\"", w) ||
+            !extract_uint(req, "\"h\"", h) || w > 4096 || h > 4096 ||
+            !ctx.set_view(static_cast<int>(w), static_cast<int>(h))) {
+            emit_error(out, "view not changed");
+            return;
+        }
+        out = "{\"ok\":true,\"w\":" + std::to_string(ctx.ppu->render_width()) +
+              ",\"h\":" + std::to_string(ctx.ppu->render_height()) + "}";
+        return;
+    }
     if (contains("\"screenshot\"")) {
         if (!ctx.bus || !ctx.ppu) { emit_error(out, "ppu unavailable"); return; }
         const uint8_t* rgb = nullptr;
