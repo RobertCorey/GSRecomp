@@ -10,7 +10,7 @@ A run plays stretches of random presses, as `fuzz` does, but goes on: to other r
 restarts. Every so often it goes back to one savestate and plays the same presses, which must end in the same memory and picture as the
 first time and take as long, however long the program has been running.
 --one keeps one copy of the program running all the time; without it, it is also closed and started again.
---from names a folder of save files (NAME.sav) of The Broken Seal to start from. All presses are kept, also those of clean runs."""
+--from names a folder of save files (NAME.sav; tla-NAME.sav for The Lost Age) to start from. All presses are kept, also those of clean runs."""
 import argparse
 import glob
 import gzip
@@ -357,7 +357,8 @@ def plan(which, seed, a, starts):
     p["one"], p["calm"] = a.one, r.choice((0.01, 0.05, 0.3))
     if p["steps"]:                                          # from the new game's first place; a warp comes soon enough
         p["steps"] = p["steps"][:1]
-    if which == "tbs" and starts and r.random() < 0.7:
+    starts = [f for f in starts if os.path.basename(f).startswith("tla-") == (which == "tla")]
+    if starts and r.random() < 0.7:
         p["start"], p["steps"] = ["sav", r.choice(starts)], []
     if a.modes and r.random() < 0.5:
         p["steps"][:0] = [["modes", [[at, b.hex()] for at, b in fuzz.modes(which, random.Random(seed))]], ["gifts", seed]]
