@@ -143,9 +143,13 @@ configure_release() {
     cmake "$@"
     if [ "$changed" = 1 ]; then cmake "$@"; fi
 }
+# This computer's folder names stay out of the programs, in __FILE__ and in the engine's own search path.
+private_paths=(-DGBARECOMP_SHIM_SOURCE_DIR=.
+    "-DCMAKE_CXX_FLAGS=-ffile-prefix-map=\"$collection_root\"=. -ffile-prefix-map=\"$work\"=."
+    "-DCMAKE_C_FLAGS=-ffile-prefix-map=\"$collection_root\"=. -ffile-prefix-map=\"$work\"=.")
 echo "Configuring $build"
 configure_release "$build" -S "$repo" -B "$build" -G Ninja \
-    "-DGBARECOMP_ROOT=$engine" \
+    "-DGBARECOMP_ROOT=$engine" "${private_paths[@]}" \
     "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx" \
     -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG" \
@@ -179,7 +183,7 @@ imgui_source=$(dependency_source IMGUI imgui)
 toml_source=$(dependency_source TOMLPLUSPLUS tomlplusplus)
 # A fresh release tree avoids stale absolute paths in the developer build.
 configure_release "$tla_build" -S "$tla_repo" -B "$tla_build" -G Ninja \
-    "-DGBARECOMP_ROOT=$engine" \
+    "-DGBARECOMP_ROOT=$engine" "${private_paths[@]}" \
     "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx" \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -DNDEBUG" \
@@ -526,6 +530,8 @@ if [ -n "$links" ]; then
     echo "$links" >&2
     exit 1
 fi
+named=$(grep -rlaF -e "$collection_root" -e "$work" "$collection" || true)
+[ -z "$named" ] || { echo "${GITHUB_ACTIONS:+::error::}This computer's folder names are in:" $named >&2; exit 1; }
 "$collection/GoldenSunLauncher" --check-update-package
 if [ -n "$rom" ] && [ -n "$tla_rom" ]; then
     python3 "$collection_root/scripts/release_rom_scan.py" --rom "$rom" --rom "$tla_rom" --skip toolchain "$collection"

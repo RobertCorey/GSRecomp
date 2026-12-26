@@ -44,7 +44,8 @@ Automatic updates on Linux use curl, sha256sum and unzip.
 On Linux you need a 64-bit system with SDL2 and OpenGL (both come with
 SteamOS and most desktop distributions). If the launcher does not open,
 install your distribution's SDL2 package (libsdl2-2.0-0 on Debian/Ubuntu,
-sdl2 on Arch, SDL2 on Fedora).
+sdl2 on Arch, SDL2 on Fedora). Choosing your ROM uses the desktop's own file
+chooser, zenity or kdialog; most desktops have one of them.
 
 On a Mac, the launcher offers to install Apple's Command Line Tools if they are
 missing; they build the game code. Your files are in

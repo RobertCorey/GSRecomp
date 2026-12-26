@@ -197,7 +197,10 @@ def main() -> None:
               f"-DGBARECOMP_ROOT={(ROOT / 'engine').as_posix()}",
               f"-DSDL2_INCLUDE_DIR={(mingw / 'include/SDL2').as_posix()}",
               f"-DSDL2_LIBRARY={(mingw / 'lib/libSDL2.dll.a').as_posix()}",
+              # This computer's folder names stay out of the programs, in __FILE__ and in the
+              # engine's own search path.
               f"-DCMAKE_CXX_FLAGS=-ffile-prefix-map={ROOT.as_posix()}=.",
+              f"-DCMAKE_C_FLAGS=-ffile-prefix-map={ROOT.as_posix()}=.", "-DGBARECOMP_SHIM_SOURCE_DIR=.",
               "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG", "-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG",
               "-DGSR_STAND_IN_GAME_CODE=ON", f"-DGSR_RELEASE_VERSION={args.version}",
               f"-DGSR_RELEASE_REPOSITORY={args.repository}",
@@ -262,9 +265,10 @@ def main() -> None:
 
     print("Checking the package", flush=True)
     own_path = str(ROOT).encode()
-    for path in package.rglob("*"):
-        if path.is_file() and any(form in path.read_bytes() for form in {own_path, own_path.replace(b"\\", b"/")}):
-            raise ValueError(f"This computer's folder names are in {path.name}")
+    named = [path.relative_to(package).as_posix() for path in sorted(package.rglob("*")) if path.is_file()
+             and any(form in path.read_bytes() for form in {own_path, own_path.replace(b"\\", b"/")})]
+    if named:
+        raise ValueError(f"This computer's folder names are in {', '.join(named)}")
     clean = dict(os.environ, PATH=os.path.join(os.environ["SystemRoot"], "System32"))   # no MinGW on it
     run(package / "GoldenSunLauncher.exe", "--check-update-package", env=clean)
     scan = [part for rom in roms for part in ("--rom", rom)]
@@ -295,4 +299,5 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        sys.exit(f"The Windows release stopped: {error}")
+        # "::error::" shows it on the page of a GitHub run, whose log only the owner can read.
+        sys.exit(("::error::" if os.environ.get("GITHUB_ACTIONS") else "") + f"The Windows release stopped: {error}")

@@ -23,6 +23,7 @@ A zip inside a package (the Android app's payload) is opened as well.
 import argparse
 import hashlib
 import io
+import os
 import re
 import subprocess
 import sys
@@ -163,7 +164,7 @@ def main() -> int:
     for package in args.packages:
         problems = check(package, ours)
         for line in problems[:20]:
-            print("  FAIL " + line)
+            print(("::error::" if os.environ.get("GITHUB_ACTIONS") else "  FAIL ") + line)
         if len(problems) > 20:
             print(f"  and {len(problems) - 20} more")
         if args.rom:
