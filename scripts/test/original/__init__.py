@@ -2,10 +2,11 @@
 every frame.
 
   run.py original                             a few minutes: some rooms, talks, shops and fights of each game
-  run.py original tla rooms people events menus battles
+  run.py original tla rooms people events menus battles saves
                                               all of them, hours; --every 10 for each tenth, --only 44 for one
   run.py original tbs story --checkpoints DIR The Broken Seal's recorded playthrough
-  run.py original --broken                    does it notice? takes one HP from somebody in the original, half way through a fight
+  run.py original --broken                    does it notice? takes one HP from somebody in the original, half way through a fight,
+                                              and changes the coins that it saves
 
 It also counts the frames that only one of them dropped. The original drops more where it saves and where it writes to video
 memory on the world map: the recompiled games do not wait for either. More than one in a thousand of the recompiled game's own
@@ -68,7 +69,8 @@ def one(which, kind, what, program, exe, rom, work, checkpoints, frames, picture
         pair = jobs.play(which, kind, what, frames, pictures, broken, title, card)
         row.update(frames=pair.frames, late=len(pair.late), leads=[list(x) for x in pair.unlike],
                    dropped=sum(n for n in pair.slower if n > 0), original_dropped=-sum(n for n in pair.slower if n < 0),
-                   wrong=[f"frame {f}, room {r}: {show(d)}" for f, r, d in pair.found] + [f"its log: {l}" for l in pair.g.complaints()])
+                   wrong=[f"frame {f}, room {r}: {show(d)}" for f, r, d in pair.found] + [f"its log: {l}" for l in pair.g.complaints()
+                          if kind != "saves" or "interpreted" not in l])     # the routines that write the save chip run from RAM
         if row["wrong"]:
             with open(os.path.join(work, "out", title + ".json"), "w") as f:
                 json.dump(dict(row, differences=pair.found), f)
@@ -82,7 +84,7 @@ def one(which, kind, what, program, exe, rom, work, checkpoints, frames, picture
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="run.py original", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, events, menus, battles, story")
+    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, events, menus, battles, saves, story")
     ap.add_argument("--only", help="only this room, group of enemies or checkpoint")
     ap.add_argument("--every", type=int, default=1, metavar="N", help="only each Nth")
     ap.add_argument("--frames", type=int, default=0, help="how long to play each, or to talk to each person")
@@ -110,7 +112,7 @@ def main(argv):
     todo = []
     for which in found:
         chosen = [j for j in jobs.names(which, kinds) if a.only in (None, str(j[1]))][::a.every] if kinds else jobs.SHORT[which]
-        todo += [(which, *j) for j in chosen if not a.broken or j[0] == "battles"]
+        todo += [(which, *j) for j in chosen if not a.broken or j[0] in ("battles", "saves")]
     if not todo:
         raise build.Unable("nothing to play: no such ROM here, or no such room, group or checkpoint")
     work = os.path.join(FOLDER, "work")

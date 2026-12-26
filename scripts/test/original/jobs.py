@@ -6,6 +6,7 @@ same job is the same play every time.
   events    enters a room by another door with many story flags set, no real game's mixture, so that its scenes play
   menus     opens the menu with a whole party that has many levels, items, Psynergy and Djinn, and uses what it finds
   battles   fights a group of enemies with such a party
+  saves     saves a whole party three times in the menu of each, and continues each from either's file
   story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint"""
 import os
 import random
@@ -13,15 +14,16 @@ import struct
 
 import game
 
-from .lockstep import Pair
+from .emulator import Original, OriginalLostAge
+from .lockstep import KEPT, Pair
 
 ROOMS = {"tbs": range(3, 201), "tla": range(3, 325)}
 OWN = {"tla": {312}, "tbs": {190}}                         # the battle arenas: the link cable, and the recompiled game's own questions
 GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
-FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "story": 2000}
+FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "saves": 0, "story": 2000}
 # A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
-SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189)],
-         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400)]}
+SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189), ("saves", 6)],
+         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400), ("saves", 44)]}
 
 
 def stretch(rng, choices, frames):
@@ -167,6 +169,59 @@ def battles(pair, group, rng, frames):
     pair.play(keys)
 
 
+PLAY_TIME = 0x02000244                                     # the list of files takes them a different time
+
+
+def saves(pair, room, rng, frames):
+    """The save files must hold the same, and each game must continue from the other's."""
+    g, o, tbs = pair.g, pair.o, pair.which == "tbs"
+    pair.new_game(skip_opening=True)
+    joined, members = party(g, rng)
+    g.poke(joined + members)
+    g.run(5)
+    g.warp(room, 1)
+    g.run(150)
+    if not pair.together():
+        return
+    at, used = 0, {}                                        # file: the coins in it
+    for file in sorted(rng.choices(range(3), k=3)):         # downwards only: the recompiled game's list has six more below
+        coins = struct.pack("<I", rng.randrange(1, 999999))
+        for x in (g, o):
+            x.poke([(g.COINS, coins if x is g or not pair.broken else b"\1\0\0\0")])
+            # Save your quest and the file; The Broken Seal always asks for a Yes, The Lost Age only when it is in use.
+            for k, wait in [("ST", 70), ("A", 70)] + [("D", 20)] * (file - at) + [("A", 70)] + \
+                    [("L", 40), ("A", 1)] * (tbs or file in used) + [("", 400)] + [("B", 60)] * 3:
+                x.tap(k, wait, 6)
+        at = file
+        used[file] = coins
+        pair.frames += 1000
+    want = bytearray(g.read(KEPT[0], KEPT[1] - KEPT[0]))
+    want[g.COINS - KEPT[0]:g.COINS - KEPT[0] + 4] = used[min(used)]     # resume() takes the first file
+    files = []
+    for x in (g, o):
+        x.close()
+        try:
+            with open(x.save_path, "rb") as f:
+                files.append(b"CAMELOT" in f.read())
+        except FileNotFoundError:
+            files.append(False)
+    if not any(files):                                      # a scene that gives no menu
+        pair.frames = 0
+        return
+    if not all(files):
+        raise RuntimeError("only one of them has saved")
+    for program in (type(g), Original if tbs else OriginalLostAge):
+        for x in (g, o):
+            with program(save=x.save_path) as again:
+                if not again.resume():
+                    raise RuntimeError(f"{program.__name__} does not continue from the file of {type(x).__name__}")
+                have = again.read(KEPT[0], KEPT[1] - KEPT[0])
+            d = [(KEPT[0] + i, KEPT[0] + i, *struct.unpack("<I", have[i:i + 4]), *struct.unpack("<I", want[i:i + 4]))
+                 for i in range(0, len(want), 4) if have[i:i + 4] != want[i:i + 4] and KEPT[0] + i != PLAY_TIME]
+            if d:
+                pair.found.append((pair.frames, f"{room}, {program.__name__} from the file of {type(x).__name__}", d))
+
+
 def story(pair, name, rng, frames):
     from full import checkpoints
     row = next(r for n, r, _ in checkpoints.checkpoints() if n == name)
@@ -177,12 +232,12 @@ def story(pair, name, rng, frames):
         pair.play(["+".join(k for k, bit in game.KEYS.items() if m & bit) for m in masks] or exploring(rng, frames))
 
 
-KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, story)}
+KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, saves, story)}
 
 
 def names(which, kinds):
     """[(kind, number or name)] of all there is."""
-    out = [(k, r) for k in ("rooms", "people", "events", "menus") for r in ROOMS[which] if r not in OWN[which]] + [("battles", r) for r in GROUPS[which]]
+    out = [(k, r) for k in ("rooms", "people", "events", "menus", "saves") for r in ROOMS[which] if r not in OWN[which]] + [("battles", r) for r in GROUPS[which]]
     if which == "tbs" and "story" in kinds:
         from full import checkpoints
         out += [("story", n) for n, _, _ in checkpoints.checkpoints()]
