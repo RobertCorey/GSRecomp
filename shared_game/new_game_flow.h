@@ -2,6 +2,7 @@
 // questions that apply to the selected options. Each game draws View
 // using its own assets and applies Result.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -329,7 +330,7 @@ public:
             v.title = t("Last choices");
             if (options_.extras_seamless)
                 row("Seamless Mode", "At the end, save and go straight on to The Lost Age. Change it with F1.",
-                    result_.seamless);
+                    result_.seamless && !challenge(), challenge());
             row(options_.skip_label, options_.skip_help, result_.skip_opening);
             row("Continue", "Go on with these choices.");
             v.gap_before = static_cast<int>(v.rows.size()) - 1;  // above Continue
@@ -362,7 +363,10 @@ private:
         default: break;
         }
     }
+    // A challenge cannot go on to The Lost Age: Seamless Mode is off in one, whatever it was before.
+    bool challenge() const { return result_.challenge.size > 0; }
     void finish() {
+        if (challenge()) result_.seamless = false;
         open_ = false;
         stage_ = Stage::Done;
     }
@@ -377,6 +381,11 @@ private:
         stage_ = s;
         cursor_ = c;
         moved_ = true;
+        // Back among the heroes with all of them chosen: the last choice is open again.
+        if (s == Stage::Picks && result_.challenge.size >= size_)
+            result_.challenge.picks[static_cast<std::size_t>(--result_.challenge.size)] = gsr::challenge::kNone;
+        // A typed seed may have left fewer rows here than there were.
+        if (const int rows = static_cast<int>(view().rows.size()); rows > 0) cursor_ = std::min(cursor_, rows - 1);
     }
     // The Randomize screen's ticks, in drawing order (Continue follows):
     // `id` is the random[] entry, or Enemy Skills, shown under Psynergy while
@@ -507,9 +516,7 @@ private:
         case Stage::Extras: {
             const int skip = options_.extras_seamless ? 1 : 0;
             if (c < skip) {
-                result_.seamless = !result_.seamless;
-                // A challenge cannot go on to The Lost Age.
-                if (result_.seamless && result_.challenge.size > 0) result_.seamless = false;
+                if (!challenge()) result_.seamless = !result_.seamless;
                 return;
             }
             if (c == skip) { result_.skip_opening = !result_.skip_opening; return; }
