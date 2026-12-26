@@ -856,10 +856,12 @@ std::vector<fs::path> take_seamless_reports() {
 }
 
 // Where players can still upload a report by hand: the Google Form, offered
-// when sending fails. The project page links the same form.
-constexpr const wchar_t* kBugReportFormUrl =
-    L"https://docs.google.com/forms/d/e/"
-    L"1FAIpQLScTmnmH6_BXYsYVfIKtjDsN-gLx59mv4pVjYx4ITbH2YGktBw/viewform";
+// when sending fails. The project page links the same form. A fork's reports
+// are not the developer's to sort out: its own page.
+constexpr const wchar_t* kBugReportFormUrl = gsr_online::kFork
+    ? L"https://github.com/" GSR_RELEASE_REPOSITORY
+    : L"https://docs.google.com/forms/d/e/"
+      L"1FAIpQLScTmnmH6_BXYsYVfIKtjDsN-gLx59mv4pVjYx4ITbH2YGktBw/viewform";
 
 // ── The "Send report" window ───────────────────────────────────────────
 // Shown after the game closed with a crash or F12 captures. The player can

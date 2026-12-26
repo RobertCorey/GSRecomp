@@ -706,6 +706,8 @@ const std::string kBuiltInMessageFromJim =
     "Thank you once more for all the reports, it's very helpful! Have a great holiday and new year! <3";
 
 std::string message_from_jim(const std::string& words) {
+    if (gsr_online::kFork)
+        return "Unofficial build from github.com/" GSR_RELEASE_REPOSITORY ", a fork of Shmargus/GSRecomp";
     return words.empty() ? std::string() : std::string(gsr_launcher::lt("Message from Jim: ")) + "\"" + words + "\"";
 }
 
@@ -1190,7 +1192,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     collection_update::Download update_download;
     gsr_online::Release release;
     bool quit_while_downloading = false;
-    gsr_collection::LauncherMessage online_message(preview.empty());
+    gsr_collection::LauncherMessage online_message(preview.empty() && !gsr_online::kFork);
     std::string jim_message = message_from_jim(kBuiltInMessageFromJim);
     // What's New: the newest release's notes, loaded when first opened.
     gsr_collection::ReleaseNotes notes;

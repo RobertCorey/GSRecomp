@@ -48,7 +48,8 @@ ANDROID_DIR = Path(configured_location).expanduser() if configured_location else
 SDK = ANDROID_DIR / "Sdk" if configured_location else Path(os.environ.get("ANDROID_HOME") or ANDROID_DIR / "Sdk")
 NDK = SDK / "ndk" / "29.0.14206865"
 ANDROID_TOOLCHAIN = NDK / "build" / "cmake" / "android.toolchain.cmake"
-NDK_LLVM = NDK / "toolchains" / "llvm" / "prebuilt" / ("windows-x86_64" if WINDOWS else "linux-x86_64")
+NDK_LLVM = NDK / "toolchains" / "llvm" / "prebuilt" / (
+    "windows-x86_64" if WINDOWS else "darwin-x86_64" if sys.platform == "darwin" else "linux-x86_64")
 BUILD_TOOLS = SDK / "build-tools" / "36.1.0"
 ANDROID_JAR = SDK / "platforms" / "android-36" / "android.jar"
 JDK = Path(os.environ.get("JAVA_HOME") or ANDROID_DIR / "jdk-21")
@@ -62,7 +63,10 @@ PHONE_LLVM_BUILD = LLVM_BUILD / "android-lto"
 MIN_SDK = 28   # player_builder kAndroidApi; posix_spawn in bionic
 TARGET_SDK = 35
 ABI = "arm64-v8a"
+ORIGINAL = "Shmargus/GSRecomp"
+REPOSITORY = ORIGINAL
 PACKAGE = "io.github.shmargus.gsrecomp"
+# Also the name of the visible folder with the player's files (GsrActivity sharedFolder).
 LABEL = "Golden Sun Recompiled"
 OUTPUT = ROOT / "Releases" / "android" / "GoldenSunRecompiled.apk"
 # --profiling: the developer launcher (GSR_LINUX_DEV_LAUNCHER), so every game
@@ -82,8 +86,9 @@ KEYSTORE = Path(os.environ.get(
 )).expanduser()
 KEY_ALIAS = "gsrecomp"
 # Android only needs the same key every time, so a new APK installs over the
-# old one and keeps the player's saves; this is not a secret.
-KEY_PASSWORD = "gsrecomp"
+# old one and keeps the player's saves; this is not a secret. A key that is
+# one (a fork's, on GitHub) brings its password in GSR_ANDROID_KEY_PASSWORD.
+KEY_PASSWORD = os.environ.get("GSR_ANDROID_KEY_PASSWORD") or "gsrecomp"
 
 TBS = ROOT / "The Broken Seal"
 TLA = ROOT / "The Lost Age"
@@ -247,12 +252,18 @@ def release_settings(version: str | None) -> list[str]:
     host_file = TBS / "local" / "report_host.txt"
     host = host_file.read_text(encoding="utf-8").strip() if host_file.exists() else ""
     print(f"Launcher version {version}; Send report {'on' if host else 'off (no report_host.txt)'}")
-    return [f"-DGSR_RELEASE_VERSION={version}", f"-DGSR_REPORT_HOST={host}"]
+    return [f"-DGSR_RELEASE_VERSION={version}", f"-DGSR_REPORT_HOST={host}",
+            f"-DGSR_RELEASE_REPOSITORY={REPOSITORY}"]
 
 
 def build_native(check_games: bool, version: str | None, profiling: bool = False) -> None:
-    tbs_corpus = corpus(TBS / "local" / "gs011_block", "main/dispatch_table.cpp")
-    tla_corpus = corpus(TLA / "local" / ("tla_block" if WINDOWS else "tla_linux_block"), "main/dispatch_table.cpp")
+    if check_games:
+        tbs_corpus = corpus(TBS / "local" / "gs011_block", "main/dispatch_table.cpp")
+        tla_corpus = corpus(TLA / "local" / ("tla_block" if WINDOWS else "tla_linux_block"), "main/dispatch_table.cpp")
+    else:   # the engines only need the names, and no ROM
+        tbs_corpus, tla_corpus = TBS_BUILD.parent / "android-stand-in-tbs", TBS_BUILD.parent / "android-stand-in-tla"
+        for game, folder in (("tbs", tbs_corpus), ("tla", tla_corpus)):
+            run([sys.executable, ROOT / "scripts" / "stand_in_game_code.py", game, folder])
     android_cmake(TBS, TBS_BUILD, [
         "-DGSR_BUILD_LOCAL_RUNNER=ON", "-DGSR_SPLIT_GAME_CODE=ON", "-DGSR_ENABLE_LTO=OFF",
         "-DGSR_DEBUG_SYMBOLS=OFF", "-DGSR_GAME_CODE_OPT=-Og",
@@ -497,6 +508,8 @@ def main() -> None:
     parser.add_argument("--release-progress", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--output", type=Path, help="write the signed APK to this path")
     parser.add_argument("--version", help="release version the launcher reports (default: the last release's)")
+    parser.add_argument("--repository", default=ORIGINAL, metavar="OWNER/REPO",
+                        help="whose release page updates come from; a fork gets an app of its own beside the original's")
     parser.add_argument("--release", action="store_true",
                         help="an APK to share: not open to adb's debugging (make_release.ps1 -Android)")
     parser.add_argument("--profiling", action="store_true",
@@ -519,7 +532,15 @@ def main() -> None:
         return
     if missing:
         fail(f"missing Android tool: {missing[0]}")
-    global DEBUGGABLE, APP_VERSION, OUTPUT
+    global DEBUGGABLE, APP_VERSION, OUTPUT, REPOSITORY, PACKAGE, LABEL
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", args.repository):
+        fail("--repository must be a GitHub owner/repository name")
+    if args.repository != ORIGINAL:
+        REPOSITORY = args.repository
+        owner = REPOSITORY.split("/")[0]
+        # Letters, digits and _ only, starting with a letter: Android's rule for a package name.
+        part = re.sub(r"^(?=\d)", "x", owner.lower().replace("-", "_"))
+        PACKAGE, LABEL = f"io.github.{part}.gsrecomp", f"Golden Sun Recompiled ({owner})"
     if args.profiling:
         OUTPUT = PROFILING_OUTPUT
     if args.output:
@@ -539,6 +560,8 @@ def main() -> None:
     if args.release_progress:
         print("@release-stage Android: packing and signing the APK", flush=True)
     apk = package(llvm, mali_test=args.mali_test)
+    if args.release:
+        run([sys.executable, ROOT / "scripts" / "check_release_package.py", apk])
     print(f"\nDone: {apk} ({apk.stat().st_size / (1 << 20):.0f} MB)")
     print("Copy it to the phone and open it to install.")
 

@@ -94,9 +94,11 @@ int g_session_exit_code = 0;
 
 // Where players can still upload a report by hand when sending fails: the
 // Google Form the project page links; only the developer sees the answers.
-constexpr const char* kBugReportUrl =
-    "https://docs.google.com/forms/d/e/"
-    "1FAIpQLScTmnmH6_BXYsYVfIKtjDsN-gLx59mv4pVjYx4ITbH2YGktBw/viewform";
+// A fork's reports are not the developer's to sort out: its own page.
+constexpr const char* kBugReportUrl = gsr_online::kFork
+    ? "https://github.com/" GSR_RELEASE_REPOSITORY
+    : "https://docs.google.com/forms/d/e/"
+      "1FAIpQLScTmnmH6_BXYsYVfIKtjDsN-gLx59mv4pVjYx4ITbH2YGktBw/viewform";
 
 fs::path g_root;
 fs::path g_collection_root;

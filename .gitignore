@@ -37,10 +37,11 @@
 /.claude/
 .claude/settings.local.json
 
-# Shared artwork: only the launcher logo is public (provenance, see
-# The Broken Seal/docs/LEGAL.md).
+# Shared artwork: the launcher logo, and the cartridges scripts/draw_cartridges.py draws.
 /assets/*
 !/assets/launcher_logo.png
+!/assets/cartridge_broken_seal.png
+!/assets/cartridge_lost_age.png
 # The Ashley Edition's F1 badge (release switch -AshleyEdition, both games).
 !/assets/ashley_edition/
 

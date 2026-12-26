@@ -46,6 +46,9 @@ constexpr const char* kReleasesPage = "https://github.com/" GSR_RELEASE_REPOSITO
 constexpr const char* kReportHost = GSR_REPORT_HOST;
 constexpr const char* kReportPath = "/report";
 constexpr const char* kUserAgent = "GoldenSunLauncher";
+// A build that takes its updates from another page is a fork's: it says so
+// instead of showing the original project's message.
+constexpr bool kFork = std::string_view(GSR_RELEASE_REPOSITORY) != "Shmargus/GSRecomp";
 // Message from Jim, editable on GitHub without a release (launcher_message.txt
 // at the repository root, main branch).
 constexpr const char* kMessageHost = "raw.githubusercontent.com";
