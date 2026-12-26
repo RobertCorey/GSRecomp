@@ -79,9 +79,9 @@ def known(r):
                 djinn=struct.unpack_from("<4I", r, 0xF8), bag=struct.unpack_from("<15H", r, 0xD8))
 
 
-def lost_age(view, save, file, **more):
+def lost_age(view, clear_data, file, **more):
     """The Lost Age as the launcher starts it after the exit code of `file`."""
-    return LostAge(view, env={"GSR_SEAMLESS_GS_SAVE": save, "GSR_SEAMLESS_GS_SLOT": str(file)}, **more)
+    return LostAge(view, env={"GSR_SEAMLESS_GS_SAVE": clear_data, "GSR_SEAMLESS_GS_SLOT": str(file)}, **more)
 
 
 KEPT_COINS = 0x020004CC                                     # The Lost Age keeps The Broken Seal's coins here until the two parties meet

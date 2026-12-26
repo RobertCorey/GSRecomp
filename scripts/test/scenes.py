@@ -3,7 +3,11 @@
 Every scene is a function of (view, mark) that returns what went wrong, best nothing. mark(label, game) notes the
 game's whole memory at that moment, so that two builds or two computers can be compared (run.py compare).
 A test asks the game's memory what is true and looks at the picture only for what can be judged by itself."""
+import os
 import struct
+
+import game
+import seamless as handover
 from game import WORLD, Game, LostAge
 
 
@@ -283,6 +287,102 @@ def places(view, mark):
     return wrong
 
 
+def seamless(view, mark):
+    """Seamless Mode in The Broken Seal: nothing is different before the end, and off the credits come. On, the ending's save goes into
+    the file the player chooses, the others stay as they are, and the game ends with that file's number for the launcher; The Lost
+    Age, where it is built too, then goes on with these heroes."""
+    wrong, before = [], []
+    for options in (None, handover.ON):
+        with Game(view, options=options) as g:
+            g.new_game(skip_opening=True)
+            g.run(80, "U")
+            g.run(200)
+            before.append(g.state())
+            if options is None:
+                if handover.to_the_end(g):
+                    wrong.append("off, the ending asks to save instead of showing the credits")
+                code = handover.left(g, 600)
+                if code is not None:
+                    wrong.append(f"off, the game ended by itself with code {code}")
+    if before[0] != before[1]:
+        wrong.append(f"on, the game is another before its end: {[k for k in before[0] if before[0][k] != before[1][k]]}")
+    # File 2 is on the cartridge; file 5 in the companion file beside the save.
+    for file, down in ((2, 1), (5, 4)):
+        with Game(view, options=handover.ON) as g:
+            g.new_game(skip_opening=True)
+            handover.save_by_menu(g)
+            crowd = [(g.FLAGS, (0xFF, 0x0F)), (g.PARTY, bytes(range(4))), (g.COINS, struct.pack("<I", 54321))]
+            for i in range(4):
+                crowd += [(g.UNITS + 332 * i + 15, bytes([28 + i])), (g.UNITS + 332 * i + 0x124, struct.pack("<I", 60000 + i)),
+                          (g.UNITS + 332 * i + 0xF8, struct.pack("<I", 1 << i))]
+            g.poke(crowd + [(g.UNITS, b"Robin\0")])
+            g.run(30)
+            if not handover.to_the_end(g):
+                g.shot("seamless-end")
+                return wrong + ["the end of the game does not lead to its save screen"]
+            want = [handover.known(g.read(g.UNITS + 332 * i, 332)) for i in range(4)]
+            for k in ["A"] * 3 + ["D"] * down:
+                g.tap(k, 100)
+            g.shot(f"seamless-file-{file}")
+            code = handover.left(g, 900, "A")
+        if code != handover.LEAVES + file - 1:
+            wrong.append(f"saved in file {file}: the game ended with code {code}, not {handover.LEAVES + file - 1}")
+            continue
+        saved = handover.files(g.save_path)
+        if handover.times_saved(saved.get(1)) != 1 or handover.is_clear_data(saved[1]):
+            wrong.append(f"saved in file {file}: file 1 is no longer as it was")
+        if file == 2 and (2 not in saved or not handover.is_clear_data(saved[2])):
+            wrong.append("file 2 is no Clear Data")
+        if "tla" in game.EXE:
+            with handover.lost_age(view, g.save_path, file) as t:
+                late = handover.start_felix(t) or handover.carried(t, want, 54321) + t.complaints()
+                wrong += [f"from file {file} into The Lost Age: {w}" for w in late]
+    return wrong
+
+
+def arrival(view, mark):
+    """Seamless Mode in The Lost Age: started with The Broken Seal's Clear Data (made up here), it begins a new game with its heroes by
+    itself, only asking for the names. Its own saves stay, and the heroes are still there after a save and Continue."""
+    path = os.path.join(game.WORK, "run", "made-up-clear-data.sav")
+    handover.made_up(path, handover.HEROES, 54321, 3)
+    with open(path, "rb") as f:
+        given = f.read()
+    with LostAge(view) as g:                                # an adventure that is there already
+        g.new_game()
+        handover.save_by_menu(g)
+    earlier = g.save_path
+    wrong = []
+    with handover.lost_age(view, path, 3, save=earlier) as g:
+        wrong += handover.start_felix(g)
+        if wrong:
+            return wrong
+        wrong += handover.carried(g, handover.HEROES, 54321) + g.complaints()
+        if [u["name"] for u in g.party()] != ["Felix", "Jenna", "Sheba"]:
+            wrong.append(f"the party is {[u['name'] for u in g.party()]}")
+        mark("arrived", g)
+        for k, wait in (("ST", 90), ("A", 90), ("A", 300), ("B", 60), ("B", 60), ("B", 60)):   # the list opens on the empty file 2
+            g.tap(k, wait, 6)
+        g.shot("arrival-saved")
+    with open(path, "rb") as f:
+        if f.read() != given:
+            wrong.append("The Broken Seal's save was changed")
+    with LostAge(view, save=g.save_path) as again:           # as from the launcher the next time: Continue, file 2
+        again.run(700)
+        for k in "ST ST A A".split():                       # the title, Continue, the list
+            again.tap(k, 150, 6)
+        again.shot("arrival-list")
+        again.keys("D .*60 A .*400")
+        again.shot("arrival-continued")
+        if again.room() != WORLD:
+            return wrong + [f"file 2 does not continue: room {again.room()}"]
+        wrong += ["after Continue, " + w for w in handover.carried(again, handover.HEROES, 54321)]
+    with LostAge(view, save=g.save_path) as again:           # the earlier adventure
+        if not again.resume() or handover.known(again.read(again.UNITS, 332))["name"] != b"Isaac":
+            again.shot("arrival-earlier")
+            wrong.append("the adventure in file 1 is not what it was")
+    return wrong
+
+
 def in_lost_age(scene):
     return lambda view, mark: scene(view, mark, LostAge)
 
@@ -290,8 +390,8 @@ def in_lost_age(scene):
 NORMAL, WIDE = "240x160", ("360x240", "480x320")
 # (name, scene, view) by game.
 SCENES = {
-    "tbs": [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound)]
+    "tbs": [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound, seamless)]
          + [(f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)],
-    "tla": [("lost age places", places, NORMAL)]
+    "tla": [("lost age places", places, NORMAL), ("lost age seamless", arrival, NORMAL)]
          + [("lost age " + f.__name__, in_lost_age(f), NORMAL) for f in (fight, save, savestate, sound)]
          + [(f"lost age {n} {v}", f, v) for v in WIDE for n, f in (("places", places), ("fight", in_lost_age(fight)))]}
