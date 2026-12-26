@@ -12,6 +12,7 @@
   run.py compare A.json B.json  two reports of `game`, from two builds or computers: did both do exactly the same?
   run.py hunt rooms tbs|tla     looks for bugs nobody has reported: every room, in set-ups that must agree
   run.py fuzz run [--safe]      plays at random, saves, loads and changes the view until something breaks; keeps the presses
+  run.py original [tbs|tla]     plays beside the original ROM on an emulator and compares the memory after every frame
   run.py score [--keep]         bugs fixed with proof and rooms without a lead; says what got worse since it was last kept
   run.py diverge TEST           the first frame and address at which the two builds of `prove` part
 
@@ -212,11 +213,11 @@ def about(found):
 
 
 def main(argv):
-    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz"):
+    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original"):
         import importlib
         return importlib.import_module(argv[0]).main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz"), metavar="what")
+    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
     ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order")

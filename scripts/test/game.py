@@ -104,7 +104,7 @@ class Game:
     def __init__(self, view="240x160", save=None, env=None, args=(), exe=None, detached=False, options=None):
         w, h = view.split("x")
         self.view, self.save, self.steps = view, save, []    # .steps: all it was told to do, to do it again
-        self.given = dict(view=view, save=save, env=env, args=args)
+        self.given = dict(view=view, save=save, env=env, args=args, options=options)
         self.dir = tempfile.mkdtemp(dir=os.path.join(WORK, "run"))
         self.save_path = os.path.join(self.dir, "game.sav")
         if save:
