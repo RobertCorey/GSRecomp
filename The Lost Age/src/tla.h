@@ -10,6 +10,7 @@
 #include <string>
 
 #include "game_options.h"
+#include "../../shared_game/held_question.h"
 #include "../../shared_game/instant_text.h"
 #include "../../shared_game/save_files.h"
 
@@ -136,6 +137,8 @@ bool tla_new_game_on_entry(std::uint32_t pc);
 bool tla_new_game_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height);
 bool tla_new_game_visible();
 void tla_new_game_reset();
+gsr::HeldQuestion tla_new_game_held_question();
+void tla_new_game_take_held_question(const gsr::HeldQuestion& q);
 // The import took a Broken Seal file; `bytes` = its payload +0x30..+0x3F (the
 // run's blocks). A randomized run then goes on in this game.
 void tla_new_game_imported_run(const std::uint8_t* bytes);
