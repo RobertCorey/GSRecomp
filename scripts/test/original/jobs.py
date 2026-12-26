@@ -3,7 +3,8 @@ same job is the same play every time.
 
   rooms     enters a room by number and walks, talks, opens menus and doors for a while
   people    walks up to everybody in a room and answers whatever they say: shops, inns, healers, talks
-  battles   fights a group of enemies with a party of many levels, items, Psynergy and Djinn
+  menus     opens the menu with a whole party that has many levels, items, Psynergy and Djinn, and uses what it finds
+  battles   fights a group of enemies with such a party
   story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint"""
 import os
 import random
@@ -14,11 +15,12 @@ import game
 from .lockstep import Pair
 
 ROOMS = {"tbs": range(3, 202), "tla": range(3, 325)}
+OWN = {"tla": {312}, "tbs": set()}                         # the battle arena: the recompiled game asks its own questions there
 GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
-FRAMES = {"rooms": 2000, "people": 400, "battles": 1500, "story": 2000}
+FRAMES = {"rooms": 2000, "people": 400, "menus": 2500, "battles": 1500, "story": 2000}
 # A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
-SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("battles", 40), ("battles", 189)],
-         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("battles", 69), ("battles", 400)]}
+SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189)],
+         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400)]}
 
 
 def stretch(rng, choices, frames):
@@ -89,37 +91,57 @@ def people(pair, room, rng, frames):
                 break
 
 
-def battles(pair, group, rng, frames):
-    g, tbs, put = pair.g, pair.which == "tbs", struct.pack
-    pair.new_game(skip_opening=True)
+def party(g, rng):
+    """What to write for a whole party of many levels, each with random items, Psynergy and Djinn."""
+    tbs, put, out = g.which == "tbs", struct.pack, []
     many = 4 if tbs else 8
     order = list(range(many))
     rng.shuffle(order)
+    for i in range(many):
+        at = g.UNITS + 332 * i
+        out.append((at + 15, bytes([rng.choice([5, 20, 40, 60])])))
+        out += [(at + o, put("<h", rng.choice([400, 1500, 1900]))) for o in (0x10, 0x34, 0x38)]            # HP
+        out += [(at + o, put("<h", 900)) for o in (0x12, 0x36, 0x3A)]                                      # PP
+        out += [(at + o, put("<H", rng.choice([40, 200, 500]))) for o in (0x18, 0x1A, 0x1C, 0x3C, 0x3E, 0x40)]
+        out.append((at + 0x58, b"".join(put("<I", rng.randrange(3, 390 if tbs else 700)) for _ in range(32))))     # Psynergy
+        items = [rng.randrange(1, 60 if tbs else 100) | 0x200] + [rng.randrange(1, 268 if tbs else 460) for _ in range(14)]
+        out.append((at + 0xD8, put("<15H", *items)))
+        djinn = [0] * 4
+        djinn[i % 4] = 0x7F if tbs else rng.randrange(1 << 17)
+        count = [bin(d).count("1") for d in djinn] * 2
+        out += [(at + 0xF8, put("<8I", *djinn, *djinn)), (at + 0x118, bytes(count))]
+    return [(g.FLAGS, bytes([(1 << many) - 1])), (g.PARTY, bytes(order))], out
 
-    def party():
-        out = []
-        for i in range(many):
-            at = g.UNITS + 332 * i
-            out.append((at + 15, bytes([rng.choice([5, 20, 40, 60])])))
-            out += [(at + o, put("<h", rng.choice([400, 1500, 1900]))) for o in (0x10, 0x34, 0x38)]            # HP
-            out += [(at + o, put("<h", 900)) for o in (0x12, 0x36, 0x3A)]                                      # PP
-            out += [(at + o, put("<H", rng.choice([40, 200, 500]))) for o in (0x18, 0x1A, 0x1C, 0x3C, 0x3E, 0x40)]
-            out.append((at + 0x58, b"".join(put("<I", rng.randrange(3, 390 if tbs else 700)) for _ in range(32))))     # Psynergy
-            items = [rng.randrange(1, 60 if tbs else 100) | 0x200] + [rng.randrange(1, 268 if tbs else 460) for _ in range(14)]
-            out.append((at + 0xD8, put("<15H", *items)))
-            djinn = [0] * 4
-            djinn[i % 4] = 0x7F if tbs else rng.randrange(1 << 17)
-            count = [bin(d).count("1") for d in djinn] * 2
-            out += [(at + 0xF8, put("<8I", *djinn, *djinn)), (at + 0x118, bytes(count))]
-        return out
 
-    g.poke([(g.FLAGS, bytes([(1 << many) - 1])), (g.PARTY, bytes(order))] + party())
+def menus(pair, room, rng, frames):
+    """Items, equipment, Djinn, Psynergy and trades of a whole party, by the field menu; what is chosen is also used."""
+    g = pair.g
+    pair.new_game(skip_opening=True)
+    joined, members = party(g, rng)
+    g.poke(joined + members)
+    g.run(5)
+    g.warp(room, 1)
+    g.run(150)
+    if not pair.together():
+        return
+    keys = ["SE"] * 4 + [""] * 60
+    while len(keys) < frames:
+        keys += stretch(rng, [(.50, tap(rng, ["A"], 6, 30)), (.36, tap(rng, list("DDUULRLR"), 4, 16)), (.08, tap(rng, ["LB", "RB"], 8, 20)),
+                              (.06, tap(rng, ["B"], 6, 30))], rng.randint(200, 500)) + (["B"] * 4 + [""] * 20) * 4 + ["SE"] * 4 + [""] * 60
+    pair.play(keys[:frames])
+
+
+def battles(pair, group, rng, frames):
+    g = pair.g
+    pair.new_game(skip_opening=True)
+    joined, members = party(g, rng)
+    g.poke(joined + members)
     g.run(5)
     g.warp(game.BATTLE, group)
     if not g.until(g.battle, 400):
         return
     g.run(rng.choice([200, 300, 400]))
-    g.poke(party())                                         # the battle's start has worked the numbers out anew
+    g.poke(members)                                         # the battle's start has worked the numbers out anew
     g.run(5)
     if not pair.together():
         return
@@ -127,7 +149,7 @@ def battles(pair, group, rng, frames):
     if pair.broken:                                         # --broken: one HP less in the original, half way: an enemy's, or a hero's when the fight is over
         pair.play(keys[:frames // 2])
         hp = (g.u32(g.FOES) if g.battle() else g.UNITS) + 0x38
-        pair.o.poke([(hp, put("<h", pair.o.u32(hp) % 65536 - 1))])
+        pair.o.poke([(hp, struct.pack("<h", pair.o.u32(hp) % 65536 - 1))])
         pair.level, keys = False, keys[frames // 2:]
     pair.play(keys)
 
@@ -142,12 +164,12 @@ def story(pair, name, rng, frames):
         pair.play(["+".join(k for k, bit in game.KEYS.items() if m & bit) for m in masks] or exploring(rng, frames))
 
 
-KINDS = {f.__name__: f for f in (rooms, people, battles, story)}
+KINDS = {f.__name__: f for f in (rooms, people, menus, battles, story)}
 
 
 def names(which, kinds):
     """[(kind, number or name)] of all there is."""
-    out = [("rooms", r) for r in ROOMS[which]] + [("people", r) for r in ROOMS[which]] + [("battles", r) for r in GROUPS[which]]
+    out = [(k, r) for k in ("rooms", "people", "menus") for r in ROOMS[which] if r not in OWN[which]] + [("battles", r) for r in GROUPS[which]]
     if which == "tbs" and "story" in kinds:
         from full import checkpoints
         out += [("story", n) for n, _, _ in checkpoints.checkpoints()]

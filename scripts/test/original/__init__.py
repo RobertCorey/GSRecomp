@@ -2,7 +2,8 @@
 every frame.
 
   run.py original                             a few minutes: some rooms, talks, shops and fights of each game
-  run.py original tla rooms people battles    all of them, hours; --every 10 for each tenth, --only 44 for one
+  run.py original tla rooms people menus battles
+                                              all of them, hours; --every 10 for each tenth, --only 44 for one
   run.py original tbs story --checkpoints DIR The Broken Seal's recorded playthrough
   run.py original --broken                    does it notice? takes one HP from somebody in the original, half way through a fight
 
@@ -73,7 +74,7 @@ def one(which, kind, what, program, exe, rom, work, checkpoints, frames, picture
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="run.py original", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, battles, story")
+    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, menus, battles, story")
     ap.add_argument("--only", help="only this room, group of enemies or checkpoint")
     ap.add_argument("--every", type=int, default=1, metavar="N", help="only each Nth")
     ap.add_argument("--frames", type=int, default=0, help="how long to play each, or to talk to each person")

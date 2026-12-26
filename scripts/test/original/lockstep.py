@@ -24,6 +24,7 @@ BY_REFRESH = {"tbs": [(0x02003000, 0x02005000), (0x03000990, 0x030009B0), (0x030
                       (0x030011D4, 0x030011DC), (0x03001138, 0x0300113C), (0x03001230, 0x03001234), (0x03001158, 0x0300117C), (0x03006FC0, 0x03007800)]}
 # The list of save files: the recompiled game's has nine and its own autosave, so while it is open nothing is compared.
 FILE_BOX = {"tbs": (0x08020244, 0x080207C0), "tla": (0x08043CD8, 0x08044340)}
+QUALITY = struct.pack("<II", 0x514F4C4D, 0xFFFFFFFF ^ 0x514F4C4D)  # on the stack while its Quality of Life page, in place of Sleep, is open
 # What a save holds: story flags, coins, the party and what it carries. This must agree at any speed.
 KEPT = (0x02000040, 0x02001000)
 HARD = 0x02000045, 0x40                                    # The Lost Age's flag 0x2E, see new_game()
@@ -161,6 +162,14 @@ class Pair:
             at += 8 + size
         return out
 
+    def leave_quality(self, a):
+        """Out of the Quality of Life page by B, before a press changes anything there. True when it was open."""
+        if QUALITY not in a[index(self.sp_g & ~3):index(0x03007F00)] or self.sp_g < 0x03006000:
+            return False
+        for i in range(40):
+            self.g.run(1, "B" * (i % 20 < 4))
+        return True
+
     def file_box(self, a):
         """Is the list of save files open in the recompiled game: is its routine among those that wait on the stack?"""
         low, high = FILE_BOX[self.which]
@@ -211,7 +220,7 @@ class Pair:
         a = self.ram(self.g)
         if self.early:
             return []
-        if self.file_box(a):
+        if self.file_box(a) or self.leave_quality(a):
             self.boxed = True
             return []
         if self.boxed:
