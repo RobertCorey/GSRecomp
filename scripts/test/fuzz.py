@@ -1,11 +1,13 @@
 """Plays at random until something breaks: presses, savestates saved and loaded, other view sizes, the power cut, all at random
 moments and from many places of the story. Everything a run did is written down, so it can be played again and cut short.
 
-  run.py fuzz run [tbs] [tla] [--minutes N] [--jobs N] [--seed N] [--checkpoints DIR] [--safe]     play, collect failures
+  run.py fuzz run [tbs] [tla] [--minutes N] [--jobs N] [--seed N] [--checkpoints DIR] [--safe] [--modes]     play, collect failures
   run.py fuzz again FILE [--safe]         play a failure's file again and say what it does now
   run.py fuzz shrink FILE [--safe]        make its file as short as it can be while it still fails the same way
   run.py fuzz list                        what was found so far
 
+--modes gives every run a new game's random choices: random Psynergy, treasure, Djinn, equipment, Challenge Mode;
+also experience and random items, so that what these change is used.
 --safe uses a build that checks every memory access and calculation of our own code (AddressSanitizer and UBSan), which finds
 damage that does not stop the game. Rooms entered by number are marked `crafted`: reach a failure from there by playing, or show
 that its cause does not depend on it, before you call it a bug."""
@@ -67,6 +69,41 @@ def plan(which, seed, points):
             # The menu's flag stays set until a menu was open once.
             out["steps"].append(["run", [["SE", 4], ["", 60], ["B", 4], ["", 60]]])
             out["steps"].append(["warp", r.randint(*ROOMS[which]), r.choice((0, 1, 1, 1, 2, 3, 4))])
+    return out
+
+
+def modes(which, r):
+    """What a new game's questions leave in the save data, chosen at random: random Psynergy, treasure, shops, coins, Djinn and
+    scaled enemies (random_psynergy_format.h), shuffled weapons and armor (random_weapons_format.h), now and then a Challenge Mode
+    party (challenge_format.h)."""
+    def sealed(b):
+        check = 0x5A
+        for x in b:
+            check ^= x
+        return bytes(b + [check])
+    seed = r.randrange(1, 1 << 25)
+    low = [seed & 255, seed >> 8 & 255, seed >> 16 & 255]
+    out = [(0x02000030, sealed(low + [seed >> 24 | r.randrange(4) << 1, ord("R"), 7 | r.randrange(16) << 4, r.randrange(256)]))]
+    if r.random() < 0.6:
+        out.append((0x02000038, sealed(low + [seed >> 24, ord("W"), 1, r.randrange(1, 8)])))
+    if r.random() < 0.25:
+        picks = r.sample(range(4 if which == "tbs" else 8), r.randint(1, 4))
+        picks += [15] * (4 - len(picks))
+        out.append((0x02000028, sealed([0xC0 | sum(x < 15 for x in picks), picks[0] << 4 | picks[1], picks[2] << 4 | picks[3]])))
+    return out
+
+
+def gifts(g, r):
+    """For runs with modes: experience for many levels in the next won battle, and random items where a hero carries none. New
+    levels and equipment are what makes the modes draw."""
+    out = []
+    for i in g.members():
+        at = g.UNITS + 332 * i
+        out.append((at + 0x124, r.choice((400, 5000, 80000, 900000)).to_bytes(4, "little")))
+        bag = [int.from_bytes(g.read(at + 0xD8 + 2 * n, 2), "little") for n in range(15)]
+        free = [n for n, v in enumerate(bag) if not v]
+        for n in free[:r.randint(0, len(free))]:
+            out.append((at + 0xD8 + 2 * n, r.randrange(1, 268 if g.__class__ is game.Game else 460).to_bytes(2, "little")))
     return out
 
 
@@ -224,6 +261,11 @@ class Run:
             self.twice(step[1], step[2])
         elif what == "strong":
             self.watched(g.strengthen)
+        elif what == "modes":
+            self.watched(g.poke, [(at, bytes.fromhex(b)) for at, b in step[1]])
+        elif what == "gifts":
+            self.watched(g.poke, gifts(g, random.Random(step[1])))
+            self.watched(g.strengthen)
         self.look()
 
     def twice(self, keys, copy):
@@ -346,7 +388,10 @@ def many(a, found):
                 which = sorted(found)[seed % len(found)]
             r = random.Random(seed * 7919 + 1)
             folder = f"{game.WORK}/fuzz-{seed}"
-            one = Run(plan(which, seed, points if which == "tbs" else []), exes[which], folder)
+            p = plan(which, seed, points if which == "tbs" else [])
+            if a.modes:
+                p["steps"][:0] = [["modes", [[at, b.hex()] for at, b in modes(which, random.Random(seed))]], ["gifts", seed]]
+            one = Run(p, exes[which], folder)
             try:
                 what = one.play(r, a.frames)
             except Exception as e:                          # a fault of this file, or a place it cannot handle
@@ -446,6 +491,7 @@ def main(argv):
     ap.add_argument("--rom", action="append", default=[])
     ap.add_argument("--checkpoints", default="")
     ap.add_argument("--safe", action="store_true")
+    ap.add_argument("--modes", action="store_true")
     ap.add_argument("--exe", help="for again and shrink: this program")
     ap.add_argument("--work", default=os.path.join(build.OUT, "fuzz-work"))
     a = ap.parse_args(argv)
