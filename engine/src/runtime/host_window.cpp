@@ -511,6 +511,7 @@ struct Backend {
     uint16_t       menu_held_keys = 0; // menu presses wait for release before gameplay
     uint16_t       tapped_keys = 0;    // just pressed, even if already let go (see pump())
     uint64_t       tapped_frame = 0;   // the guest frame of that press
+    bool           guest_paused = false;
     SDL_GameController* pad = nullptr;    // first attached controller
     int            pad_bind[10];          // SDL_GameControllerButton per bit
     int            pad_bind_alt[10] = {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
@@ -2855,6 +2856,7 @@ void HostWindow::set_turbo_audio_muted(bool on) {
 void HostWindow::set_local_music_paused(bool paused) {
     if (!open_ || !impl_) return;
     auto* b = static_cast<Backend*>(impl_);
+    b->guest_paused = paused;
     b->local_music.set_host_paused(paused);
 }
 
@@ -4103,7 +4105,10 @@ HostWindow::Events HostWindow::pump() {
         if (fire_phase && hotkey_held(b, b->hotkeys[HK_AUTOFIRE_B], ks))
             keys &= static_cast<uint16_t>(~(1u << 1));
     }
-    if (b->cfg.guest_frame - b->tapped_frame > 1u) b->tapped_keys = 0;
+    // Nothing is kept for after a pause, and a key read as down needs no help:
+    // holding it longer would join the presses of a turbo button.
+    if (b->guest_paused || b->cfg.guest_frame - b->tapped_frame > 1u) b->tapped_keys = 0;
+    b->tapped_keys &= keys;
     keys &= static_cast<uint16_t>(~b->tapped_keys);
     // In particular, closing with controller B must not also cancel in-game.
     ev.host_keyinput = keys;
