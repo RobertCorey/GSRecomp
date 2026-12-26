@@ -70,6 +70,12 @@ struct FieldGameProfile {
     // Kolima's flooded copy of the area on some rows (row_split_vertical,
     // split_row_offset, u_split_*).
     bool kolima_split_rows = false;
+    // The rooms rows that flood changes, in room pixels: the game draws the
+    // other state from `top` on and shows it on its lines 0..52, which end
+    // at `end` with the camera where the console has it. A larger view keeps
+    // its camera higher, so its lines do not fit (u_split_end).
+    int split_rows_top = 0;
+    int split_rows_end = 0;
     // Lamakan's heat haze: scroll rows mirrored into the margins and the
     // haze_above room lookup (u_haze_room, u_haze_mirror).
     bool lamakan_haze = false;

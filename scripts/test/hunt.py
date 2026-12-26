@@ -30,9 +30,10 @@ FOLDER = os.path.join(build.OUT, "hunt")
 SETUPS = {"console": ("240x160", dict(GSR_GPU_FIELD="0", GSR_GPU_FIELD_ONLY="0", GSR_GPU_FIELD_WIDE="0")),
           "card": ("240x160", {}), "tall": ("360x240", {}), "wide": ("480x320", {})}
 ROOMS = {"tbs": "3-201", "tla": "3-324"}
-# The part of the console's fast memory below the interrupts' stack pointer. What an interrupt left there means nothing to the game,
-# and it differs between two runs of the same set-up when the computer is busy.
-LEFTOVER = range(0x7F00, 0x7FA0)
+# The console's stacks in its fast memory: the interrupts' and, below 0x7F00 down to the stack pointer, the game's own part that is
+# free. What was left there means nothing to the game. It depends on where an interrupt fell, and that differs between two runs of
+# the same set-up when the computer is busy.
+INTERRUPTS, STACK = range(0x7F00, 0x7FA0), 0x7800
 CLASSES = {"tbs": game.Game, "tla": game.LostAge}
 # After entering: (label, presses). The menu is SELECT.
 MOMENTS = (("in", ""), ("moved", "D*24 R*24 U*24 L*12 .*30"), ("menu", "SE*4 .*60"), ("back", "B*4 .*60"))
@@ -79,7 +80,8 @@ def visit(which, setup, rooms, entrance, work, exe, rom):
                 if setup in ("console", "card"):
                     out[label + "-iwram"] = np.frombuffer(b"".join(g.read(0x03000000 + k, 0x1000) for k in range(0, 0x8000, 0x1000)), np.uint8)
                 out[label] = np.stack(near) if setup == "console" else near[1]
-                facts[label] = dict(room=g.room(), hero=g.hero(), mode=g.mode(), hash={k: v for k, v in g.state().items() if k != "picture"})
+                facts[label] = dict(room=g.room(), hero=g.hero(), mode=g.mode(), hash={k: v for k, v in g.state().items() if k != "picture"},
+                                    sp=g.c(cmd="registers")["r13"] & 0x7FFF)
             text = g.log()
             facts["log"] = [l for l in g.complaints() if l in text[heard:]]
         except Exception as e:                              # it stopped: the next room gets a new copy
@@ -181,7 +183,7 @@ def one_room(work, room):
                 differ = [k for k in want["hash"] if want["hash"][k] != have["hash"].get(k)]
                 if differ == ["iwram"]:
                     at = np.flatnonzero(pictures["console"][label + "-iwram"] != pictures[s][label + "-iwram"])
-                    at = [int(a) for a in at if a not in LEFTOVER]
+                    at = [int(a) for a in at if a not in INTERRUPTS and not STACK <= a < min(want["sp"], have["sp"])]
                     differ = [f"iwram at {', '.join(f'0x{0x03000000 + a:08X}' for a in at[:4])}, {len(at)} bytes"] if at else []
                 if differ:
                     out.append((50000, f"{label}, card: memory differs: {', '.join(differ)}"))

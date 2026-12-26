@@ -47,6 +47,17 @@ differ and the function that was running.
 A failed check leaves its presses, picture, facts, log and a savestate in `build/tests/work/out`.
 `run.py play start --from "NAME"` goes on from there.
 
+## Looking for bugs nobody has reported
+
+`run.py hunt rooms tbs` (and `tla`) enters every room of a game in four set-ups: the console's view drawn by the processor, the same
+view drawn by the graphics card, and the two larger views. They have to agree. Where they do not is a lead, largest first, in
+`leads.txt`; `hunt sheet tla 33` puts the pictures of one room side by side. Many leads are no bug: read `hunt-log.md` first, it lists
+them, what each round found, and what was tried in vain.
+
+A round is: take a lead, write a file in `bugs/` that fails, repair it, then `game`, `prove`, `hunt rooms` for both games and `score`.
+`score` compares with `ledger.json` and refuses a round that makes any room worse, drops a check, or empties a picture;
+`score --keep` writes the new state down.
+
 ## Why tests can be shared though ROMs cannot
 
 A test is a list of button presses and what must be true afterwards. The same presses give the same game, down to the last byte of

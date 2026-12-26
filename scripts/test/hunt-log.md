@@ -50,6 +50,14 @@ game cuts line by line, and only on the console's 160 lines. With Isaac outside 
 view already knew the door's window of that kind (effect 9), but not the cave's (effect 77, taller and 8 pixels lower).
 `bugs/lamp_light.py`.
 
+**8. Kolima's pond while it drains** (The Broken Seal, map 43, Extra Wide). The game swaps the pond line by line on the console's first
+53 lines, counting on the camera to stand at 320. Extra Wide holds it at 272, so other rows of the room, some never drawn, showed up
+in the middle of the picture. The changing layers now come from the room's map, and the lines run up from the pond's last row.
+`bugs/pond_drain.py`: 33 of 180 lines showed something else, now none.
+
+**9. Tret Tree's see-through circle** (The Broken Seal, map 46, Extra Wide; upstream issue 54). No bug left: at 16 places all over the
+tree the circle is whole and around the leader.
+
 ## What the finder reports that is no bug
 
 - Text boxes, the menu and the money window stand elsewhere in the wide views. That is meant.
@@ -57,11 +65,12 @@ view already knew the door's window of that kind (effect 9), but not the cave's 
 - Animated water one step apart, and a walk that starts one frame later.
 - Pictures of the curtains look grey in some viewers. The colours are right; single lines of colour do not survive a JPEG.
 - One frame of bright pixels in The Lost Age 98, 289, 291, 296 and The Broken Seal 16: glittering water and driven snow.
-- The Lost Age 161: one byte of leftover stack (0x03007F9C) differs, also between two runs of the same set-up.
+- What was left on the stacks (0x03007800 up to the stack pointer, and the interrupts' own) differs, also between two runs of the same
+  set-up when the computer is busy. The finder leaves it out.
 - The Lost Age 275 with a striped patch in the black: the door's curtain, just starting.
 - Room 201 of The Broken Seal stops with a BIOS address in every set-up. It is not a real room.
 
 ## Leads not followed yet
 
 - The Lost Age 99, 106, 156, 163, 303: after the same presses, text in one view and none yet in another.
-- The Broken Seal: the pond in Kolima Forest while it drains (its scenery does not follow in wide views).
+- Neither game's battles, menus and cutscenes are in the sweep yet, nor rooms entered by their second door.
