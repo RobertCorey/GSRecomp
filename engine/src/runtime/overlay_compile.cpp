@@ -9,6 +9,7 @@
 
 #include "overlay_emit.h"   // emit_overlay_c
 #include "crc32.h"          // gba::crc32
+#include "file_replace.h"   // gba::replace_file
 
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -107,6 +108,37 @@ bool write_pic_metadata(const fs::path& path, uint32_t pc, bool thumb,
     }
     if (!ok) fs::remove(tmp, ec);
     return ok;
+}
+
+// A library left half written by a power cut or a full disk must not reach the system's loader: Linux ends the program on its
+// missing pages, macOS on a page that does not match its signature, and then at every start. Its size and checksum are therefore
+// kept beside it as "<library>.sum", and only a library that matches is loaded.
+std::string library_sum(const fs::path& path) {
+    std::FILE* f = std::fopen(path.string().c_str(), "rb");
+    if (!f) return {};
+    std::vector<uint8_t> bytes;
+    uint8_t part[16384];
+    std::size_t n = 0;
+    while ((n = std::fread(part, 1, sizeof(part), f)) > 0) bytes.insert(bytes.end(), part, part + n);
+    const bool ok = std::ferror(f) == 0;
+    std::fclose(f);
+    if (!ok || bytes.empty()) return {};
+    char text[40];
+    std::snprintf(text, sizeof(text), "%zu %08X\n", bytes.size(), gba::crc32(bytes.data(), bytes.size()));
+    return text;
+}
+
+fs::path sum_path(const fs::path& library) { return library.string() + ".sum"; }
+
+bool library_whole(const fs::path& library) {
+    const std::string now = library_sum(library);
+    if (now.empty()) return false;
+    std::FILE* f = std::fopen(sum_path(library).string().c_str(), "rb");
+    if (!f) return false;
+    char text[40] = {};
+    const std::size_t n = std::fread(text, 1, sizeof(text) - 1, f);
+    std::fclose(f);
+    return now == std::string(text, n);
 }
 
 // Directory of the running executable, for locating release-bundled assets (the
@@ -513,6 +545,17 @@ bool overlay_compile_one(const OverlayWorkItem& w,
 #endif
 
     std::error_code ec;
+    if (fs::exists(dll, ec) && !library_whole(dll)) {
+        if (!compile_if_missing) {
+            if (err) *err = "damaged library " + dll.string();
+            return false;
+        }
+        fs::remove(dll, ec);  // made anew below
+        if (ec) {
+            if (err) *err = "cannot replace damaged library " + dll.string() + ": " + ec.message();
+            return false;
+        }
+    }
     if (!fs::exists(dll, ec)) {
         if (!compile_if_missing) {
             // Warm-scan, load-only: not on disk → let it heal at runtime.
@@ -629,6 +672,8 @@ bool overlay_compile_one(const OverlayWorkItem& w,
             fs::remove(dlltmp, ec);
             return false;
         }
+        const std::string sum = library_sum(dlltmp);
+        gba::replace_file(sum_path(dll), sum.data(), sum.size(), nullptr);  // without it the library is made again next time
         // Atomic publish: only a fully-linked DLL ever appears at the final path.
         fs::rename(dlltmp, dll, ec);
         if (ec) {
@@ -684,6 +729,10 @@ bool overlay_load_cached(const std::string& dll_path, uint32_t pc, bool thumb,
                          uint32_t crc, uint32_t end,
                          const GbaOverlayCallbacks* cb,
                          OverlayCompiled* out, std::string* err) {
+    if (!library_whole(dll_path)) {
+        if (err) *err = "damaged library " + dll_path;
+        return false;
+    }
     void* module = nullptr;
     void (*fn)(void) = nullptr;
     if (!load_and_resolve(dll_path, pc, cb, &module, &fn, err)) {
