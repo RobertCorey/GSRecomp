@@ -425,6 +425,45 @@ void continue_bolt(const EffectSpark& stamp, const std::uint8_t* pixels,
     stamp_spark_expanding(&g_history, more, pixels, count);
 }
 
+// Twin Shear's two blades are pictures of half the console's screen, one over
+// the other, cut off straight at its sides. Beside it each edge column goes on
+// outwards, moving up or down as the last columns inside do.
+void continue_blades(const EffectSpark& stamp, const std::uint8_t* pixels,
+                     std::size_t count) {
+    constexpr int kWidth = 120, kHeight = 60, kFurther = 72, kBack = 8;
+    if (stamp.width != kWidth || stamp.height != kHeight || stamp.x != kWidth / 2 ||
+        count < std::size_t(kWidth) * kHeight) return;
+    for (const int out : {-1, 1}) {
+        const int edge = out < 0 ? 0 : kWidth - 1;
+        const auto lit = [&](int x, int y) {
+            return y >= 0 && y < kHeight && pixels[y * kWidth + x] != 0;
+        };
+        int slope = 0, best = kHeight + 1, any = 0;  // rows in kBack columns
+        for (int i = 0; i <= 2 * kBack; ++i) {
+            const int s = i % 2 ? (i + 1) / 2 : -i / 2;  // the flattest first
+            int off = 0;
+            for (int y = std::max(0, -s); y < kHeight - std::max(0, s); ++y)
+                off += lit(edge, y) != lit(edge - out * kBack, y + s);
+            if (off < best) best = off, slope = -s;
+        }
+        for (int y = 0; y < kHeight; ++y) any += lit(edge, y);
+        if (!any) continue;
+        std::vector<std::uint8_t> more(std::size_t(kFurther) * kHeight, 0);
+        for (int k = 1; k <= kFurther; ++k) {
+            const int x = out < 0 ? kFurther - k : k - 1;
+            for (int y = 0; y < kHeight; ++y) {
+                const int from = y - slope * k / kBack;
+                if (from >= 0 && from < kHeight)
+                    more[std::size_t(y) * kFurther + x] = pixels[from * kWidth + edge];
+            }
+        }
+        EffectSpark side = stamp;
+        side.width = kFurther;
+        side.x += (stamp.flip_x ? -out : out) * (kWidth + kFurther) / 2;
+        stamp_spark_expanding(&g_history, side, more.data(), more.size());
+    }
+}
+
 // Daedalus's rockets stop dead once they are off the screen, and go on
 // smoking: every frame another puff on the same spot, where the console never
 // showed it. In a wider view a column of smoke stood there until the summon
@@ -520,6 +559,7 @@ void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
     continue_row(stamp, pc, art, pixels, static_cast<std::size_t>(count), frame);
     continue_beam(stamp, pc, art, pixels, static_cast<std::size_t>(count), frame);
     continue_bolt(stamp, pixels, static_cast<std::size_t>(count));
+    continue_blades(stamp, pixels, static_cast<std::size_t>(count));
     g_counts.max_width = std::max(g_counts.max_width, stamp.width);
     g_counts.max_height = std::max(g_counts.max_height, stamp.height);
 }

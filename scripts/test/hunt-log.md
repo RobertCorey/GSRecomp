@@ -113,7 +113,10 @@ runs on into the same routine, and the capture took both for a call: beside the 
 blank tiles after it were mirrored with it. All three: `bugs/monster_fire.py`. Found by giving every monster's attacks to the foes of one fight
 (enemy id at +0x128 in The Broken Seal, +0x14A in The Lost Age, with plenty of PP, or they only hit).
 
-**Open:** Twin Shear and Poison Flow end where their picture ends; in Tornado a trail stays a few frames longer beside the console's picture.
+**24. Twin Shear cut off at both sides** (The Lost Age, wide views). The blades are pictures of half the console's screen each; beside it
+their edge columns go on outwards, at the slope they have there. `bugs/twin_shear.py`.
+
+**Open:** Poison Flow ends where its picture ends; in Tornado a trail stays a few frames longer beside the console's picture.
 
 **Looked at without a find:** every Psynergy (349), the attacks of every monster of both games (164 and 378), cast in Extra Wide and measured for
 cut edges; 28 casts of Psynergy outside fights beside the console's picture.
