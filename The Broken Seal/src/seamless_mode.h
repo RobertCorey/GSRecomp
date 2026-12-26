@@ -26,8 +26,10 @@
 //               0x0801F818 copies it into the save's header (+0x31).
 //
 // Room 1 entrance 2 is the ending save screen. At the save-end call from
-// 0x080208AE (return 0x080208B2), r8 is zero only after successful writes;
-// failures/cancellation are negative.
+// 0x080208AE (return 0x080208B2), r8 is negative after a failed write or B in
+// the file list. It is zero after a successful write, and also after No to
+// "OK to save over this file?" (0x08020842), which writes nothing and leaves
+// the slot as it was. Only the way to a write calls 0x0801F818 (0x0802086A).
 namespace gsr::seamless {
 
 const std::uint32_t kRoomCodeLoadPc = gs::rom(0x0808AB48u);
@@ -42,6 +44,12 @@ constexpr std::uint16_t kSaveEntrance = 2u;
 
 const std::uint32_t kSaveEndPc = gs::rom(0x08005CF8u);
 const std::uint32_t kSaveReturnPc = gs::rom(0x080208B2u);
+const std::uint32_t kSaveHeaderPc = gs::rom(0x0801F818u);
+// Whether `lr` returns into the save screen's routine, before its end. The
+// Autosave and another screen build a header too.
+inline bool in_save_screen(std::uint32_t lr) {
+    return (lr & ~1u) < kSaveReturnPc && (lr & ~1u) >= kSaveReturnPc - 0xEEu;
+}
 constexpr std::uint32_t kCurrentSlotAddr = 0x02002004u;  // u16
 
 // The new-game question, shown after "Hard Mode?" in the same window.
