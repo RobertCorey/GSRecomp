@@ -36,6 +36,7 @@
 #include "tla_rom_version.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -502,6 +503,18 @@ Box visible_canvas(gba::GbaBus* bus) {
     return box;
 }
 
+// The box around a triangle's corners.
+void measure(Triangle& t, const std::array<u32, 256>& corner) {
+    t.x0 = t.y0 = 0x7FFF;
+    t.x1 = t.y1 = -0x8000;
+    for (int k = 0; k < 3; ++k) {
+        const u32 at = corner[(t.words[0] >> (k * 8)) & 0xFFu];
+        const int x = static_cast<std::int16_t>(at), y = static_cast<std::int16_t>(at >> 16);
+        t.x0 = std::min(t.x0, x); t.x1 = std::max(t.x1, x);
+        t.y0 = std::min(t.y0, y); t.y1 = std::max(t.y1, y);
+    }
+}
+
 // The listed triangles (`stride` bytes each; the list ends where the corner
 // indices are 0) with their corners' boxes; `corner` gets the corner words by
 // index. `colours`: the flat routines' byte per listed triangle, 0 for the
@@ -517,19 +530,13 @@ std::vector<Triangle> read_triangles(gba::GbaBus* bus, u32 list, u32 stride,
             t.words[k] = bus->read32(list + u32(n_tri) * stride + k * 4u);
         if ((t.words[0] << 8) == 0u) break;
         if (colours) t.colour = bus->read8(colours + u32(n_tri));
-        t.x0 = t.y0 = 0x7FFF;
-        t.x1 = t.y1 = -0x8000;
         for (int k = 0; k < 3; ++k) {
             const u32 i = (t.words[0] >> (k * 8)) & 0xFFu;
-            if (!have[i]) {
-                corner[i] = bus->read32(corners + i * 8u);
-                have[i] = true;
-            }
-            const int x = static_cast<std::int16_t>(corner[i]);
-            const int y = static_cast<std::int16_t>(corner[i] >> 16);
-            t.x0 = std::min(t.x0, x); t.x1 = std::max(t.x1, x);
-            t.y0 = std::min(t.y0, y); t.y1 = std::max(t.y1, y);
+            if (have[i]) continue;
+            corner[i] = bus->read32(corners + i * 8u);
+            have[i] = true;
         }
+        measure(t, corner);
         triangles.push_back(t);
     }
     return triangles;
@@ -588,6 +595,75 @@ void paint_squares(const Box& seen, u32 canvas, const std::vector<Triangle>& tri
         }
 }
 
+// Poison Flow's stream is a strip of 32 pieces that starts at the caster and
+// ends 250 pixels away, always past the console's edge but not past a wider
+// view's: there it stopped in a straight cut. It goes on here.
+//
+// The game lays the strip's rows out anew each tick, as signed bytes (x, y, z,
+// one unused) two corners a row, 0x1000 bytes before the projected ones. Row
+// j lies at x = -3j. Its middle is a wave, 64 rows long, that swings 64 from
+// row 16 on; its half width is 2j + 4. From row 30 on that can pass 127, and
+// the byte wraps: the last pieces fold over, again only past the console's
+// edge. So the rows from 30 on are laid out here without the bytes' limit.
+// No other effect's strip has these rows.
+constexpr int kStreamPieces = 32, kStreamGoodRows = 30, kStreamRows = 81;
+void continue_stream(gba::GbaBus* bus, u32 corners, std::vector<Triangle>& triangles,
+                     std::array<u32, 256>& corner) {
+    if (triangles.size() != kStreamPieces * 2 || corners < 0x02001000u ||
+        corners >= 0x02040000u)
+        return;
+    std::array<double, kStreamPieces + 1> wave{};
+    for (int j = 0; j <= kStreamPieces; ++j) {
+        const u32 low = bus->read32(corners - 0x1000u + u32(j) * 8u);
+        const u32 high = bus->read32(corners - 0x1000u + u32(j) * 8u + 4u);
+        const int half = 2 * j + 4;
+        const auto y = [](u32 v) { return int((v >> 8) & 0xFFu); };
+        if (std::int8_t(low) != -3 * j || std::int8_t(high) != -3 * j ||
+            ((low | high) & 0xFF0000u) || ((y(high) - y(low) - 2 * half) & 0xFF))
+            return;
+        // The game rounds down: half a unit more on average.
+        wave[j] = std::int8_t(y(low) + half) + 0.5;
+    }
+    for (int k = 0; k < kStreamPieces; ++k)
+        if ((triangles[k * 2].words[0] & 0xFFFFFFu) != u32(k * 0x020202 + 0x020100) ||
+            (triangles[k * 2 + 1].words[0] & 0xFFFFFFu) != u32(k * 0x020202 + 0x020301))
+            return;
+    // The projection is flat: a place on the canvas is origin + x * along +
+    // y * across. Two rows far apart, without the wave, give all three.
+    struct Place { double x, y; };
+    const auto at = [&](int i) {
+        return Place{double(std::int16_t(corner[i])), double(std::int16_t(corner[i] >> 16))};
+    };
+    constexpr int kNear = 2, kFar = 28;
+    const Place a = at(kFar * 2), b = at(kFar * 2 + 1);
+    const double width = 2.0 * (2 * kFar + 4);
+    const Place across{(b.x - a.x) / width, (b.y - a.y) / width};
+    const auto spine = [&](int j) {
+        const Place p = at(j * 2), q = at(j * 2 + 1);
+        return Place{(p.x + q.x) / 2 - wave[j] * across.x, (p.y + q.y) / 2 - wave[j] * across.y};
+    };
+    const Place from = spine(kNear), to = spine(kFar);
+    const Place row{(to.x - from.x) / (kFar - kNear), (to.y - from.y) / (kFar - kNear)};
+    constexpr double kTurn = 6.283185307179586 / 64;
+    for (int j = kStreamGoodRows; j < kStreamRows; ++j) {
+        const double middle = wave[16] * std::sin(j * kTurn) - wave[32] * std::cos(j * kTurn);
+        for (int side = 0; side < 2; ++side) {
+            const double y = middle + (side ? 1 : -1) * (2 * j + 4);
+            const long px = std::lround(from.x + (j - kNear) * row.x + y * across.x);
+            const long py = std::lround(from.y + (j - kNear) * row.y + y * across.y);
+            corner[j * 2 + side] = (u32(py) << 16) | (u32(px) & 0xFFFFu);
+        }
+    }
+    // The texture repeats after 32 pieces.
+    for (int k = kStreamPieces; k < kStreamRows - 1; ++k)
+        for (int half = 0; half < 2; ++half) {
+            Triangle t = triangles[(k % kStreamPieces) * 2 + half];
+            t.words[0] += u32(k / kStreamPieces) * 0x404040u;
+            triangles.push_back(t);
+        }
+    for (Triangle& t : triangles) measure(t, corner);
+}
+
 // The mesh routine was entered: paint its triangles into the margin squares.
 // Kept out of tla_spell_mesh_on_entry, which runs on every guest function
 // entry: this body's ~35 KB of locals made the entry hook probe ~9 stack
@@ -616,9 +692,9 @@ __attribute__((noinline)) void paint_mesh_margins(gba::GbaBus* bus, u32 pc) {
                   bus->read32(base + 0x108u + (load & 0xFFFu)) & ~1u,
                   texels.data()};
     std::array<u32, 256> corner{};
-    const std::vector<Triangle> triangles =
-        read_triangles(bus, list, 12u, corners, 0u, corner);
+    std::vector<Triangle> triangles = read_triangles(bus, list, 12u, corners, 0u, corner);
     if (triangles.empty()) return;
+    continue_stream(bus, corners, triangles, corner);
     paint_squares(seen, canvas, triangles, corner,
                   [&](const std::vector<const Triangle*>& chosen,
                       const std::array<u32, 256>& moved, std::uint8_t* out) {
