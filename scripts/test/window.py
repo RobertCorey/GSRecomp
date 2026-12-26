@@ -165,9 +165,11 @@ def keyboard(p):
 
 def quick(h, down, up):
     """Pressed and let go within one frame: does the game notice?"""
-    h.s.sendall(f"{down}\n{up}\nwatch {hands.HELD[h.which]} 120\n".encode())
+    presses(h)
+    h.s.sendall(f"{down}\n{up}\n".encode())
     h.f.readline(), h.f.readline()
-    return bool(int(h.f.readline().split()[1]) & 0x3FF)
+    time.sleep(0.12)
+    return presses(h) > 0  # counted all along: when the second line is answered, the game may have read both already
 
 
 def presses(h):
