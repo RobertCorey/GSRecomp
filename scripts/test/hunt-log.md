@@ -121,6 +121,11 @@ any instruction and goes on from there later. In a function without an entry at 
 healed copy, and neither asks the game's hooks, so one of the game's own letters came through. The recompiler now lets every function with
 a hooked instruction be resumed anywhere, in both games. `bugs/autosave_row.py`, and a case in `function_finder_tests`.
 
+**26. Holes in the summons** (The Lost Age, wide views). The rule of 16 against smoke that stands still beside the console's picture took
+everything that appeared there and rested for four frames: the wing of Eclipse's dragon and a piece of Azul's neck were cut off, and Flora's
+petals flickered or hung in the air. Now a thing must have been seen running first; small ones that wait at the edge stay out until they
+move. A reviewer doubted the rule; comparing all 29 summons with and without it showed what it hid. `bugs/summon_wing.py`.
+
 **Open:** Poison Flow ends where its picture ends; in Tornado a trail stays a few frames longer beside the console's picture.
 
 **Looked at without a find:** every Psynergy (349), the attacks of every monster of both games (164 and 378), cast in Extra Wide and measured for

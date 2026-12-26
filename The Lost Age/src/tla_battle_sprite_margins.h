@@ -9,8 +9,8 @@
 
 #include "field_scene.h"
 
-// Sprites that lie off the console's screen in a battle, as they were in the
-// frame before.
+// Sprites that lie off the console's screen in a battle, and small ones on it,
+// as they were in the frame before.
 struct TlaBattleRest {
     struct Sprite {
         int x, y, width, height, tile;
@@ -28,12 +28,14 @@ struct TlaBattleRest {
 // His rockets stop dead once they are off the screen, since the game has no
 // more use for them, and three puffs of smoke stood in the left margin until
 // the summon was over. A sprite that ran there and has stopped is left out.
-// Those that drift are kept (Azul, who slows down beside the screen), and the
-// fighters too: a close camera leaves them standing off the screen.
+// Those that drift are kept (Azul, who slows down beside the screen), and so
+// is what is large and was never seen running: the wing of Eclipse's dragon,
+// or a fighter whom a close camera leaves standing off the screen.
 inline void tla_battle_sprite_margins(gsr::FieldScene& scene,
                                       gsr::SceneMargins& margins,
                                       TlaBattleRest* rest) {
-    constexpr int kStill = 4, kRow = 9;
+    constexpr int kStill = 12, kRow = 9;
+    constexpr int kRun = 24;  // a step; the pieces of a large figure lie 32 apart
     if (scene.video_mode != 1) {
         if (rest) rest->sprites.clear();
         return;
@@ -67,28 +69,42 @@ inline void tla_battle_sprite_margins(gsr::FieldScene& scene,
     for (int slot = 0; slot < gsr::FieldScene::kObjects; ++slot) {
         auto& o = scene.objects[slot];
         if (!o.present || o.parked || o.window || o.affine ||
-            margins.object_repeat[slot][0] != 0 ||
-            (o.x + o.width > 0 && o.x < 240 && o.y + o.height > 0 && o.y < 160))
-            continue;
+            margins.object_repeat[slot][0] != 0) continue;
+        const bool shown = o.x + o.width > 0 && o.x < 240 &&
+                           o.y + o.height > 0 && o.y < 160;
+        const bool small = std::max(o.width, o.height) <= 16;
+        // A petal may stop with its first step off the screen. Of anything
+        // larger that might be the camera's move and not its own.
+        if (shown && !small) continue;
         TlaBattleRest::Sprite s{o.x, o.y, o.width, o.height,
-                                static_cast<int>(o.tile), 0, true};
+                                static_cast<int>(o.tile), 0, false};
+        // The one it was in the frame before: the nearest of its size. The
+        // picture may be another, since petals and bats turn as they fly.
+        const TlaBattleRest::Sprite* was = nullptr;
+        int moved = kRun + 1;
         for (const auto& p : rest->sprites) {
-            if (p.tile != s.tile || p.width != s.width || p.height != s.height) continue;
-            const int moved = std::max(std::abs(p.x - s.x), std::abs(p.y - s.y));
-            if (moved == 0) {
-                s.still = p.still + (next ? 1 : 0);
-                s.stopped = p.stopped;
-                break;
-            }
+            if (p.width != s.width || p.height != s.height) continue;
+            const int far = std::max(std::abs(p.x - s.x), std::abs(p.y - s.y));
+            if (far > moved || (far == moved && (!was || p.tile != s.tile))) continue;
+            moved = far;
+            was = &p;
+        }
+        if (!was) {
+            // Petals and bats wait their turn just off the screen.
+            if (small && !shown) s.still = kStill, s.stopped = true;
+        } else if (moved > 1 || (moved == 1 && small)) {
+            s.stopped = true;  // it runs
+        } else if (moved == 1) {
             // The camera may nudge one that has stopped. One that slows down
             // moves by single pixels before it ever rests.
-            if (moved == 1) {
-                s.stopped = p.stopped && p.still > 0;
-                if (s.stopped) s.still = p.still;
-            }
+            s.stopped = was->stopped && was->still > 0;
+            if (s.stopped) s.still = was->still;
+        } else {
+            s.still = was->still + (next ? 1 : 0);
+            s.stopped = was->stopped;
         }
         now.push_back(s);
-        if (s.stopped && s.still >= kStill) o.parked = true;
+        if (!shown && s.stopped && s.still >= kStill) o.parked = true;
     }
     rest->sprites = std::move(now);
     rest->frame = scene.frame;
