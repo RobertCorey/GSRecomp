@@ -992,9 +992,12 @@ extern "C" int runtime_bridge_interpret(uint32_t entry_pc, bool entry_thumb,
             // matching live LR is not an outstanding call to hand off.
             // The missed call itself is outstanding too: once its caller has a
             // native body but the veneer has none yet, the bridge starts at the
-            // veneer, with nothing of its own on call_nest.
+            // veneer, with nothing of its own on call_nest. Only a BX to other
+            // memory counts: a loop inside one routine also branches with its
+            // caller's LR, and handing its head off would nest a bridge a turn.
             const bool from_entry = call_nest.empty() && !top_level && !irq_cont &&
-                forced_stop_pc == 0u && newpc != stop_pc &&
+                forced_stop_pc == 0u && insn.op == armv4t::IrOp::BX &&
+                (newpc >> 24) != (entry_pc >> 24) && newpc != stop_pc &&
                 (cpu.R[14] & ~1u) == stop_pc;
             const bool tail_call = branched && !is_call &&
                 (from_entry || (!call_nest.empty() &&
