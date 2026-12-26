@@ -707,6 +707,23 @@ void test_unused_register_bits_read_as_zero() {
              static_cast<uint16_t>(io.raw()[0x50] | io.raw()[0x51] << 8), 0xFFFFu);
 }
 
+// No register answers past the first KiB, so what was last fetched is still on the bus. Golden Sun picks a random battle
+// from there when its flag for "a battle at every step" is set.
+void test_no_register_reads_open_bus() {
+    std::vector<uint8_t> rom(0x100);
+    for (std::size_t i = 0; i < rom.size(); ++i) rom[i] = static_cast<uint8_t>(i);
+    gba::GbaBus bus;
+    bus.set_rom(rom.data(), rom.size());
+    bus.note_pc(0x08000010u, true);
+    check_eq("no_register", "thumb read8", bus.read8(0x04C7C11Bu), 0x15u);
+    check_eq("no_register", "thumb read16", bus.read16(0x04000400u), 0x1514u);
+    check_eq("no_register", "thumb read32", bus.read32(0x04000400u), 0x15141514u);
+    bus.note_pc(0x08000010u, false);
+    check_eq("no_register", "arm read32", bus.read32(0x04000400u), 0x1B1A1918u);
+    bus.write16(0x04000008u, 0x1234u);
+    check_eq("no_register", "a register still answers", bus.read16(0x04000008u), 0x1234u);
+}
+
 }  // namespace
 
 int main() {
@@ -731,6 +748,7 @@ int main() {
     test_fast_ewram_write_observer();
     test_ram_image_common_bus_writer();
     test_unused_register_bits_read_as_zero();
+    test_no_register_reads_open_bus();
     if (failures) {
         std::printf("\n%d failure(s)\n", failures);
         return 1;
