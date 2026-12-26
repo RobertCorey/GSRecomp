@@ -7,6 +7,7 @@ import os
 import struct
 
 import game
+import modes
 import seamless as handover
 from game import WORLD, Game, LostAge
 
@@ -391,7 +392,8 @@ NORMAL, WIDE = "240x160", ("360x240", "480x320")
 # (name, scene, view) by game.
 SCENES = {
     "tbs": [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound, seamless)]
-         + [(f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)],
+         + [(f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)] + modes.cases("tbs"),
     "tla": [("lost age places", places, NORMAL), ("lost age seamless", arrival, NORMAL)]
          + [("lost age " + f.__name__, in_lost_age(f), NORMAL) for f in (fight, save, savestate, sound)]
-         + [(f"lost age {n} {v}", f, v) for v in WIDE for n, f in (("places", places), ("fight", in_lost_age(fight)))]}
+         + [(f"lost age {n} {v}", f, v) for v in WIDE for n, f in (("places", places), ("fight", in_lost_age(fight)))]
+         + modes.cases("tla")}
