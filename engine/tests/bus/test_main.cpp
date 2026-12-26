@@ -785,6 +785,47 @@ void test_savestate_forgets_read_ahead() {
              bus.prefetch_stall(20, pc + 8u), fresh);
 }
 
+// The picture being drawn has the video memory first. mGBA's waits.
+void test_video_memory_waits() {
+    gba::GbaBus bus;
+    gba::GbaPpu ppu;
+    bus.io().set_ppu(&ppu);
+    gbarecomp::set_active_bus(&bus);
+    gbarecomp::set_active_ppu(&ppu);
+    bus.write16(0x04000000u, 0x0F00u);  // mode 0 with all four backgrounds
+    const uint32_t pc = g_cpu.R[15] = 0x03000000u;  // code in RAM: no read-ahead
+    check_eq("video_wait", "a free cycle", runtime_st_u16(pc, 0x06000000u, 0x06000000u, 0u), 1);
+    ppu.tick(12u);
+    check_eq("video_wait", "halfword", runtime_st_u16(pc, 0x06000000u, 0x06000000u, 0u), 13);
+    check_eq("video_wait", "word", runtime_st_u32(pc, 0x06000000u, 0x06000000u, 0u), 14);
+    check_eq("video_wait", "sprite memory", runtime_st_u16(pc, 0x06010000u, 0x06010000u, 0u), 1);
+    check_eq("video_wait", "main RAM", runtime_st_u16(pc, 0x02000000u, 0x02000000u, 0u), 3);
+    runtime_ld_u16(0x06000000u, 0x06000000u);
+    check_eq("video_wait", "load", g_runtime_data_cost, 13);
+    uint32_t value = 0;
+    check_eq("video_wait", "first word of a block", runtime_ldm_u32(0x06000000u, 0u, &value), 14);
+    check_eq("video_wait", "its next word", runtime_ldm_u32(0x06000004u, 1u, &value), 2);
+    armv4t::CPUState cpu{};
+    cpu.thumb = true;
+    cpu.R[1] = 0x06000000u;
+    cpu.R[15] = 0x03000100u;
+    uint32_t cycles = 0;
+    armv4t::Interpreter::step(cpu, bus, armv4t::ThumbDecoder::decode(0x8008u, cpu.R[15]), &cycles);
+    check_eq("video_wait", "interpreted STRH", cycles, 14);
+    bus.write16(0x04000000u, 0x0100u);  // one background
+    check_eq("video_wait", "one background", runtime_st_u16(pc, 0x06000000u, 0x06000000u, 0u), 2);
+    bus.write16(0x04000000u, 0x0F80u);
+    check_eq("video_wait", "blanked", runtime_st_u16(pc, 0x06000000u, 0x06000000u, 0u), 1);
+    bus.write16(0x04000000u, 0x0F00u);
+    ppu.tick(1008u);
+    check_eq("video_wait", "HBlank", runtime_st_u16(pc, 0x06000000u, 0x06000000u, 0u), 1);
+    for (int line = 0; line < 160; ++line) ppu.tick(1232u);
+    ppu.tick(224u);
+    check_eq("video_wait", "VBlank", runtime_st_u16(pc, 0x06000000u, 0x06000000u, 0u), 1);
+    gbarecomp::set_active_ppu(nullptr);
+    gbarecomp::set_active_bus(nullptr);
+}
+
 // Interpreted code waits for its own memory: 3 cycles a halfword in the
 // console's main RAM. mGBA's totals.
 void test_interpreter_waits_for_code() {
@@ -833,6 +874,7 @@ int main() {
     test_no_register_reads_open_bus();
     test_cartridge_read_ahead();
     test_savestate_forgets_read_ahead();
+    test_video_memory_waits();
     test_interpreter_waits_for_code();
     if (failures) {
         std::printf("\n%d failure(s)\n", failures);

@@ -6,6 +6,7 @@
 // to serve bytes before the hash is verified.
 
 #include "gba_bus.h"
+#include "gba_ppu.h"
 #include "gba_vram_trace.h"
 #include "le_bytes.h"
 #include "env_flag.h"
@@ -638,6 +639,11 @@ int32_t GbaBus::data_access_cycles(uint32_t addr, uint8_t width,
 
     if (addr >= 0x08000000u) return wait;
     return prefetch_stall(wait, executing_pc);
+}
+
+uint32_t GbaBus::video_wait(uint32_t addr, uint8_t width) const {
+    const GbaPpu* ppu = io_dispatch_.ppu();
+    return ppu ? ppu->vram_wait(addr, width, 0u, io_dispatch_.raw()) : 0u;
 }
 
 int32_t GbaBus::prefetch_stall(int32_t wait, uint32_t executing_pc) {

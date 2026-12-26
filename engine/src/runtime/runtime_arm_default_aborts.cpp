@@ -734,6 +734,9 @@ struct PreReadBus : armv4t::Bus {
     int32_t prefetch_stall(int32_t wait, uint32_t pc) override {
         return raw->prefetch_stall(wait, pc);
     }
+    uint32_t video_wait(uint32_t a, uint8_t w) const override {
+        return runtime_video_wait(a, w);
+    }
 };
 
 // runtime_bridge_interpret: the core that interprets a missed subtree. It is
@@ -1224,6 +1227,9 @@ struct ForceInterpBus : armv4t::Bus {
     }
     int32_t prefetch_stall(int32_t wait, uint32_t pc) override {
         return raw->prefetch_stall(wait, pc);
+    }
+    uint32_t video_wait(uint32_t a, uint8_t w) const override {
+        return runtime_video_wait(a, w);
     }
 };
 }  // namespace
