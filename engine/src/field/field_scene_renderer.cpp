@@ -5077,9 +5077,10 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
             if (!on_console && !in_room) return;
         }
         const SceneObject* L = lifter >= 0 ? &scene.objects[lifter] : nullptr;
-        // The lifted copy sorts behind every object of the lifter's priority
-        // (rank 127), so where the lifter itself is opaque it still wins.
-        const int key = L ? L->priority * 256 + 127
+        // The lifted copy takes the lifter's own key and is drawn after it, so
+        // the lifter wins where it is opaque, and later objects of that
+        // priority stay behind the copy, as on the console.
+        const int key = L ? L->priority * 256 + object_rank[lifter]
                       : extra ? O.priority * 256 + 126
                               : O.priority * 256 + object_rank[slot];
         // Only a PARKED slot is held inside the authentic window -- the same
@@ -5257,19 +5258,23 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                 for (int slot = 0; slot < FieldScene::kObjects; ++slot) {
                     const SceneObject& O = scene.objects[slot];
                     if (!O.present || O.window) continue;
-                    if (O.priority == prio)
-                        draw_object(slot, second_pass, -1, nullptr);
-                    // Unrotated lifters only: a rotated one lifts only where its
-                    // transform lands inside the sprite, which a box cannot say.
-                    for (int j = slot + 1; j < FieldScene::kObjects; ++j) {
-                        const SceneObject& L = scene.objects[j];
-                        if (!L.present || L.window || L.affine ||
-                            L.priority != prio || L.priority >= O.priority) continue;
-                        const int ow = O.affine && O.double_size ? O.width * 2 : O.width;
-                        const int oh = O.affine && O.double_size ? O.height * 2 : O.height;
-                        if (L.x >= O.x + ow || O.x >= L.x + L.width ||
-                            L.y >= O.y + oh || O.y >= L.y + L.height) continue;
-                        draw_object(slot, second_pass, j, nullptr);
+                    if (O.priority != prio) continue;
+                    draw_object(slot, second_pass, -1, nullptr);
+                    // Then what this object lifts: the earlier objects under
+                    // it, the one in front first. Unrotated lifters only: a
+                    // rotated one lifts only where its transform lands inside
+                    // the sprite, which a box cannot say.
+                    if (O.affine) continue;
+                    for (int from = prio + 1; from < 4; ++from) {
+                        for (int j = 0; j < slot; ++j) {
+                            const SceneObject& U = scene.objects[j];
+                            if (!U.present || U.window || U.priority != from) continue;
+                            const int uw = U.affine && U.double_size ? U.width * 2 : U.width;
+                            const int uh = U.affine && U.double_size ? U.height * 2 : U.height;
+                            if (O.x >= U.x + uw || U.x >= O.x + O.width ||
+                                O.y >= U.y + uh || U.y >= O.y + O.height) continue;
+                            draw_object(j, second_pass, slot, nullptr);
+                        }
                     }
                 }
                 if (margins_ && (output_w_ != 240 || output_h_ != 160))
