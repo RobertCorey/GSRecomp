@@ -7,8 +7,10 @@ same job is the same play every time.
   menus     opens the menu with a whole party that has many levels, items, Psynergy and Djinn, and uses what it finds
   battles   fights a group of enemies with such a party
   saves     saves a whole party three times in the menu of each, and continues each from either's file
+  ship      The Lost Age's ship from one of the world map's places: sails, flies, lands, and meets monsters at sea
   sound     listens to both in a room or, from 1000 on, in a fight with that group of enemies
-  story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint"""
+  story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint
+  recorded  a playthrough of The Lost Age from New Game on, in parts: first the sound for a few seconds, then every frame"""
 import array
 import operator
 import os
@@ -18,15 +20,15 @@ import struct
 import game
 
 from .emulator import Original, OriginalLostAge
-from .lockstep import KEPT, Pair
+from .lockstep import KEPT, ORIGINAL_WAY, Pair
 
 ROOMS = {"tbs": range(3, 201), "tla": range(3, 325)}
 OWN = {"tla": {312}, "tbs": {190}}                         # the battle arenas: the link cable, and the recompiled game's own questions
 GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
-FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "saves": 0, "sound": 300, "story": 2000}
+FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "saves": 0, "sound": 300, "ship": 2500, "story": 2000, "recorded": 0}
 # A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
 SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189), ("saves", 6), ("sound", 2), ("sound", 1040)],
-         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400), ("saves", 44), ("sound", 2), ("sound", 1069)]}
+         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400), ("saves", 44), ("ship", 9), ("sound", 2), ("sound", 1069)]}
 
 
 def stretch(rng, choices, frames):
@@ -172,7 +174,27 @@ def battles(pair, group, rng, frames):
     pair.play(keys)
 
 
+ABOARD = 0x020004B6                                        # The Lost Age: who is steered is the ship
 PLAY_TIME = 0x02000244                                     # the list of files takes them a different time
+
+
+def ship(pair, place, rng, frames):
+    """The game's own scene code puts the ship where the party would come out, which can be on land: it takes off with B held."""
+    g = pair.g
+    pair.new_game(skip_opening=True)
+    joined, members = party(g, rng)
+    hover = [(g.UNITS + 332 * i + 0x58, struct.pack("<I", 153)) for i in range(8)]
+    ready = joined + members + hover + [(g.FLAGS + 0x11B, bytes([g.u8(g.FLAGS + 0x11B) | 0xC0])), (ABOARD, b"\1\0")]
+    g.poke(ready)                                           # flags 0x8DE and 0x8DF: there is a ship, and it has wings
+    g.warp(2, place)
+    g.run(200)
+    if not pair.together():
+        return
+    ways = ["L", "R", "U", "D", "U+L", "U+R", "D+L", "D+R"]
+    pair.play([""] * 60 + ["B"] * 60 + stretch(rng, [(.45, lambda: ["B+" + rng.choice(ways)] * rng.randint(30, 200)),
+                                                     (.20, lambda: ["A+B+" + rng.choice(ways)] * rng.randint(30, 160)),
+                                                     (.25, lambda: [rng.choice(ways)] * rng.randint(20, 160)),
+                                                     (.07, tap(rng, ["A"], 10, 40)), (.03, tap(rng, ["B"], 10, 40))], frames))
 
 
 def saves(pair, room, rng, frames):
@@ -244,7 +266,7 @@ def alike(a, b, most=48):
 
 def sound(pair, what, rng, frames):
     """What the player hears: as many samples as the original gives, and the same sound."""
-    g, o = pair.g, pair.o
+    g = pair.g
     pair.new_game(skip_opening=True)
     fight = what >= 1000
     if fight:
@@ -255,11 +277,15 @@ def sound(pair, what, rng, frames):
     if fight and not g.until(g.battle, 400):
         return
     g.run(300)
-    if not pair.together():
-        return
-    keys = fighting(rng, frames) if fight else [""] * frames
+    if pair.together():
+        listen(pair, what, [""] * 60 + (fighting(rng, frames) if fight else [""] * frames))
+
+
+def listen(pair, what, keys):
+    """Compares the sound while these keys are played, from 60 frames on: the emulator needs a moment to have every channel going."""
+    g, o = pair.g, pair.o
     heard = array.array("h"), array.array("h")
-    for i, k in enumerate([""] * 60 + keys):                # the emulator needs a moment to have every channel going
+    for i, k in enumerate(keys):
         both = g.listen(1, k), o.listen(1, k)
         pair.frames += 1
         if pair.differences(pair.ram(g), pair.ram(o)):      # a frame longer in one: the rest cannot be compared
@@ -291,7 +317,62 @@ def story(pair, name, rng, frames):
         pair.play(["+".join(k for k, bit in game.KEYS.items() if m & bit) for m in masks] or exploring(rng, frames))
 
 
-KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, saves, sound, story)}
+PART = 3000                                                 # frames of the recording in one job
+RECORDING = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tla-opening.txt")
+
+
+def recording():
+    """([keys of each frame], {frame: room}) of the recorded playthrough. The file has presses only: "6:A 60" holds A for 6
+    frames and waits 60; "@8" says that the party was in room 8 then."""
+    keys, rooms = [], {}
+    with open(RECORDING) as f:
+        for word in f.read().split():
+            n, _, k = word.partition(":")
+            if word[0] == "@":
+                rooms[len(keys)] = int(word[1:])
+            else:
+                keys += [k] * int(n)
+    return keys, rooms
+
+
+def replay(folder):
+    """Plays the whole recording in the recompiled game alone and keeps a state where each part begins. Returns where the
+    presses no longer led to the same room, "" when they always did: a change of the game's timing can do that. The parts
+    are compared all the same, they only show other places."""
+    keys, rooms = recording()
+    away, at = "", 0
+    with game.LostAge(options=ORIGINAL_WAY) as g:
+        while at < len(keys):
+            if at % PART == 0 and at:
+                g.store(f"{folder}/part-{at // PART}.st")
+            if at in rooms and not away and g.room() != rooms[at]:
+                away = f"frame {at}: room {g.room()}, not {rooms[at]}"
+            n = 1
+            while at + n < len(keys) and keys[at + n] == keys[at] and (at + n) % PART and at + n not in rooms:
+                n += 1
+            g.run(n, keys[at])
+            at += n
+    return away
+
+
+def recorded(pair, part, rng, frames):
+    path, keys = f"{game.WORK}/part-{part}.st", recording()[0][part * PART:]
+    pair.g.load(path)
+    if not pair.together():
+        raise RuntimeError("the original could not go on from there")
+    listen(pair, f"part {part}", keys[:360])
+    pair.g.load(path)
+    if not pair.together():
+        raise RuntimeError("the original could not go on from there")
+    keys = keys[:frames or PART + 60]
+    if pair.broken:                                         # --broken: a coin more or less in the original
+        pair.follow(keys[:300])
+        pair.o.poke([(pair.g.COINS, struct.pack("<I", pair.o.u32(pair.g.COINS) ^ 1))])
+        pair.level, keys = False, keys[300:]
+    pair.follow(keys)
+
+
+KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, saves, ship, sound, story, recorded)}
 
 
 def names(which, kinds):
@@ -301,6 +382,10 @@ def names(which, kinds):
     if which == "tbs" and "story" in kinds:
         from full import checkpoints
         out += [("story", n) for n, _, _ in checkpoints.checkpoints()]
+    if which == "tla":
+        out += [("ship", n) for n in range(64)]
+    if which == "tla" and "recorded" in kinds:
+        out += [("recorded", n) for n in range(1, (len(recording()[0]) - 400) // PART + 1)]     # the first is the title
     return [j for j in out if j[0] in kinds]
 
 

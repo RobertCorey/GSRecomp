@@ -72,6 +72,12 @@ class Pair:
         if pictures and not card:
             more["env"] = {**PLAIN, **(more.get("env") or {})}
         self.g = (game.Game if which == "tbs" else game.LostAge)(options=ORIGINAL_WAY, **more)
+        run, self.ran = self.g.run, 0                       # ran: frames that the recompiled game has played
+
+        def counted(n, keys=""):
+            self.ran += n
+            return run(n, keys)
+        self.g.run = counted
         self.o = (Original if which == "tbs" else OriginalLostAge)()
         self.o.quiet = True
         self.o.run(warm)                                    # its sound must be running before it can take over a game
@@ -283,6 +289,7 @@ class Pair:
         else:
             self.o.load(self.o.dir + "/pair.st")
         self.g.load(self.g.dir + "/before.st")
+        self.ran -= n
         self.level = False
         return False
 
@@ -358,3 +365,16 @@ class Pair:
                 self.o.shot(self.name + "-original")
             self.together()
             self.level = False
+
+    def follow(self, keys):
+        """As play(), for the presses of a recording: they go by the recompiled game's own frames. What it plays while the two
+        meet again is part of the recording, or the presses after it would come too late."""
+        start = self.ran
+        while self.ran - start < len(keys):
+            at = self.ran - start
+            n = 1
+            while n < 120 and at + n < len(keys) and keys[at + n] == keys[at]:
+                n += 1
+            self.play(keys[at:at + n])
+            if self.ran - start == at:                      # play() has left them out
+                self.ran += n
