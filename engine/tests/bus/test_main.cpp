@@ -769,6 +769,22 @@ void test_cartridge_read_ahead() {
     gbarecomp::set_active_bus(nullptr);
 }
 
+// What was read ahead before a savestate is loaded is not read ahead after it.
+void test_savestate_forgets_read_ahead() {
+    gba::GbaBus bus;
+    bus.write16(0x04000204u, 0x4014u);
+    gbarecomp::debug::SnapshotWriter writer;
+    bus.serialize(writer);
+    const uint32_t pc = 0x08001000u;
+    const int32_t fresh = bus.prefetch_stall(20, pc);
+    check_bool("savestate_read_ahead", "less room right after",
+               bus.prefetch_stall(20, pc + 4u) != fresh, true);
+    gbarecomp::debug::SnapshotReader reader(writer.buffer().data(), writer.buffer().size());
+    bus.deserialize(reader);
+    check_eq("savestate_read_ahead", "all of it after a load",
+             bus.prefetch_stall(20, pc + 8u), fresh);
+}
+
 // Interpreted code waits for its own memory: 3 cycles a halfword in the
 // console's main RAM. mGBA's totals.
 void test_interpreter_waits_for_code() {
@@ -816,6 +832,7 @@ int main() {
     test_unused_register_bits_read_as_zero();
     test_no_register_reads_open_bus();
     test_cartridge_read_ahead();
+    test_savestate_forgets_read_ahead();
     test_interpreter_waits_for_code();
     if (failures) {
         std::printf("\n%d failure(s)\n", failures);

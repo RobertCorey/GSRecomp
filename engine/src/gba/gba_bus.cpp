@@ -126,6 +126,8 @@ void GbaBus::deserialize(gbarecomp::debug::SnapshotReader& r) {
     r.bytes(vram_.data(),  kNativeVram);
     r.bytes(oam_.data(),   oam_.size());
     last_fetched_        = r.u32();
+    last_prefetched_pc_  = 0;  // not saved: nothing is read ahead yet
+    last_stall_pc_       = 0;
     bios_access_enabled_ = r.boolean();
     unmapped_count_      = static_cast<std::size_t>(r.u64());
     // A savestate replaces RAM without going through write8/16/32.  Advance
