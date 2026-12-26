@@ -28,6 +28,7 @@ import time
 import build
 import game
 import run
+import usage
 from full import checkpoints
 
 FOLDER = os.path.join(build.OUT, "fuzz")
@@ -48,7 +49,7 @@ ENV = dict(ASAN_OPTIONS="detect_leaks=0:strict_string_checks=1", UBSAN_OPTIONS="
 PLAYER = dict(GBARECOMP_SELFHEAL_RAM="1", GSR_FRAME_REWIND="1", GSR_SCREEN_FILTERS="1")
 STUCK = "the picture stands still whatever is pressed"
 ENOUGH = 100                                                # runs of a game without a failure, for the scoreboard
-SLOW = 60                                                   # seconds one step may take before it counts as a hang
+SLOW = 60                                                   # processor seconds one step may take before it counts as a hang; ten times that on the clock
 
 
 # --- one run ---------------------------------------------------------------
@@ -181,18 +182,33 @@ class Run:
 
     def quit(self):
         self.g.s.sendall(b'{"cmd":"quit"}\n')
-        self.g.p.wait(SLOW * 2)
+        self.g.p.wait(SLOW * 10)
 
     def watched(self, what, *args):
         """Runs one step; a hang is looked into and ended."""
         g, hung = self.g, []
 
+        def busy():
+            """Processor seconds used so far, where the system tells: a computer that has other work is no hang."""
+            try:
+                return usage.of(g.p.pid)["cpu"]
+            except (OSError, ValueError, AttributeError):
+                return None
+
         def late():
+            before, start = busy(), time.time()
+            while not done.wait(1):
+                now = busy()
+                if time.time() - start > SLOW * (10 if now is not None else 1) or None not in (now, before) and now - before > SLOW:
+                    break
+            else:
+                return
             hung.append(1)
             g.p.send_signal(signal.SIGABRT)                 # the game's own crash report then says where it was
             time.sleep(5)
             g.kill()
-        t = threading.Timer(SLOW, late)
+        done = threading.Event()
+        t = threading.Thread(target=late, daemon=True)
         t.start()
         try:
             return what(*args)
@@ -207,7 +223,7 @@ class Run:
                 raise Broke(f"no answer: {e}")
             raise Broke(self.crash(f"exit {g.p.returncode}"))
         finally:
-            t.cancel()
+            done.set()
 
     def crash(self, what):
         said = cause(self.g.log())
