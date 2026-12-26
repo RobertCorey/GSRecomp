@@ -9,6 +9,8 @@ Refused, because a score must not rise by looking away:
   - a check that was kept is gone, was changed, is only KNOWN, or does not pass
   - rooms that were played are no longer played, or a room has more leads, or a clearly larger one, than it had
   - results made with other code than what is here now, or with a hunt.py other than the one the kept rooms were judged by
+  - a wide picture of a room is emptier than it was. If that is right (something was drawn that is not there), name the rooms after
+    looking at them: --emptier tla:32,193
 A kept check that has to change: `prove` must say FIXED for it again (--base the code before its fix)."""
 import argparse
 import hashlib
@@ -53,7 +55,9 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="run.py score", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--judge", action="store_true")
+    ap.add_argument("--emptier", action="append", default=[], metavar="GAME:ROOMS")
     a = ap.parse_args(argv)
+    looked = {(w, r) for part in a.emptier for w, _, rs in [part.partition(":")] for r in rs.split(",")}
     old = load(LEDGER) or dict(fixes={}, rooms={}, judge="", code="")
     code, judge, wrong, better = run.code(), digest(os.path.join(build.HERE, "hunt.py")), [], []
     played = load(os.path.join(build.OUT, "work", "game.json"))
@@ -85,7 +89,7 @@ def main(argv):
         if not now or now.get("code") != code:
             wrong.append(f"`run.py hunt rooms {which}` was not run with the code as it is now")
             continue
-        rooms[which] = dict(played=len(now["rooms"]), entrance=now["entrance"], leads=now["leads"])
+        rooms[which] = dict(played=len(now["rooms"]), entrance=now["entrance"], leads=now["leads"], lit=now["lit"])
         if a.judge or not was:
             continue
         if judge != old["judge"]:
@@ -93,6 +97,10 @@ def main(argv):
             break
         if len(now["rooms"]) < was["played"] or now["entrance"] != was["entrance"]:
             wrong.append(f"{which}: not the same rooms were played")
+        for room, was_lit in was.get("lit", {}).items():
+            for view, n, o in zip(("360x240", "480x320"), now["lit"].get(room, (0, 0)), was_lit):
+                if n < o * 0.97 - 300 and (which, room) not in looked:
+                    wrong.append(f"{which} room {room}: {view} shows {n} pixels that are not black, kept were {o}")
         for room in sorted(set(now["leads"]) | set(was["leads"]), key=int):
             n, o = now["leads"].get(room, []), was["leads"].get(room, [])
             if heavier(n, o):

@@ -30,6 +30,9 @@ FOLDER = os.path.join(build.OUT, "hunt")
 SETUPS = {"console": ("240x160", dict(GSR_GPU_FIELD="0", GSR_GPU_FIELD_ONLY="0", GSR_GPU_FIELD_WIDE="0")),
           "card": ("240x160", {}), "tall": ("360x240", {}), "wide": ("480x320", {})}
 ROOMS = {"tbs": "3-201", "tla": "3-324"}
+# The part of the console's fast memory below the interrupts' stack pointer. What an interrupt left there means nothing to the game,
+# and it differs between two runs of the same set-up when the computer is busy.
+LEFTOVER = range(0x7F00, 0x7FA0)
 CLASSES = {"tbs": game.Game, "tla": game.LostAge}
 # After entering: (label, presses). The menu is SELECT.
 MOMENTS = (("in", ""), ("moved", "D*24 R*24 U*24 L*12 .*30"), ("menu", "SE*4 .*60"), ("back", "B*4 .*60"))
@@ -73,6 +76,8 @@ def visit(which, setup, rooms, entrance, work, exe, rom):
                     g.run(1)
                     w, h, rgb = g.picture()
                     near.append(np.frombuffer(rgb, np.uint8).reshape(h, w, 3))
+                if setup in ("console", "card"):
+                    out[label + "-iwram"] = np.frombuffer(b"".join(g.read(0x03000000 + k, 0x1000) for k in range(0, 0x8000, 0x1000)), np.uint8)
                 out[label] = np.stack(near) if setup == "console" else near[1]
                 facts[label] = dict(room=g.room(), hero=g.hero(), mode=g.mode(), hash={k: v for k, v in g.state().items() if k != "picture"})
             text = g.log()
@@ -174,6 +179,10 @@ def one_room(work, room):
                 out.append((magenta, f"{label}, {s}: {magenta} pixels undrawn"))
             if s == "card":
                 differ = [k for k in want["hash"] if want["hash"][k] != have["hash"].get(k)]
+                if differ == ["iwram"]:
+                    at = np.flatnonzero(pictures["console"][label + "-iwram"] != pictures[s][label + "-iwram"])
+                    at = [int(a) for a in at if a not in LEFTOVER]
+                    differ = [f"iwram at {', '.join(f'0x{0x03000000 + a:08X}' for a in at[:4])}, {len(at)} bytes"] if at else []
                 if differ:
                     out.append((50000, f"{label}, card: memory differs: {', '.join(differ)}"))
                 n = min(int(off(p, picture).sum()) for p in pictures["console"][label])
@@ -190,17 +199,30 @@ def one_room(work, room):
     return room, out
 
 
+def lit(work, room):
+    """How many pixels of the wide pictures are not black, on entering. A repair that empties a view leaves the console's picture
+    in it as it was, so nothing else here would notice."""
+    import numpy as np
+    out = []
+    for s in ("tall", "wide"):
+        p = np.load(f"{work}/{s}-{room}.npz")
+        out.append(int((p["in"] > 8).any(axis=2).sum()) if "in" in p else 0)
+    return out
+
+
 def compare(which, jobs):
     work = os.path.join(FOLDER, which)
     rooms = json.load(open(work + "/about.json"))["rooms"]
     with ProcessPoolExecutor(jobs) as pool:
         rows = list(pool.map(one_room, [work] * len(rooms), rooms))
+        shown = dict(zip(map(str, rooms), pool.map(lit, [work] * len(rooms), rooms)))
     bad = [(sum(n for n, _ in out), room, out) for room, out in rows if out]
     with open(work + "/leads.txt", "w") as f:
         for _, room, out in sorted(bad, reverse=True):
             f.write(f"room {room}\n" + "".join(f"    {text}\n" for _, text in out))
     about = json.load(open(work + "/about.json"))
     about["leads"] = {str(room): [n for n, _ in out] for room, out in rows if out}
+    about["lit"] = shown
     with open(work + "/leads.json", "w") as f:
         json.dump(about, f)
     print(open(work + "/leads.txt").read())
