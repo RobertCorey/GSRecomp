@@ -20,7 +20,7 @@ on:
         default: false
 permissions:
   contents: read
-concurrency: release-${{ github.ref }}
+concurrency: release-${{ inputs.version || github.sha }}
 env:
   VERSION: ${{ inputs.version || 'v0.0.0-trial' }}
 
@@ -104,6 +104,7 @@ jobs:
 
   android:
     needs: draft
+    if: ${{ !contains(github.event.head_commit.message, '[no android]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350   # Clang for the phone takes hours the first time; after that it comes from the cache
     permissions: {contents: write}
