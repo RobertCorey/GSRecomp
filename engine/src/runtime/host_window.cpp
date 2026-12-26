@@ -1673,7 +1673,7 @@ namespace {
 std::atomic<bool> g_veil_target{false};
 std::atomic<bool> g_veil_jump{false};
 std::atomic<int> g_veil_permille{0};
-Uint64 g_veil_last_ms = 0;
+std::atomic<Uint64> g_veil_last_ms{0};  // 0: never drawn
 
 // The launcher's selected-cartridge animation on the black cover, when the
 // launcher hands this game a cartridge (cartridge_art.h; the Seamless
@@ -1805,9 +1805,9 @@ void draw_cover_art(SDL_Renderer* renderer, float opacity) {
 
 // Black over the picture just drawn, before the menus (runtime.h).
 void draw_screen_veil(SDL_Renderer* renderer) {
-    const Uint64 now = SDL_GetTicks64();
-    const Uint64 elapsed = g_veil_last_ms ? now - g_veil_last_ms : 0;
-    g_veil_last_ms = now;
+    const Uint64 now = std::max<Uint64>(1, SDL_GetTicks64());
+    const Uint64 last = g_veil_last_ms.exchange(now);
+    const Uint64 elapsed = last ? now - last : 0;
     const bool covered = g_veil_target.load();
     int level = g_veil_permille.load();
     if (g_veil_jump.exchange(false)) {
@@ -1830,7 +1830,8 @@ void draw_screen_veil(SDL_Renderer* renderer) {
 
 void set_screen_veil(bool covered, bool immediately) {
     g_veil_target.store(covered);
-    if (immediately) {
+    // Without a window nothing draws the fade: a game waiting for it would never go on.
+    if (immediately || g_veil_last_ms.load() == 0) {
         g_veil_permille.store(covered ? 1000 : 0);
         g_veil_jump.store(true);
     }

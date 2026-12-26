@@ -376,6 +376,11 @@ std::vector<const Monster*> fitting(bool bosses) {
 }
 std::vector<const Monster*> fitting() { return fitting(g_picker.page == Page::Bosses); }
 
+void clear_flag(unsigned flag) {
+    const std::uint32_t at = kFlags + (flag >> 3);
+    bus_write_u8(at, static_cast<std::uint8_t>(bus_read_u8(at) & ~(1u << (flag & 7u))));
+}
+
 // Another opponent fits on either page.
 bool can_add() { return !fitting(false).empty() || !fitting(true).empty(); }
 
@@ -491,6 +496,10 @@ void answered(bool yes) {
 // Her Yes/No came back: her last line's set-text call, Yes or No.
 void her_answer(bool yes) {
     Picker& p = g_picker;
+    // Her No waits for a second player on a cable, and her earlier Yes to a
+    // monster (kPendingFlag) would pass for one: with no cable, the room
+    // then says "The link was disconnected." Yes sets the flag again.
+    if (!yes && p.screen != Screen::Idle) clear_flag(kPendingFlag);
     if (p.screen == Screen::FightYes) {
         p.screen = Screen::Idle;
         return;

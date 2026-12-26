@@ -1,0 +1,340 @@
+"""The program's own modes and options, a few basic checks each: it starts, saves and loads, a fight can be fought, and it does what its
+name says. That a mode which is off changes nothing is shown by all other scenes, which play with everything off, and by `original`."""
+import struct
+
+from game import WORLD, Game, LostAge
+
+# Payload bytes the modes use in a save file, in both games: part of the work memory from 0x02000000 on.
+CHALLENGE, RUN = 0x02000028, 0x02000030                    # Challenge Mode's four, then the random run and shuffled equipment, 16
+
+
+def begin(g, difficulty=0, random=False, solo=False):
+    """New Game with these answers, the opening skipped. `difficulty` counts down from Normal; random: everything there is to tick, and
+    every question it leads to answered with its first row."""
+    g.run(700)
+    names = "ST A D A" if g.which == "tbs" else "ST A D A R A A"
+    ticks = "A D A D A D A D A D D A ST" if random else "ST"    # Weapons, Armor, Items, Coins, Psynergy, (Enemy Skills,) Djinn
+    follow = "A A U A A" if random else ""                  # stats: Off, prices: Normal, Fair Play: Continue, Play this seed
+    heroes = "D A A" if solo else "A"                       # Solo, the first hero; or the whole party
+    last = "D A ST" if g.which == "tbs" else "A ST"         # skip the opening
+    for k in " ".join((names, "D " * difficulty + "A", ticks, follow, heroes, last, "A")).split():
+        g.tap(k, 60, 6)
+    g.run(500)
+
+
+def save_and_continue(g, view):
+    """Saves by the game's menu, cuts the power, and continues in a new copy, which it returns."""
+    for k, wait in (("ST", 90), ("A", 90), ("A", 100), *((("L", 60), ("A", 300)) if g.which == "tbs" else (("", 300),)),
+                    ("B", 60), ("B", 60), ("B", 60)):
+        g.tap(k, wait, 6)
+    g.close()
+    again = type(g)(view, save=g.save_path)
+    if not again.resume():
+        again.shot("does not continue")
+        raise RuntimeError("the game does not continue from its own save")
+    return again
+
+
+def meet(g):
+    """Walks the world map until something attacks; its enemies' [HP, most]."""
+    ways = "LR" if g.which == "tbs" else "UD"
+    for i in range(160):
+        before = g.hero()
+        g.run(60, "DLDL"[i] if i < 4 and g.which == "tbs" else ways[i % 2])
+        if g.battle():
+            g.until(g.foes, 600)
+            g.run(300)
+            return g.foes()
+        if i % 2 and i > 4 and before == g.hero():          # against a mountain
+            ways = "UD" if ways == "LR" else "LR"
+    raise RuntimeError(f"more than two minutes on the world map without a fight, now at {g.hero()} in room {g.room()}")
+
+
+def fought(g, wrong, name):
+    """Plain attacks until the fight they are in is over; experience must come. An enemy may run away, then the next one counts."""
+    before = sum(u["exp"] for u in g.party())
+    for _ in range(4):
+        if g.fight() is None:
+            g.shot(name)
+            return wrong.append("the fight does not end")
+        g.until(lambda: g.mode() == "free", 3000, 60, "B")
+        if sum(u["exp"] for u in g.party()) > before:
+            return
+        meet(g)
+    g.shot(name)
+    wrong.append("four fights give no experience")
+
+
+def hard(view, mark, G):
+    """Hard Mode: after a save and Continue the same enemy has half as much HP again as on Normal."""
+    met, wrong = [], []
+    for difficulty in (0, 1):
+        with G(view) as g:
+            begin(g, difficulty)
+            again = save_and_continue(g, view)
+        with again as g:
+            met.append(meet(g))
+            if difficulty:
+                fought(g, wrong, "hard-fight")
+            wrong += g.complaints()
+    if not met[0] or [[a * 3 // 2, b * 3 // 2] for a, b in met[0]] != met[1]:
+        wrong.append(f"enemies had {met[0]} (HP, most) on Normal and have {met[1]} on Hard, not half as much again")
+    return wrong
+
+
+def randomizer(view, mark, G):
+    """Everything random: the save notes every choice, the heroes know other Psynergy than usual, a fight can be won, and the run is
+    the same one after a save and Continue. Without, the save holds nothing of it. The seed differs each time; a failure names it.
+    That chests, shops, coins and Djinn differ is not looked at."""
+    def psynergy(g):
+        return [g.read(g.UNITS + 332 * i + 0x58, 0x80) for i in g.members()]
+    with G(view) as g:
+        begin(g)
+        if any(g.read(RUN, 16)):
+            return [f"a game without anything random has a run: {g.read(RUN, 16).hex()}"]
+        usual = psynergy(g)
+    with G(view) as g:
+        begin(g, random=True)
+        run, party = g.read(RUN, 16), g.party()
+        if run[4:5] != b"R" or g.room() != 2:
+            g.shot("randomizer")
+            return [f"the random run does not begin: room {g.room()}, run {run.hex()}"]
+        g = save_and_continue(g, view)
+        with g:
+            # random_psynergy_format.h: everything but Bargains and Scaled, and Djinn; Fair Play's switches start on.
+            wrong = [] if run[6] == 0xD7 and run[3] & 4 else [f"the save does not note every choice: {run.hex()}"]
+            if psynergy(g) == usual:
+                wrong.append("the heroes know the usual Psynergy")
+            if g.read(RUN, 16) != run or [(u["name"], u["lv"], u["held"], u["set"]) for u in g.party()] != \
+                    [(u["name"], u["lv"], u["held"], u["set"]) for u in party]:
+                wrong.append("after Continue the run or the party is another")
+            meet(g)
+            fought(g, wrong, "randomizer-fight")
+            wrong += g.complaints()
+            return wrong + ([f"the run was {run.hex()}"] if wrong else [])
+
+
+def challenge(view, mark, G):
+    """Challenge Mode, Solo: only the chosen hero stands, also after a save, Continue and a fight."""
+    def alone(g, when):
+        hp = [u["hp"] for u in g.party()]
+        return [] if hp[0] > 0 and not any(hp[1:]) and len(hp) > 1 else [f"{when} the party's HP are {hp}"]
+    with G(view) as g:
+        begin(g)
+        if any(g.read(CHALLENGE, 4)) or not all(u["hp"] for u in g.party()):
+            return ["a game without a challenge has one"]
+    with G(view) as g:
+        begin(g, solo=True)
+        wrong = alone(g, "at the start")
+        rule = g.read(CHALLENGE, 4)
+        g = save_and_continue(g, view)
+        with g:
+            wrong += alone(g, "after Continue")
+            if g.read(CHALLENGE, 4) != rule or rule[0] != 0xC1:
+                wrong.append(f"the challenge was {rule.hex()}, is {g.read(CHALLENGE, 4).hex()}")
+            # Alone at level 1 he can lose, and enemies run from him: one blow has to do.
+            b = g.UNITS + 332 * g.members()[0]
+            g.poke([(b + o, struct.pack("<H", v)) for o, v in ((16, 3000), (24, 600), (26, 600), (28, 600), (52, 3000), (56, 3000))])
+            meet(g)
+            fought(g, wrong, "challenge-fight")
+            return wrong + alone(g, "after a fight") + g.complaints()
+
+
+HALL = {"tbs": 190, "tla": 312}                             # the Battle Arena's hall, entered by the game's own scene code
+
+
+def to_receptionist(g):
+    g.new_game(True)
+    g.run(100)
+    g.warp(HALL[g.which], 0)
+    g.run(300)
+    for frames, key in (45, "D"), (64, "L"), (40, "U"):     # round the counter's corner
+        g.run(frames, key)
+
+
+def choose_one(g):
+    """Battle a monster, choose, match the party's strength, the first of the list, no other, fight."""
+    for k in "AAAAARAA":
+        g.tap(k, 90, 6)
+    g.run(100)
+
+
+def custom_battle(view, mark, G):
+    """Custom Battle: one opponent chosen with the receptionist, into the circle, and won. Switched off, she asks nothing more."""
+    with G(view, options={"CustomBattle": 0}) as g:
+        to_receptionist(g)
+        for k in "AA":
+            g.tap(k, 90, 6)
+        g.run(100)
+        if not g.flag(0x173) or "[custom-battle]" in g.log():
+            return ["switched off, Yes to a monster does not arrange the game's own fight"]
+    wrong = []
+    with G(view, options={"CustomBattle": 1}) as g:
+        to_receptionist(g)
+        choose_one(g)
+        if "1 opponents chosen" not in g.log():
+            g.shot("custom-battle-choice")
+            return ["no opponent was chosen"]
+        for _ in range(3):
+            g.tap("B", 120, 6)
+        for frames, key in (14, "D"), (40, "R"), (20, "U"), (15, "R"), (40, "U"):
+            g.run(frames, key)
+            g.run(30)
+        for _ in range(12):                                 # "Good luck!", and through the gate
+            g.tap("A", 60, 6)
+            g.run(30, "U")
+            if g.battle():
+                break
+        g.run(400)
+        if not g.battle() or len(g.foes()) != 1:
+            g.shot("custom-battle")
+            return [f"the fight with the one chosen opponent does not come: {g.foes() if g.battle() else 'no fight'}"]
+        mark("fight", g)
+        if g.fight() is None:
+            wrong.append("the fight does not end")
+        g.run(300)
+        if g.room() != HALL[g.which]:
+            wrong.append(f"after the fight the party is in room {g.room()}")
+        return wrong + g.complaints()
+
+
+def blows(g):
+    """Plain attacks until the fight is over: every change of anybody's HP in order, and the frames it took."""
+    out, frames = [], 0
+    while g.battle() and frames < 20000:
+        for held in ("A", "", "", ""):
+            g.run(6, held)
+            frames += 6
+            if g.battle():
+                now = [u["hp"] for u in g.party()], [f[0] for f in g.foes()]
+                if not out or out[-1] != now:
+                    out.append(now)
+    return out, frames
+
+
+def battle_speed(view, mark, G):
+    """Battle Speed: the same fight at 1x, 2x and 4x takes less time each, and ends with the same HP, experience and coins."""
+    ends, times = [], []
+    for speed in (0, 1, 2):
+        with G(view, options={"BattleSpeed": speed}) as g:
+            begin(g)
+            meet(g)
+            _, frames = blows(g)
+            g.until(lambda: g.mode() == "free", 3000, 60, "B")
+            ends.append([(u["hp"], u["exp"]) for u in g.party()] + [g.coins()])
+            times.append(frames)
+    wrong = [] if ends[0] == ends[1] == ends[2] else [f"HP and experience, coins after the fight: {ends}"]
+    return wrong + ([] if times[0] > times[1] > times[2] else [f"the fight took {times} frames"])
+
+
+def rewards(view, mark, G):
+    """The cheats for experience and coins: the same fight pays twice as much of both at 2x."""
+    paid = []
+    for options in (None, {"ExpMultiplier": 3, "CoinMultiplier": 3}):      # the steps of reward_cheats.h: 3 is 2x
+        with G(view, options=options) as g:
+            begin(g)
+            had = [u["exp"] for u in g.party()] + [g.coins()]
+            meet(g)
+            g.fight()
+            g.until(lambda: g.mode() == "free", 3000, 60, "B")
+            paid.append([b - a for a, b in zip(had, [u["exp"] for u in g.party()] + [g.coins()])])
+    return [] if all(a > 0 and 2 * a == b for a, b in zip(*paid)) else [f"experience and coins won: {paid[0]}, at 2x {paid[1]}"]
+
+
+def walking_speed(view, mark, G):
+    """Walking speed, set in Pause, Quality of Life: at 2x the hero gets twice as far."""
+    far = []
+    for right in (0, 2):                                    # Normal, 1.5x, 2x
+        with G(view) as g:
+            begin(g)
+            g.keys("ST*4 .*60 D .*30 A .*60" + " R .*20" * right)
+            g.shot(f"walking-speed-{g.which}-{right}")
+            g.keys("B .*60 B .*60 B .*60")
+            g.warp({"tbs": 5, "tla": 44}[g.which], 1)
+            g.run(300)
+            best = 0
+            for k in "ULRU":                                # not down: there is the way out
+                a = g.hero()
+                g.run(24, k)
+                b = g.hero()
+                dots = abs(a[0] - b[0]) + abs(a[1] - b[1]) if a and b else 0
+                best = max(best, dots if dots < 150 else 0)    # more is a door
+                g.run(10)
+            far.append(best)
+    return [] if 0 < far[0] < 100 and 1.7 <= far[1] / far[0] <= 2.3 else [f"24 frames of walking: {far[0]} dots, at 2x {far[1]}"]
+
+
+def autosave(view, mark, G):
+    """Autosave: walking into another place saves by itself into the first file of the list, from where Continue goes on; the player's
+    own file stays as it was. Off, that file is empty."""
+    wrong, inside = [], {"tbs": 5, "tla": 46}[G.which]
+    for on in (0, 1):
+        with G(view, options={"Autosave": on}) as g:
+            begin(g)                                        # its last question starts on the setting, and is only confirmed
+            for k, wait in (("ST", 90), ("A", 90), ("A", 100), *((("L", 60), ("A", 300)) if g.which == "tbs" else (("", 300),)),
+                            ("B", 60), ("B", 60), ("B", 60)):
+                g.tap(k, wait, 6)
+            coins = g.coins()
+            g.poke([(g.COINS, struct.pack("<I", 1234))])    # so that the two saves can be told apart
+            if G is LostAge:
+                g.warp(44, 1)                               # in Madra, before a door; it counts as a loaded game and is not saved
+            g.run(250)
+            g.run(90, "U")
+            g.run(250)
+            if g.room() != inside:
+                g.shot(f"autosave-{G.which}-way")
+                return [f"walking up leads to room {g.room()}, not {inside}"]
+        with G(view, save=g.save_path) as again:
+            again.run(700)
+            for k in ("ST", "ST", "A", "A") if G is LostAge else ("ST", "ST", "A"):
+                again.tap(k, 150, 6)
+            if not on:                                      # the list opens on the newest file
+                again.keys("U .*60")
+            again.shot(f"autosave-{G.which}-{on}")
+            again.keys("A .*400")
+            here = again.room(), again.coins()
+            if on and here != (inside, 1234):
+                wrong.append(f"the Autosave file continues in room {here[0]} with {here[1]} coins, not in {inside} with 1234")
+            if not on and here[0] == inside:
+                wrong.append("off, there is an Autosave")
+        if on:                                              # the player's own file, below it
+            with G(view, save=g.save_path) as again:
+                again.run(700)
+                for k in ("ST", "ST", "A", "A") if G is LostAge else ("ST", "ST", "A"):
+                    again.tap(k, 150, 6)
+                again.keys("D .*60")
+                again.shot(f"autosave-{G.which}-own-file")
+                again.keys("A .*400")
+                if (again.room(), again.coins()) != (WORLD, coins):
+                    wrong.append(f"the player's own file continues in room {again.room()} with {again.coins()} coins, not {coins}")
+    return wrong
+
+
+def enemy_hp_bar(view, mark, G):
+    """The enemy's HP bar shows over the enemy to be attacked, and it and the trackers change nothing in the game's memory. The trackers'
+    own windows need a real one, so they are not seen here."""
+    seen = []
+    for on in (0, 1):
+        with G(view, options=dict(EnemyHpBar=on, DjinnTracker=on, TreasureTracker=on)) as g:
+            begin(g)
+            meet(g)
+            for _ in range(4):                              # up to the choice of whom to attack
+                g.tap("A", 60, 6)
+            state = {k: v for k, v in g.state().items() if k != "picture"}
+            seen.append((state, g.shot(f"hp-bar-{g.which}-{on}")))
+    (off, (w, _, before)), (on, (_, _, after)) = seen
+    wrong = [f"memory differs in {[k for k in off if off[k] != on[k]]}"] if off != on else []
+    dots = [(i // 3 % w, i // 3 // w) for i in range(0, len(before), 3) if before[i:i + 3] != after[i:i + 3]]
+    if not dots:
+        return wrong + ["no HP bar"]
+    wide, high = (max(d[i] for d in dots) - min(d[i] for d in dots) + 1 for i in (0, 1))
+    return wrong + ([] if 30 <= wide <= 44 and 8 <= high <= 14 else [f"the pictures differ in {wide}x{high} dots, not in a bar of 40x12"])
+
+
+def cases(which):
+    """[(name, scene, view)] for scenes.py."""
+    G = {"tbs": Game, "tla": LostAge}[which]
+    return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
+             lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
+        [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, autosave, enemy_hp_bar)]
