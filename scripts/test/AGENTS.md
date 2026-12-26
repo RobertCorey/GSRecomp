@@ -14,6 +14,8 @@ open. Details for people: `README.md` here.
 | look into a failed check | `play start --from "NAME"`; presses, log and picture are in the folder it was told |
 | show that a fix works and harms nothing | `prove` |
 | find why two builds differ | `diverge "NAME"` |
+| look for bugs nobody has reported | `hunt rooms tbs` and `tla`, then `hunt sheet tla 33`; read `hunt-log.md` first |
+| know whether a round of that made anything worse | `score`; `score --keep` when it did not |
 
 ## Rules
 

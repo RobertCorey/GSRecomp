@@ -176,6 +176,28 @@ inline bool layer_blended_overlay(const FieldScene& scene, int bg) {
     return true;
 }
 
+// Whether the console's picture shows a see-through tile of layer `bg`.
+inline bool layer_has_gaps(const FieldScene& scene, const std::uint8_t* vram,
+                           std::size_t vram_bytes, int bg) {
+    using scene_repeat_detail::row_reg;
+    const unsigned cnt = row_reg(scene, 0, 0x08 + bg * 2);
+    const unsigned x0 = row_reg(scene, 0, 0x10 + bg * 4) >> 3;
+    const unsigned y0 = row_reg(scene, 0, 0x12 + bg * 4) >> 3;
+    const unsigned width = (cnt & 0x4000u) ? 64 : 32, height = (cnt & 0x8000u) ? 64 : 32;
+    for (unsigned r = 0; r < 20; ++r)
+        for (unsigned c = 0; c < 30; ++c) {
+            const unsigned row = (y0 + r) & (height - 1), col = (x0 + c) & (width - 1);
+            const unsigned block = (col >> 5) + (row >> 5) * (width >> 5);
+            const std::size_t at = std::size_t((cnt >> 8) & 31u) * 0x800u + block * 0x800u +
+                                   ((row & 31) * 32 + (col & 31)) * 2u;
+            if (at + 2 > vram_bytes) return false;
+            if (background_tile_blank(vram, vram_bytes, cnt,
+                                      unsigned(vram[at]) | unsigned(vram[at + 1]) << 8))
+                return true;
+        }
+    return false;
+}
+
 // The one margin rule for repeating layers. Needs the game profile's
 // margin_scroll_rows.
 //
@@ -190,16 +212,24 @@ inline bool layer_blended_overlay(const FieldScene& scene, int bg) {
 //
 // A see-through overlay is continued even then. Champa's sunlight matches the
 // room's tiles on screen (96%), but the room's copy is not the moving light.
-template <class RoomFills>
+// An overlay with see-through tiles in it that the room matches to the last
+// tile (`room_whole(bg)`) is the room's own: The Lost Age's map 193 has a
+// light ray under each window (82% of the tiles are empty), and their repeat
+// hung more of them in the black beside the room. One without gaps covers
+// everything, like the rock around the small caves (maps 70, 77, 136): it
+// goes on past the room's edge.
+template <class RoomFills, class RoomWhole>
 inline void continue_repeating_layers(const FieldScene& scene, SceneMargins& margins,
                                       const std::uint8_t* vram, std::size_t vram_bytes,
-                                      RoomFills room_fills, int first_y, int rows) {
+                                      RoomFills room_fills, RoomWhole room_whole,
+                                      int first_y, int rows) {
     for (int bg = 0; bg < 4; ++bg) {
         auto& margin = margins.layers[bg];
         if (margin.vram_height != 0 || !margin.scroll.empty()) continue;
         const LayerRepeat repeat = find_layer_repeat(scene, vram, vram_bytes, bg);
         if (!repeat.found && !repeat.period_x) continue;
-        if (room_fills(bg) && !layer_blended_overlay(scene, bg)) {
+        if (room_fills(bg) && (!layer_blended_overlay(scene, bg) ||
+                               (room_whole(bg) && layer_has_gaps(scene, vram, vram_bytes, bg)))) {
             // Above or left of its art, a parallax room layer has nothing.
             // Jupiter Lighthouse's clouds would go black there (The Lost Age
             // map 263: BG3 VOFS 60, layer rows -20..-1; map 264: HOFS 90,

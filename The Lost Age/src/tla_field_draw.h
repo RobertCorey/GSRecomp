@@ -29,6 +29,7 @@
 #include "tla_world_climates.h"
 #include "tla_world_affine.h"
 #include "world_map_source.h"
+#include "../../shared_game/backdrop_ends.h"
 #include "../../shared_game/party_window_fade.h"
 #include "../../shared_game/save_files.h"
 
@@ -138,6 +139,9 @@ inline bool tla_field_draw(gsr::FieldSceneRenderer& renderer, gsr::FieldScene& s
         r.ship_water = tla_ship_water_margins(scene, margins, frame_vram,
             in.ewram, in.ewram_bytes, width, height);
         r.background = tla_background_margins(scene, margins, in.ewram, in.ewram_bytes);
+        // Past the ends of a backdrop's picture (backdrop_ends.h).
+        gsr::backdrop_ends(scene, margins, in.ewram, in.ewram_bytes, width, height,
+                           {0x30E58u, 0x38u, 0x30u});
         // Credits glow: one 256x128 picture, with a uniform outer colour
         // that carries the fade. Extend that border, never wrap the light
         // into another copy. The held map stays beneath it.
@@ -206,6 +210,7 @@ inline bool tla_field_draw(gsr::FieldSceneRenderer& renderer, gsr::FieldScene& s
                 return bg != 0 && renderer.room_known() &&
                        renderer.room_reference_for(scene, bg, &from_record);
             },
+            [&](int bg) { return renderer.room_layer_agreement(scene, bg, nullptr) == 100; },
             first_y, height);
         r.cloud_wave = tla_cloud_wave(scene, margins, in.io, in.ewram, in.ewram_bytes,
             in.iwram, in.iwram_bytes, in.rom, in.rom_bytes, first_y, height);

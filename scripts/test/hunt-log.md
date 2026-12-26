@@ -18,9 +18,50 @@ names no place in the room's map, so its margins stayed black. The layer's own r
 **Also in these rounds, in the tests themselves.** Options left by one run (battle speed) changed the next one, because the game
 writes `game_options.ini` beside the program. Every run now has its own folder. `prove` had called fights CHANGED because of it.
 
+**3. The battle speed sign outside battle** (The Broken Seal). Fight with a higher Battle Speed, then load a savestate from before the
+fight: ">>" stayed on the screen in rooms and on the world map. The sign shows while the last battle frame is recent, and loading a
+state moves the frame counter back. The Lost Age already asked for both ends. Found because the finder loads a savestate before every
+room: nine rooms in a row had the same 66 pixels too many. `bugs/speed_sign_after_load.py`. Asking for both ends was not enough: the
+number of the last battle frame comes round again after the load, and the sign was back for two frames (room 144). It is now
+forgotten when the frame counter goes back.
+
+**4. Backdrops that end before the picture does** (both games, wide views). Sky, sea and hills are drawn just large enough for the
+console. Beside the ship's mast (The Broken Seal, 110) stood black and bare brown, on the top of a lighthouse (The Lost Age, 33)
+a strip of another picture, above the sky of 176 a black bar. `shared_game/backdrop_ends.h` measures the picture in the room's map and
+goes on with its own repeat. `bugs/backdrop_ends.py`. Tried on the way:
+- Mirroring the picture above its first row: upside-down hills in room 36 and, beside a cliff, scraps of tiles that were never meant to
+  be seen. Now only plain sky goes on upward.
+- Taking metatile 0 as "nothing there": in some rooms it is part of the sky. It counts as empty only if its four tiles are the same.
+- Looking for the ends in steps of 16 pixels: the mast's sky starts 8 pixels into a metatile.
+
+**5. The curtains at every door** (both games, views higher than the console's). Two curtains close, one on the even lines and one on the
+odd ones. Above and below the console's 160 lines one was solid black and the other missing, because those lines all copied line 0 or
+159. They now go on in turn. `bugs/door_curtain.py`.
+
+**6. Loose light rays beside a room** (The Lost Age, map 193, Extra Wide). Under each window falls a ray of light. The see-through layer
+they are on was taken for light over the whole view, like Champa's sun, and its pattern was repeated, also in the black beside the
+room. A layer that matches the room's own map to the last tile is now drawn from that map. `bugs/loose_light_rays.py`.
+- The first version did that for every such layer. The rock around six small caves (70, 73, 75, 77, 136, 177) went black in the wide
+  views, and the score did not notice, because the console's picture was still inside. Only layers with gaps count now, and `score`
+  compares how much of each wide picture is not black.
+
+**7. Isaac gone in the dark** (The Broken Seal, Altmiller Cave, maps 147 to 152, Extra Wide). The light around the leader is a window the
+game cuts line by line, and only on the console's 160 lines. With Isaac outside them neither the light nor Isaac was drawn. The wide
+view already knew the door's window of that kind (effect 9), but not the cave's (effect 77, taller and 8 pixels lower).
+`bugs/lamp_light.py`.
+
 ## What the finder reports that is no bug
 
 - Text boxes, the menu and the money window stand elsewhere in the wide views. That is meant.
 - Rain, dust, sparks and fireflies fall at other places in a wider view.
 - Animated water one step apart, and a walk that starts one frame later.
+- Pictures of the curtains look grey in some viewers. The colours are right; single lines of colour do not survive a JPEG.
+- One frame of bright pixels in The Lost Age 98, 289, 291, 296 and The Broken Seal 16: glittering water and driven snow.
+- The Lost Age 161: one byte of leftover stack (0x03007F9C) differs, also between two runs of the same set-up.
+- The Lost Age 275 with a striped patch in the black: the door's curtain, just starting.
 - Room 201 of The Broken Seal stops with a BIOS address in every set-up. It is not a real room.
+
+## Leads not followed yet
+
+- The Lost Age 99, 106, 156, 163, 303: after the same presses, text in one view and none yet in another.
+- The Broken Seal: the pond in Kolima Forest while it drains (its scenery does not follow in wide views).

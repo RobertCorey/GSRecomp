@@ -23,6 +23,11 @@
 //
 // Tret's treetop (overlay rom_7a67d8, 0x0200815C and 0x02008200) starts
 // effect 9 with size 10 and only blending off outside (WINOUT 0x001F).
+//
+// Altmiller Cave (maps 147 to 152) is dark: the light around the leader is
+// window effect 77 at size 5. The leader and the light were gone once they
+// stood outside the console's picture. It differs from effect 9 in its centre,
+// 8 pixels above the feet, and its shape, sqrt((5k)^2 - 0.75 (y - cy)^2).
 #pragma once
 
 #include <algorithm>
@@ -50,7 +55,10 @@ inline bool golden_sun_player_window_margins(
     };
     const std::uint32_t block = word(field_slot + 0x5Cu);
     const std::uint32_t type_and_size = word(block + 0x528u);
-    if ((type_and_size & 0xFFFFu) != 9u) return false;
+    const unsigned type = type_and_size & 0xFFFFu;
+    if (type != 9u && type != 77u) return false;
+    const int above_feet = type == 9u ? 16 : 8;
+    const double flat = type == 9u ? 1.5 : 0.75;
     const std::uint32_t id = word(0x02000434u);
     if (id > 0xBFu) return false;
     const std::uint32_t field = word(field_slot);
@@ -61,7 +69,7 @@ inline bool golden_sun_player_window_margins(
     };
     const int state_x = whole(word(actor + 8u) - (word(field + 0xE4u) & 0xFFFF0000u));
     const int state_y = whole(word(actor + 0x10u) - word(actor + 0xCu) -
-                              (word(field + 0xE8u) & 0xFFFF0000u)) - 16;
+                              (word(field + 0xE8u) & 0xFFFF0000u)) - above_feet;
 
     const auto rows_match = [&](int cx, int cy, int radius) {
         for (int y = 0; y < gsr::FieldScene::kRows; ++y) {
@@ -69,7 +77,7 @@ inline bool golden_sun_player_window_margins(
             if (((io[1] >> 5) & 1u) == 0u) return false;  // WIN0 off
             const double d = y - cy;
             const int w = static_cast<int>(
-                std::sqrt(std::max(0.0, radius * radius - 1.5 * d * d)));
+                std::sqrt(std::max(0.0, radius * radius - flat * d * d)));
             if (io[0x41] != std::clamp(cx - w, 0, 240) ||
                 io[0x40] != std::clamp(cx + w, 0, 240))
                 return false;
@@ -97,7 +105,7 @@ inline bool golden_sun_player_window_margins(
                 // The renderer measures from pixel centres, the game from rows.
                 out.cy = static_cast<float>(state_y + dy) + 0.5f;
                 out.a2 = static_cast<float>(radius * radius);
-                out.b2 = out.a2 / 1.5f;
+                out.b2 = out.a2 / static_cast<float>(flat);
             }
         }
         if (margins.iris.found) return true;

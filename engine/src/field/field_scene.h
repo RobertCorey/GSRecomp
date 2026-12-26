@@ -100,6 +100,13 @@ struct SceneMarginLayer {
     // the room's edge, where the room's own layers stay black. Margin pixels
     // only; the game's keep-out rectangles still apply.
     bool past_room_edge = false;
+    // The layer's own picture within the room's map: first and end column and
+    // row in map pixels {x0, y0, x1, y1}; all zero disables it. Beside it the
+    // picture goes on in steps of `art_box_repeat` {left, right} pixels.
+    // Above it its first 8 rows go on (y0 negative: they do not), below it it is
+    // mirrored. Margin pixels only.
+    std::array<int, 4> art_box{};
+    std::array<int, 2> art_box_repeat{};
     // Clip a moving room layer against its stationary silhouette, sampled
     // this many rows below its current source. Margin pixels only.
     int rest_clip_y = 0;

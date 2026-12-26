@@ -273,6 +273,8 @@ const char* kBackgroundFragment =
     "uniform usampler2D u_room_vram;\n"
     "uniform vec2 u_margin_repeat;\n"
     "uniform vec4 u_art_repeat;\n"   // period down, its shift, period across
+    "uniform vec4 u_art_box;\n"      // the layer's picture: x0, y0, x1, y1
+    "uniform vec2 u_art_box_repeat;\n"  // step left, right
     "uniform int u_past_room_edge;\n"
     "#ifndef GSR_BG_REGULAR_ONLY\n"
     // Golden Sun's whole world map as tile indices (world_map_source.h):
@@ -1041,6 +1043,7 @@ const char* kBackgroundFragment =
     // carrying the art's top row up would stretch it into streaks, and no
     // margin pixel is a copy of an edge.
     "        if (u_hold_top != 0 && !continue_bg3_sky &&\n"
+    "            (u_art_box.z == 0.0 || u_art_box.y < 0.0) &&\n"
     "            source.y < u_hold_floor)\n"
     "          drop_pixel = true;\n"
     // An auto-scrolling layer wraps inside its own region, as the game
@@ -1075,6 +1078,18 @@ const char* kBackgroundFragment =
     "        if (u_art_repeat.z > 0.0 && source.x < 0) {\n"
     "          int art_x = int(u_art_repeat.z);\n"
     "          source.x += ((-source.x + art_x - 1) / art_x) * art_x;\n"
+    "        }\n"
+    // Past the ends of the layer's picture (SceneMarginLayer::art_box).
+    "        if (u_art_box.z > 0.0) {\n"
+    "          ivec4 box = ivec4(u_art_box);\n"
+    "          ivec2 step = ivec2(u_art_box_repeat);\n"
+    "          if (source.x < box.x)\n"
+    "            source.x += ((box.x - 1 - source.x) / step.x + 1) * step.x;\n"
+    "          if (source.x >= box.z)\n"
+    "            source.x -= ((source.x - box.z) / step.y + 1) * step.y;\n"
+    "          if (source.y < box.y) source.y = box.y + (source.y & 7);\n"
+    "          if (source.y >= box.w) source.y = 2 * box.w - 1 - source.y;\n"
+    "          pixel = source;\n"
     "        }\n"
     // Past the grid's far edge only (room_grid_pixel).
     "        if (u_room_grid_wrap != 0) {\n"
@@ -1650,6 +1665,7 @@ const char* kWindowFragment =
     "uniform vec2 u_iris_centre;\n"
     "uniform vec2 u_iris_axes;\n"
     "uniform int u_has_obj_window;\n"  // 1: obj_window_mask was drawn this frame
+    "uniform int u_curtains;\n"        // the windows change every other row
     "out vec4 o_colour;\n"
     "\n"
     "uint row_u16(int row, int offset) {\n"
@@ -1715,6 +1731,10 @@ const char* kWindowFragment =
     "void main() {\n"
     "  ivec2 screen = ivec2(floor(v_screen + u_camera));\n"
     "  int reg_row = clamp(screen.y, 0, 159);\n"
+    // Two curtains, one on the even rows and one on the odd: the rows above
+    // and below the console's go on in turn (curtain_rows).
+    "  if (u_curtains != 0 && reg_row != screen.y)\n"
+    "    reg_row = (screen.y < 0 ? 0 : 158) + (screen.y & 1);\n"
     "  uint dispcnt = row_u16(reg_row, 0x00);\n"
     "  bool win0_en = ((dispcnt >> 13) & 1u) != 0u;\n"
     "  bool win1_en = ((dispcnt >> 14) & 1u) != 0u;\n"
@@ -2707,6 +2727,22 @@ EffectCanvasLayout effect_canvas_layout(const std::uint8_t* vram,
         }
     }
     return out;
+}
+
+// The curtain wipe (through a door): on even rows WIN0H covers the left of
+// the screen, on odd rows the right, so two half-dense curtains meet in the
+// middle. The rows beyond the console's 160 have to go on in turn. Held at row
+// 0 or 159, one curtain was solid there and the other missing.
+bool curtain_rows(const FieldScene& scene) {
+    auto edges = [&](int y) {
+        const std::uint8_t* io = scene.registers_for_row(y);
+        return io[0x40] | (io[0x41] << 8);
+    };
+    const std::uint8_t* io = scene.registers_for_row(0);
+    if (((io[1] >> 5) & 1u) == 0u || edges(0) == edges(1)) return false;
+    for (int y = 2; y < FieldScene::kRows; ++y)
+        if (edges(y) != edges(y - 2)) return false;
+    return true;
 }
 
 // The iris wipe (entering and leaving a room): WIN0 is an
@@ -4237,6 +4273,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         surface_->set_uniform_int(window_, "u_iris",
             !iris.found ? 0
             : margins_ && margins_->iris.found && !iris.margins_only ? 2 : 1);
+        surface_->set_uniform_int(window_, "u_curtains",
+                                  curtain_rows(scene) ? 1 : 0);
         surface_->set_uniform_vec2(window_, "u_iris_centre", iris.cx, iris.cy);
         surface_->set_uniform_vec2(window_, "u_iris_axes", iris.a2, iris.b2);
     }
@@ -4639,6 +4677,14 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                                    static_cast<float>(margin.art_repeat_shift),
                                    static_cast<float>(use_room ? margin.art_repeat_x : 0),
                                    0.0f);
+        surface_->set_uniform_vec4(prog, "u_art_box",
+                                   static_cast<float>(use_room ? margin.art_box[0] : 0),
+                                   static_cast<float>(use_room ? margin.art_box[1] : 0),
+                                   static_cast<float>(use_room ? margin.art_box[2] : 0),
+                                   static_cast<float>(use_room ? margin.art_box[3] : 0));
+        surface_->set_uniform_vec2(prog, "u_art_box_repeat",
+                                   static_cast<float>(margin.art_box_repeat[0]),
+                                   static_cast<float>(margin.art_box_repeat[1]));
         surface_->set_uniform_int(prog, "u_past_room_edge",
                                   margin.past_room_edge ? 1 : 0);
         surface_->set_uniform_int(prog, "u_room_ref_on",

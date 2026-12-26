@@ -24,6 +24,7 @@
 #include <memory>
 #include "frame_capture.h"
 #include "snapshot_pool.h"
+#include "../../shared_game/backdrop_ends.h"
 #include "../../shared_game/room_behind_menu.h"
 #include "frame_history.h"
 #include "texture_readback_queue.h"
@@ -7686,11 +7687,21 @@ bool draw_gpu_field_capture(gsr::FieldSceneRenderer& renderer,
     const bool backdrop = golden_sun_backdrop_margins(
         capture.scene, margins, capture.ewram.data(), capture.ewram.size(),
         static_cast<int>(width), static_cast<int>(height));
+    // Past the other ends of a backdrop's picture (backdrop_ends.h).
+    const bool ends = gsr::backdrop_ends(
+        capture.scene, margins, capture.ewram.data(), capture.ewram.size(),
+        static_cast<int>(width), static_cast<int>(height),
+        {0x30DD0u, 0x30u, 0x2Cu});
+    // The crow's nest (map 110) stands in the open: its sky and sea also fill
+    // the margins past the room's edge.
+    if (ends && (capture.ewram[0x408] | (capture.ewram[0x409] << 8)) == 110)
+        for (auto& layer : margins.layers)
+            layer.past_room_edge = layer.art_box[2] != 0;
     const bool window = golden_sun_player_window_margins(
         capture.scene, margins, capture.ewram.data(), capture.ewram.size(),
         capture.iwram.data(), capture.iwram.size(), gs::ram(0x03001E70u),
         gs::ram(0x03001EBCu));
-    renderer.set_scene_margins(rain || backdrop || window ? &margins : nullptr);
+    renderer.set_scene_margins(rain || backdrop || ends || window ? &margins : nullptr);
     bool drawn = false;
     if (side_picture) {
         renderer.set_world_compose({});
