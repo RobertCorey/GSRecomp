@@ -1654,6 +1654,13 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     // GBARECOMP_SELFHEAL_RECOMPILE; no-op + a clear banner when off). The cache
     // is keyed by the cart SHA-1 so a different ROM gets a fresh DLL set; the
     // BIOS snapshot is the immutable code image for BIOS-region heals.
+    // On every way out of here: a program that ends while the loader's threads
+    // still run is aborted, and the player sees a crash report.
+    struct StopOverlayLoader {
+        ~StopOverlayLoader() {
+            if (gbarecomp::overlay_loader_running()) gbarecomp::overlay_loader_shutdown();
+        }
+    } stop_overlay_loader;
     gbarecomp::overlay_loader_init("recomp_cache", rom_sha1,
                                    args.no_bios ? nullptr : &bios);
 

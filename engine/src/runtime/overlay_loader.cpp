@@ -1261,8 +1261,12 @@ void overlay_loader_init(const std::string& cache_root,
                                      : "on-demand");
 }
 
+bool overlay_loader_running() {
+    return s_worker.joinable() || s_warm_thread.joinable();
+}
+
 void overlay_loader_shutdown() {
-    if (s_worker.joinable() || s_warm_thread.joinable()) {
+    if (overlay_loader_running()) {
         // A clean exit must not wait for every cold miss collected during the
         // session.
         //   - Work that worker_main already took off the queue is allowed to

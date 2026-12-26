@@ -69,6 +69,8 @@ void overlay_loader_init(const std::string& cache_root,
 
 // Stop + join the worker. Safe to call when disabled / never inited.
 void overlay_loader_shutdown();
+// Its threads run until overlay_loader_shutdown(); the program must not end before.
+bool overlay_loader_running();
 
 // Enqueue a background compile for the function at (pc, thumb), unless it is
 // already healed, in flight, or known-failed. No-op when disabled. Called from
