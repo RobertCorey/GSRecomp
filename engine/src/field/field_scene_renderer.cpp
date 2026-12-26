@@ -1407,6 +1407,7 @@ const char* kObjectFragment =
     "uniform sampler2D u_top_record;\n" // pass 1's result; read only in pass 2
     "uniform int u_compare_top;\n"      // 0 = first pass, 1 = second pass
     "uniform int u_window_on;\n"        // 1: window masks are active this frame
+    "uniform int u_text_rows;\n"        // battle_text_rows(), 0 = none
     "#define u_bank v_rec0.w\n"         // 4-bit palette bank
     "#define u_key v_rec0.x\n"          // this object's sort key
     "#define u_semi_transparent (v_rec0.y & 1)\n" // object mode 1 (OBJ blend flag)
@@ -1418,6 +1419,8 @@ const char* kObjectFragment =
     "void main() {\n"
     "  ivec2 console_px = object_console_pixel();\n"
     "  if (u_margin_only != 0 && inside_native(console_px)) discard;\n"
+    "  if (u_text_rows > 0 && console_px.y >= u_text_rows &&\n"
+    "      !inside_native(console_px)) discard;\n"
     // Reject pass-2 and window-masked pixels before sampling VRAM tiles.
     "  if (u_compare_top != 0) {\n"
     "    vec4 top = gsr_raw_fetch(u_top_record, ivec2(gl_FragCoord.xy), 0);\n"
@@ -1795,6 +1798,23 @@ const char* kWindowFragment =
     "  }\n"
     "  o_colour = vec4(float(control) / 255.0, 0.0, 0.0, 1.0);\n"
     "}\n";
+
+// The first of the text's rows under a battle's band, 0 without one. There
+// BG0 lies in front of everything, black where nothing is written. It ends with
+// the console's picture, so whoever stood behind it would show again beside and
+// below it: the party's legs, while the player picks a target. WIN0V names the
+// band also while the window itself is off.
+int battle_text_rows(const FieldScene& scene, bool battle_frame) {
+    const std::uint8_t* io = scene.registers_for_row(FieldScene::kRows - 1);
+    int bottom = 0;
+    if (!battle_frame || (io[0x08] & 3u) != 0u ||
+        !gsr::battle::band_bounds(
+            static_cast<std::uint16_t>(io[0x44] | (io[0x45] << 8)),
+            FieldScene::kRows, nullptr, &bottom) ||
+        bottom >= FieldScene::kRows)
+        return 0;
+    return bottom;
+}
 
 // Screen-space projection over the output, y downward, column-major.
 // The z row must map depth 0..1 (the sort key, scaled) onto a clip-space z
@@ -4260,6 +4280,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     surface_->set_uniform_int(object_, "u_window", 2);
     surface_->set_uniform_int(object_, "u_row_io", 3);
     surface_->set_uniform_int(object_, "u_top_record", 4);
+    surface_->set_uniform_int(object_, "u_text_rows",
+                              battle_text_rows(scene, battle_frame));
     // Same camera the background quad's v_screen uses, so an object
     // fragment's gl_FragCoord recovers the console pixel the same way.
     surface_->set_uniform_vec2(object_, "u_camera", camera_x, camera_y);
