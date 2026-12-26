@@ -669,7 +669,8 @@ Interpreter::Result Interpreter::step(CPUState& cpu, Bus& bus, const Instr& i,
                 default:
                     access_w = 4; break;
             }
-            mem_cycles += bus.access_cycles(effective_addr, access_w, false);
+            mem_cycles += bus.access_cycles(effective_addr, access_w, false) +
+                          bus.video_wait(effective_addr, access_w);
             data_on_cart = effective_addr >= 0x08000000u;
 
             // Load form.
@@ -796,6 +797,7 @@ Interpreter::Result Interpreter::step(CPUState& cpu, Bus& bus, const Instr& i,
             // (e.g., EWRAM at 6 cycles per N + 3 cycles per S for
             // 32-bit). LDM keeps the 1I cycle from instr_cycle_base.
             bool first_access = true;
+            mem_cycles += bus.video_wait(cursor & ~3u, 4);
             for (int reg = 0; reg < 16; ++reg) {
                 if (!(list & (1u << reg))) continue;
                 mem_cycles += bus.access_cycles(cursor & ~3u, 4,

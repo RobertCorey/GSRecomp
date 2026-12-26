@@ -147,6 +147,13 @@ public:
     bool     in_hblank() const { return dot_in_scanline_ >= kDotsVisible; }
     uint32_t cycles_until_next_event() const;
 
+    // Cycles that a CPU access to VRAM waits while a visible line is drawn:
+    // the backgrounds that are on read VRAM in fixed cycles of every 32, and
+    // the CPU gets a free one. A word needs two. After mGBA's
+    // GBAMemoryStallVRAM. `elapsed`: cycles that this PPU has yet to be ticked.
+    uint32_t vram_wait(uint32_t addr, uint32_t width, uint32_t elapsed,
+                       const uint8_t* io) const;
+
     // Reset to scanline 0, dot 0. Used by the runtime on cold boot.
     void reset();
 

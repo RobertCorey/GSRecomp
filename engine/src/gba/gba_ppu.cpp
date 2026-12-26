@@ -317,6 +317,66 @@ uint32_t GbaPpu::cycles_until_next_event() const {
     return cycles ? cycles : 1;
 }
 
+namespace {
+
+// Which layers read VRAM in each of the 32 cycles: bits 0-3 the maps of BG0-3
+// and tiles of 16 colours, 4-7 any tiles, 8 and 9 the affine BG2 and BG3, 10
+// the bitmap.
+constexpr uint32_t stall_t4(uint32_t bg) { return 0x011u << bg; }
+constexpr uint32_t stall_t8(uint32_t bg) { return 0x010u << bg; }
+constexpr uint32_t kStallA2 = 0x100u, kStallA3 = 0x200u, kStallB = 0x400u;
+
+constexpr uint32_t vram_users(uint32_t cycle) {
+    const uint32_t bg = cycle & 3u;
+    const uint32_t affine = bg < 2u ? kStallA3 : bg == 2u ? kStallA2 : (kStallA2 | kStallB);
+    switch ((cycle >> 2) & 7u) {
+        case 0: case 1: case 5: return affine | stall_t4(bg);
+        case 3:                 return affine | stall_t8(bg);
+        case 7:                 return affine | stall_t8(bg);
+        default:                return affine;
+    }
+}
+
+uint32_t vram_layers_on(const uint8_t* io) {
+    const uint32_t dispcnt = io[0] | (io[1] << 8);
+    if (dispcnt & 0x80u) return 0u;  // forced blank
+    auto on = [&](uint32_t bg) { return (dispcnt & (0x100u << bg)) != 0u; };
+    auto tiles = [&](uint32_t bg) -> uint32_t {
+        if (!on(bg)) return 0u;
+        return (io[8u + 2u * bg] & 0x80u) ? stall_t8(bg) : stall_t4(bg);
+    };
+    switch (dispcnt & 7u) {
+        case 0: return tiles(0) | tiles(1) | tiles(2) | tiles(3);
+        case 1: return tiles(0) | tiles(1) | (on(2) ? kStallA2 : 0u);
+        case 2: return (on(2) ? kStallA2 : 0u) | (on(3) ? kStallA3 : 0u);
+        case 3: case 4: case 5: return on(2) ? kStallB : 0u;
+        default: return 0u;
+    }
+}
+
+}  // namespace
+
+uint32_t GbaPpu::vram_wait(uint32_t addr, uint32_t width, uint32_t elapsed,
+                           const uint8_t* io) const {
+    if ((addr >> 24) != 0x06u || scanline_ >= kLinesVisible || in_hblank())
+        return 0u;
+    const uint32_t sprites = (io[0] & 7u) >= 3u ? 0x14000u : 0x10000u;
+    if (width != 1u && (addr & 0x1FFFFu) >= sprites) return 0u;
+    const uint32_t layers = vram_layers_on(io);
+    if (!layers) return 0u;
+    const uint32_t until = cycles_until_next_event() - elapsed;  // the HBlank
+    const uint32_t have = width == 4u ? 1u : 0u;  // of the wait, in the plain cost
+    uint32_t need = have, wait = until;
+    for (uint32_t i = 0; i < 16u; ++i) {
+        if (vram_users((i - until) & 31u) & layers) continue;
+        if (need-- == 0u) {
+            wait = i;
+            break;
+        }
+    }
+    return wait > have ? wait - have : 0u;
+}
+
 // ─────────────────────────────────────────────────────────────────────
 // Renderer
 // ─────────────────────────────────────────────────────────────────────

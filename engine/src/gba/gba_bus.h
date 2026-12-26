@@ -162,6 +162,8 @@ public:
     // executing_pc is read ahead meanwhile. May be negative.
     int32_t prefetch_stall(int32_t wait, uint32_t executing_pc) override;
 
+    uint32_t video_wait(uint32_t addr, uint8_t width) const override;
+
     void log_unmapped(uint32_t addr,
                       uint32_t value,
                       bool is_write,
