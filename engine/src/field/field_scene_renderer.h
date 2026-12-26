@@ -427,6 +427,13 @@ private:
     int hold_strip_h_ = 0;
     std::vector<std::uint8_t> hold_strip_buf_;
     std::vector<std::uint8_t> uploaded_hold_strip_;
+    // A battle's backdrop picture that does not join up with itself, as it was
+    // before the spell painted on it (backdrop_beside()).
+    static constexpr int kBesideWidth = 256, kBesideHeight = 160;
+    bool backdrop_beside(const FieldScene& scene, bool battle_frame);
+    gbarecomp::GpuTexture beside_ = 0;
+    std::vector<std::uint8_t> beside_pixels_;
+    bool beside_seam_ = false;
     bool effect_enabled_ = false;
     int effect_layer_ = -1;
     bool effect_span_ = false;

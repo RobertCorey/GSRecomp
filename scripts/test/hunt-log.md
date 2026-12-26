@@ -72,8 +72,16 @@ Such a row now goes on past the canvas. `bugs/neptune_sea.py`: 36 of 360 and 156
 
 **13. The curtain and the stars only in the middle** (same views; Meteor, and Outer Space, the last boss's). Both lie on a canvas of 128
 pixels that the console shows nearly twice side by side; the margins took it for one spell's picture and left it out.
-`bugs/stars_beside.py`. Still open there: half of Meteor's flames show a second time at the left edge in Extra Wide, because the
-game's layer starts over after 256 pixels.
+`bugs/stars_beside.py`.
+
+**14. A second magic circle at the left** (The Lost Age, Ulysses; both games, Meteor; views wider than the console's). The game's layer
+starts over after 256 pixels, so what stood at the right came back at the left. The margins already left such copies out for spells
+drawn on two of the three layers; now on the third as well. `bugs/ulysses_circle.py`: 1984 and 4406 pixels of a second circle, now none.
+
+**15. A seam in the summons' own landscapes** (The Lost Age, Charon and Iris; same views). The landscape is 256 pixels wide and its ends
+do not meet, and Charon's star is painted onto it. The margins now show it mirrored, as it was before anything was painted on it; a
+landscape whose ends do meet is left alone. Charon's flash, as wide as his canvas, now goes on to the edges. `bugs/charon_land.py`.
+The first repair kept a picture with a wrong strip at the bottom: the game brings the landscape in line by line, so it is kept row by row.
 
 ## What the finder reports that is no bug
 
@@ -85,9 +93,9 @@ game's layer starts over after 256 pixels.
 - What was left on the stacks (0x03007800 up to the stack pointer, and the interrupts' own) differs, also between two runs of the same
   set-up when the computer is busy. The finder leaves it out.
 - The Lost Age 275 with a striped patch in the black: the door's curtain, just starting.
+- The Lost Age 99, 106, 156, 163, 303: text in one view and none yet in another, because these rooms open a few frames later.
 - Room 201 of The Broken Seal stops with a BIOS address in every set-up. It is not a real room.
 
 ## Leads not followed yet
 
-- The Lost Age 99, 106, 156, 163, 303: after the same presses, text in one view and none yet in another.
 - Neither game's battles, menus and cutscenes are in the sweep yet, nor rooms entered by their second door.

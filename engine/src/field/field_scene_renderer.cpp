@@ -166,6 +166,7 @@ const char* kBackgroundFragment =
     "uniform int u_row_io_max;\n"       // last valid row index in u_row_io
     "uniform usampler2D u_hold_strip;\n"// precomputed hold_edge strip shares (2 x H)
     "uniform int u_hold_strip_max;\n"   // last valid row index in u_hold_strip
+    "uniform int u_beside;\n"           // u_id_grid holds backdrop_beside()
     "#ifndef GSR_BG_REGULAR_ONLY\n"
     // Each row's own affine reference point, the console's internal
     // accumulator rather than the register file: eight 16-bit halves per row,
@@ -580,13 +581,15 @@ const char* kBackgroundFragment =
     // below). Nothing out there is invented, nothing repeats and no edge
     // column is held, because holding one stretches particles into streaks.
     "      uint bldcnt = row_u16(reg_row, 0x50);\n"
-    // An effect layer is one at priority 1, or one the CPU has found showing
-    // the spell canvas. The second case matters because The Lost Age's
+    // An effect layer is one at priority 1, BG1 at priority 0 (Ulysses's
+    // magic circle and Meteor stood in the left margin a second time), or one
+    // the CPU has found showing the spell canvas. The second case matters because The Lost Age's
     // critical-hit sparkles are on BG1 at priority 0 (BG1CNT 0x1F80), and
     // their 256-wide map would repeat them into both margins.
     "      bool effect = ((bldcnt >> 6) & 3u) == 1u &&\n"
     "                    (bldcnt & (1u << uint(u_layer))) != 0u &&\n"
-    "                    ((bgcnt & 3u) == 1u || u_effect_text_canvas != 0);\n"
+    "                    ((bgcnt & 3u) == 1u || u_effect_text_canvas != 0 ||\n"
+    "                     ((bgcnt & 3u) == 0u && u_layer == 1));\n"
     "#ifdef GSR_BG_REGULAR_ONLY\n"
     "      bool size_ok = (u_layer != 2) || (((bgcnt >> 14) & 3u) == 1u);\n"
     "      arena_margin = size_ok && !outside_native_v;\n"
@@ -821,19 +824,31 @@ const char* kBackgroundFragment =
     // Neptune tears the arena away with a canvas that is painted black from
     // the left, line by line, and the margins kept showing the arena. A row
     // whose outermost canvas pixel is plain black, unblended, is closed on
-    // that side and stays closed beyond it: black has nothing to smear.
+    // that side and stays closed beyond it: black has nothing to smear. And a
+    // side of one colour from top to bottom is a flash (Charon's), as wide as
+    // the game could paint it: it goes on too, blended or not. The canvas's
+    // last rows lie under the text and may be left empty.
     "    bool closed = false;\n"
     "    if (u_margin_mode == 2 && bg_wraps == 0 && outside_native &&\n"
     "        !outside_native_v && (tex_x < 0 || tex_x >= bg_pixels) &&\n"
-    "        tex_y >= 0 && tex_y < bg_pixels &&\n"
-    "        (row_u16(reg_row, 0x50) & 0xC0u) == 0u) {\n"
+    "        tex_y >= 0 && tex_y < bg_pixels) {\n"
     "      int side = tex_x < 0 ? 0 : bg_pixels - 1;\n"
     "      int tile = int(vram_byte(bg_screen_base +\n"
     "          (tex_y >> 3) * (bg_pixels >> 3) + (side >> 3)));\n"
     "      int last = int(vram_byte(bg_char_base + tile * 64 +\n"
     "          (tex_y & 7) * 8 + (side & 7)));\n"
-    "      closed = last != 0 && (gsr_raw_fetch(u_palette,\n"
+    "      closed = last != 0 && (row_u16(reg_row, 0x50) & 0xC0u) == 0u &&\n"
+    "          (gsr_raw_fetch(u_palette,\n"
     "          ivec2((u_palette_half + last) & 511, 0), 0).r & 0x7FFFu) == 0u;\n"
+    "      if (last != 0 && !closed) {\n"
+    "        closed = true;\n"
+    "        for (int y = 12; y < bg_pixels - 16 && closed; y += 8) {\n"
+    "          int t = int(vram_byte(bg_screen_base +\n"
+    "              (y >> 3) * (bg_pixels >> 3) + (side >> 3)));\n"
+    "          closed = int(vram_byte(bg_char_base + t * 64 +\n"
+    "              4 * 8 + (side & 7))) == last;\n"
+    "        }\n"
+    "      }\n"
     "      if (closed) tex_x = side;\n"
     "    }\n"
     "    if (bg_wraps != 0) {\n"
@@ -1196,6 +1211,13 @@ const char* kBackgroundFragment =
     "      ivec2 rel = (pixel - ivec2(u_effect_canvas_map)) & map_mask;\n"
     "      if (rel.x < 128 && rel.y < 128) index = 0;\n"
     "    }\n"
+    "    }\n"
+    // A backdrop with a seam goes on mirrored (backdrop_beside()).
+    "    if (u_beside != 0 && outside_native && !outside_native_v) {\n"
+    "      int col = console_px.x + ((int(hofs_raw & 0x1FFu) ^ 0x100) - 0x100);\n"
+    "      if (col < 0) col = -1 - col;\n"
+    "      if (col > 255) col = 511 - col;\n"
+    "      index = int(gsr_raw_fetch(u_id_grid, ivec2(col, console_px.y), 0).r);\n"
     "    }\n"
     "    if (text_beyond) {\n"
     "      vec2 at = vec2(canvas_px) + u_effect_origin;\n"
@@ -1890,6 +1912,7 @@ FieldSceneRenderer::~FieldSceneRenderer() {
     if (room_vram_) surface_->destroy_texture(room_vram_);
     if (effect_canvas_) surface_->destroy_texture(effect_canvas_);
     if (hold_strip_) surface_->destroy_texture(hold_strip_);
+    if (beside_) surface_->destroy_texture(beside_);
     if (palette_) surface_->destroy_texture(palette_);
     if (id_grid_) surface_->destroy_texture(id_grid_);
     if (atlas_) surface_->destroy_texture(atlas_);
@@ -2044,6 +2067,8 @@ bool FieldSceneRenderer::init(gbarecomp::GpuSurface* surface) {
                                  hold_strip_buf_.data());
         uploaded_hold_strip_.clear();
     }
+    beside_ = surface_->create_texture(kBesideWidth, kBesideHeight,
+                                       gbarecomp::GpuTextureFormat::R8UI, false);
     // The world map's whole tile layout, both layers (world_map_source.h):
     // the game's side in tiles wide, BG3 then BG2 stacked.
     world_map_ = surface_->create_texture(prof().world_map_side_tiles,
@@ -2059,7 +2084,7 @@ bool FieldSceneRenderer::init(gbarecomp::GpuSurface* surface) {
                                           gbarecomp::GpuTextureFormat::R8UI,
                                           false);
     if (!vram_ || !palette_ || !id_grid_ || !atlas_ || !row_tex_ok ||
-        !effect_canvas_ || !hold_strip_ || !world_map_ ||
+        !effect_canvas_ || !hold_strip_ || !beside_ || !world_map_ ||
         !world_cell_art_ || !world_art_) {
         failure_ = "could not create the video memory, palette, room "
                   "buffer or per-row register textures";
@@ -3988,6 +4013,90 @@ bool FieldSceneRenderer::draw(const FieldScene& scene) {
     return ok;
 }
 
+// Some summons bring a landscape of their own as wide as the layer's map (256
+// pixels), and it does not join up with itself: Charon's, Iris's. Starting it
+// over in the margins showed a hard seam 16 pixels from the console's picture,
+// and whatever the spell paints onto the landscape a second time. There the
+// picture goes on mirrored instead, as it was before anything was painted on
+// it. A picture that does join up is left alone. True when the margins of BG1
+// take beside_.
+bool FieldSceneRenderer::backdrop_beside(const FieldScene& scene,
+                                         bool battle_frame) {
+    const SceneLayer& layer = scene.layers[1];
+    if (!battle_frame || !layer.enabled || layer.affine || layer.priority != 3 ||
+        !layer.eight_bit_colour || layer.size_code != 0 || output_w_ <= 240 ||
+        uploaded_vram_.size() < 0x10000) {
+        beside_pixels_.clear();
+        return false;
+    }
+    auto scroll = [&](int y, int at) {
+        const std::uint8_t* io = scene.registers_for_row(y);
+        return io[at] | (io[at + 1] << 8);
+    };
+    const int hofs = ((scroll(60, 0x14) & 0x1FF) ^ 0x100) - 0x100;
+    const int vofs = scroll(60, 0x16);
+    for (int y : {20, 40, 80, 100, 130})
+        if (scroll(y, 0x14) != scroll(60, 0x14) || scroll(y, 0x16) != vofs)
+            return false;
+    if (std::abs(hofs) > 16) return false;
+
+    static thread_local std::vector<std::uint8_t> live;
+    live.resize(kBesideWidth * kBesideHeight);
+    const std::uint8_t* vram = uploaded_vram_.data();
+    for (int y = 0; y < kBesideHeight; ++y) {
+        const int row = (y + vofs) & 255;
+        for (int tile = 0; tile < 32; ++tile) {
+            const unsigned at = layer.screen_base + ((row >> 3) * 32 + tile) * 2;
+            const unsigned entry = vram[at] | (vram[at + 1] << 8);
+            const unsigned line = (entry & 0x800u) ? 7 - (row & 7) : row & 7;
+            const unsigned art = layer.char_base + (entry & 0x3FFu) * 64 + line * 8;
+            for (int x = 0; x < 8; ++x)
+                live[y * kBesideWidth + tile * 8 + x] =
+                    art + 8 <= uploaded_vram_.size()
+                        ? vram[art + ((entry & 0x400u) ? 7 - x : x)] : 0;
+        }
+    }
+    // Each row is kept while its own ends are still what they were, so that
+    // both halves always meet; a new picture replaces it, row by row.
+    if (beside_pixels_.empty()) {
+        beside_pixels_.assign(live.size(), 0);
+        beside_seam_ = false;
+    }
+    int rows = 0;
+    for (int y = 0; y < kBesideHeight; ++y) {
+        const std::uint8_t* now = &live[y * kBesideWidth];
+        std::uint8_t* kept = &beside_pixels_[y * kBesideWidth];
+        int changed = 0;
+        for (int x = 0; x < 8; ++x)
+            changed += (now[x] != kept[x]) + (now[255 - x] != kept[255 - x]);
+        if (changed <= 4) continue;
+        std::copy_n(now, kBesideWidth, kept);
+        ++rows;
+    }
+    if (rows != 0)
+        surface_->update_texture(beside_, 0, 0, kBesideWidth, kBesideHeight,
+                                 beside_pixels_.data());
+    if (rows > kBesideHeight / 2) beside_seam_ = false;
+    if (!beside_seam_) {
+        // How far apart the colours are across the seam and beside it.
+        auto apart = [&](int y, int a, int b) {
+            const unsigned p = scene.palette[beside_pixels_[y * kBesideWidth + a]];
+            const unsigned q = scene.palette[beside_pixels_[y * kBesideWidth + b]];
+            int sum = 0;
+            for (int shift : {0, 5, 10})
+                sum += std::abs(int((p >> shift) & 31u) - int((q >> shift) & 31u));
+            return sum;
+        };
+        int seam = 0, near = 0;
+        for (int y = 16; y < 136; ++y) {
+            seam += apart(y, 255, 0);
+            for (int x : {0, 1, 253, 254}) near += apart(y, x, x + 1);
+        }
+        beside_seam_ = seam > 3 * 120 && seam * 2 > near;  // twice as far
+    }
+    return beside_seam_;
+}
+
 bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                                     FlickerPhase phase) {
     declined_ = nullptr;
@@ -4684,6 +4793,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         }
     }
 
+    const bool beside_seen = backdrop_beside(scene, battle_frame);
     // `affine` is this draw's reading of the layer: the frame's own unless
     // the rows mix video modes (see layer_wanted above).
     auto draw_background_as = [&](int bg, bool second_pass, bool affine,
@@ -4921,7 +5031,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                 const unsigned bldcnt = io[0x50] | (static_cast<unsigned>(io[0x51]) << 8);
                 if (((bldcnt >> 6) & 3u) != 1u || (bldcnt & (1u << bg)) == 0u) continue;
                 const unsigned bgcnt = io[0x08 + bg * 2] | (static_cast<unsigned>(io[0x09 + bg * 2]) << 8);
-                if ((bgcnt & 3u) != 1u && !text_canvas_on) continue;
+                if ((bgcnt & 3u) != 1u && !text_canvas_on &&
+                    ((bgcnt & 3u) != 0u || bg != 1)) continue;
                 if (!affine) {
                     if ((((bgcnt >> 14) & 3u) & 1u) == 0u) need_strip = true;
                 } else {
@@ -5068,8 +5179,12 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
             }
         }
 
-        surface_->draw_quads(prog, quads.data(), quads.size(),
-                             second_pass ? bg_textures3 : bg_textures2, 14);
+        gbarecomp::GpuTexture textures[14];
+        std::copy_n(second_pass ? bg_textures3 : bg_textures2, 14, textures);
+        const bool beside = bg == 1 && !affine && beside_seen;
+        surface_->set_uniform_int(prog, "u_beside", beside ? 1 : 0);
+        if (beside) textures[3] = beside_;
+        surface_->draw_quads(prog, quads.data(), quads.size(), textures, 14);
     };
 
     // Sprites go to the card in batches (records: kObjectVertex). A record
