@@ -21,6 +21,11 @@ passed. 1: something failed. 3: it could not run. `--only fight` runs the checks
 | `full` | also plays The Broken Seal from recorded checkpoints through the whole story: every place, boss, summon, level-ups | 35 minutes; 19 at one size (`--only 480x320`) |
 | `window` | Mac only: both games in a real window, started as the launcher starts them: keys, a controller, full screen, sizes, view sizes, the F1 menu, pauses, quitting, a minute of steady play. `window keyboard` runs one check, `--launcher APP` adds the launcher of a packaged app | 20 minutes; leave its windows alone |
 
+**At normal speed.** The tests play as fast as the computer can, which could hide a fault or make one up. `run.py game --speed 1`
+(or `full`) plays the same presses at the console's own 59.73 frames a second, frame by frame, with the game's hang watchdog on, and
+says whether the computer kept up. Then `run.py compare FAST.json NORMAL.json` must find every moment the same; give the two runs
+different `--work` folders. It is still without a window, and `--jobs` should leave a processor core for each game.
+
 Times are from an 18-core Mac. `full` needs `--checkpoints DIR`, a folder of savestates and recorded presses. They hold game data and
 are not in this repository.
 
