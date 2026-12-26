@@ -35,9 +35,11 @@ def check(G, view, mark):
         g.run(60)
         g.load(menu)
         g.run(1)
-        box = slice(0, 240 * 80 * 3)
+
+        def box(rgb):                                       # the rows below, and the scrollbar; the sign and the chosen row move
+            return [rgb[(y * 240 + x) * 3:(y * 240 + x) * 3 + 3] for y in range(20, 70) for x in range(12, 230) if y > 38 or x > 224]
         g.shot("menu-loaded")
-        if sum(a != b for a, b in zip(before[box], g.picture()[2][box])) > 2000:
+        if sum(a != b for a, b in zip(box(before), box(g.picture()[2]))) > 20:
             wrong.append("loaded in the Save menu: the box does not look as it did")
         g.run(4)
         if a_works(g):

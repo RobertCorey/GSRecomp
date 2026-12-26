@@ -9,7 +9,7 @@ GAMES, VIEWS = (LostAge,), ("360x240", "480x320")
 BEAM, INFERNO, RUIN = 47, 50, 377
 
 
-def attacks(G, view, foe, frames):
+def attacks(G, view, foe, frames, every=4):
     """the pictures of a fight whose foes attack like that monster"""
     with G(view) as g:
         g.new_game(skip_opening=True)
@@ -26,8 +26,9 @@ def attacks(G, view, foe, frames):
                        + [(u + o, struct.pack("<H", v)) for u in units
                           for o, v in ((16, 9999), (18, 999), (52, 9999), (54, 999), (56, 9999), (58, 999))]
                        + [(G.UNITS + 332 * u + 56, struct.pack("<H", 900)) for u in g.members()])
-            g.run(4, "A" if i % 6 == 0 else "")
-            yield g.picture()
+            for _ in range(0, 4, every):
+                g.run(every, "A" if i % 6 == 0 else "")
+                yield g.picture()
 
 
 def check(G, view, mark):
@@ -64,7 +65,7 @@ def check(G, view, mark):
     elif seams:
         out.append(f"a seam in the flames in {seams} of {flames} frames")
     skies = bars = 0
-    for w, h, rgb in attacks(G, view, RUIN, 300):
+    for w, h, rgb in attacks(G, view, RUIN, 300, 1):
         def shades(x):
             return len({rgb[(y * w + x) * 3:(y * w + x) * 3 + 3] for y in range(h // 2 - 56, h // 2 + 40)})
         if all(shades(w // 2 + k) > 15 for k in (-100, -50, 0, 50, 100)) and not any(
