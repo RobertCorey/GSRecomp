@@ -832,6 +832,8 @@ void test_video_memory_waits() {
     check_eq("video_wait", "main RAM", runtime_st_u16(pc, 0x02000000u, 0x02000000u, 0u), 3);
     runtime_ld_u16(0x06000000u, 0x06000000u);
     check_eq("video_wait", "load", g_runtime_data_cost, 13);
+    check_eq("video_wait", "clock past the line's end",
+             ppu.vram_wait(0x06000000u, 2u, ppu.cycles_until_next_event() + 1u, bus.io().raw()), 0);
     uint32_t value = 0;
     check_eq("video_wait", "first word of a block", runtime_ldm_u32(0x06000000u, 0u, &value), 14);
     check_eq("video_wait", "its next word", runtime_ldm_u32(0x06000004u, 1u, &value), 2);
