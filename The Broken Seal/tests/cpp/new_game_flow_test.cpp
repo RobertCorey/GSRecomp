@@ -83,7 +83,7 @@ void challenge_is_not_seamless() {
     check(f.view().rows[0].box == 0, "Seamless Mode can be ticked for a challenge run", 0);
     pick(f, "Continue");
     pick(f, "Off");
-    check(!f.is_open() && !f.result().seamless, "a challenge run starts with Seamless Mode", 0);
+    check(!f.is_open() && f.result().seamless, "a challenge run switches Seamless Mode off for the other files", 0);
     // Without the challenge after all, the setting is as it was.
     f.open(options(false, false, true));
     pick(f, "Normal");
@@ -123,7 +123,6 @@ void at_random() {
         check(!f.is_open(), "the questions cannot be finished", run);
         answers_can_be_played(f, o, run);
         const Result& r = f.result();
-        check(!(r.seamless && r.challenge.size > 0), "a challenge run with Seamless Mode", run);
         // The seed shown stands for the same run on a friend's computer.
         gsr::run_code::Run back;
         Result other;

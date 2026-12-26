@@ -2,7 +2,7 @@
 name says. That a mode which is off changes nothing is shown by all other scenes, which play with everything off, and by `original`."""
 import struct
 
-from game import BATTLE, Game, LostAge
+from game import WORLD, Game, LostAge
 
 # Payload bytes the modes use in a save file, in both games: part of the work memory from 0x02000000 on.
 CHALLENGE, RUN = 0x02000028, 0x02000030                    # Challenge Mode's four, then the random run and shuffled equipment, 16
@@ -76,12 +76,16 @@ def hard(view, mark, G):
 
 
 def randomizer(view, mark, G):
-    """Everything random: the game begins, a fight can be won, and the run is the same one after a save and Continue. Without, the
-    save holds nothing of it. The seed differs each time; a failure names it."""
+    """Everything random: the save notes every choice, the heroes know other Psynergy than usual, a fight can be won, and the run is
+    the same one after a save and Continue. Without, the save holds nothing of it. The seed differs each time; a failure names it.
+    That chests, shops, coins and Djinn differ is not looked at."""
+    def psynergy(g):
+        return [g.read(g.UNITS + 332 * i + 0x58, 0x80) for i in g.members()]
     with G(view) as g:
         begin(g)
         if any(g.read(RUN, 16)):
             return [f"a game without anything random has a run: {g.read(RUN, 16).hex()}"]
+        usual = psynergy(g)
     with G(view) as g:
         begin(g, random=True)
         run, party = g.read(RUN, 16), g.party()
@@ -90,7 +94,10 @@ def randomizer(view, mark, G):
             return [f"the random run does not begin: room {g.room()}, run {run.hex()}"]
         g = save_and_continue(g, view)
         with g:
-            wrong = []
+            # random_psynergy_format.h: everything but Bargains and Scaled, and Djinn; Fair Play's switches start on.
+            wrong = [] if run[6] == 0xD7 and run[3] & 4 else [f"the save does not note every choice: {run.hex()}"]
+            if psynergy(g) == usual:
+                wrong.append("the heroes know the usual Psynergy")
             if g.read(RUN, 16) != run or [(u["name"], u["lv"], u["held"], u["set"]) for u in g.party()] != \
                     [(u["name"], u["lv"], u["held"], u["set"]) for u in party]:
                 wrong.append("after Continue the run or the party is another")
@@ -258,6 +265,8 @@ def autosave(view, mark, G):
             for k, wait in (("ST", 90), ("A", 90), ("A", 100), *((("L", 60), ("A", 300)) if g.which == "tbs" else (("", 300),)),
                             ("B", 60), ("B", 60), ("B", 60)):
                 g.tap(k, wait, 6)
+            coins = g.coins()
+            g.poke([(g.COINS, struct.pack("<I", 1234))])    # so that the two saves can be told apart
             g.warp(town, 1)
             g.run(400)
             if g.room() != town:
@@ -269,10 +278,13 @@ def autosave(view, mark, G):
             again.shot(f"autosave-{G.which}-{on}")
             again.keys("U .*60 A .*400")
             again.shot(f"autosave-{G.which}-{on}-continued")
-            if on and again.room() != town:
-                wrong.append(f"the Autosave file does not continue in the town: room {again.room()}")
-            if not on and again.room() == town:
-                wrong.append("off, the town was saved")
+            if (again.room(), again.coins()) != ((town, 1234) if on else (WORLD, coins)):
+                wrong.append(f"{'on' if on else 'off'}, the first file in the list continues in room {again.room()} with {again.coins()} coins")
+        if on:                                              # the player's own file, below it
+            with G(view, save=g.save_path) as again:
+                if not again.resume() or (again.room(), again.coins()) != (WORLD, coins):
+                    again.shot(f"autosave-{G.which}-own-file")
+                    wrong.append(f"the player's own file continues in room {again.room()} with {again.coins()} coins")
     return wrong
 
 

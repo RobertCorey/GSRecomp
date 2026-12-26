@@ -61,6 +61,13 @@ def files(path):
     return {n + 1: (newest[n], newest[n + 3]) for n in range(3) if n in newest and n + 3 in newest}
 
 
+def later_file(path, file):
+    """The same for one of the files 4 to 9, in the companion file beside the save (shared_game/save_files.h), or None."""
+    with open(path + "4-9", "rb") as f:
+        b = f.read()[16 + (file - 4) * 0x2000:][:0x2000]
+    return (b[:0x1000], b[0x1000:]) if b[:7] == b[0x1000:0x1007] == b"CAMELOT" else None
+
+
 def times_saved(blocks):
     return struct.unpack_from("<H", blocks[0], 10)[0] if blocks else 0
 

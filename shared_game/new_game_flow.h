@@ -363,10 +363,10 @@ private:
         default: break;
         }
     }
-    // A challenge cannot go on to The Lost Age: Seamless Mode is off in one, whatever it was before.
+    // A challenge cannot go on to The Lost Age: the row is empty and locked in one. The setting itself, which the other files
+    // use too, stays as it was.
     bool challenge() const { return result_.challenge.size > 0; }
     void finish() {
-        if (challenge()) result_.seamless = false;
         open_ = false;
         stage_ = Stage::Done;
     }

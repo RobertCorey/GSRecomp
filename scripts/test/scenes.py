@@ -290,7 +290,7 @@ def places(view, mark):
 
 def seamless(view, mark):
     """Seamless Mode in The Broken Seal: nothing is different before the end, and off the credits come. On, the ending's save goes into
-    the file the player chooses, the others stay as they are, and the game ends with that file's number for the launcher; The Lost
+    the file the player chooses, file 1 stays as it is, and the game ends with that file's number for the launcher; The Lost
     Age, where it is built too, then goes on with these heroes."""
     wrong, before = [], []
     for options in (None, handover.ON):
@@ -332,8 +332,9 @@ def seamless(view, mark):
         saved = handover.files(g.save_path)
         if handover.times_saved(saved.get(1)) != 1 or handover.is_clear_data(saved[1]):
             wrong.append(f"saved in file {file}: file 1 is no longer as it was")
-        if file == 2 and (2 not in saved or not handover.is_clear_data(saved[2])):
-            wrong.append("file 2 is no Clear Data")
+        chosen = saved.get(file) if file < 4 else handover.later_file(g.save_path, file)
+        if not chosen or not handover.is_clear_data(chosen):
+            wrong.append(f"file {file} is no Clear Data")
         if "tla" in game.EXE:
             with handover.lost_age(view, g.save_path, file) as t:
                 late = handover.start_felix(t) or handover.carried(t, want, 54321) + t.complaints()
