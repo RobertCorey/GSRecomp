@@ -101,6 +101,7 @@ extern "C" unsigned long long g_runtime_irq_entries;
 // IRQ handler. The callback must not pump input/savestates or unwind there.
 extern "C" uint32_t g_runtime_frame_present_in_irq;
 extern "C" uint32_t g_runtime_frame_pace_pending;
+extern "C" uint32_t g_runtime_frame_unwind_request;
 // Yield unwind hides the resume PC in R15 (runtime_arm.cpp); the loop restores
 // it right after runtime_dispatch returns.
 extern "C" void runtime_yield_restore_pc(void);
@@ -3165,6 +3166,45 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     HostWindow::Events last_host_events{};
     bool host_pump_valid = false;
 
+    // A savestate load replaces the CPU and all guest memory, so it may only
+    // run at a clean dispatch boundary. The frame hook pumps input from inside
+    // running translated code; a load carried out there would leave the old
+    // C call stack to run on over the new state. pump_host_input therefore
+    // only notes the request, the hook asks the guest to unwind, and the main
+    // loop performs the load here.
+    int pending_load_slot = 0;
+    auto load_pending_savestate = [&]() {
+        if (!pending_load_slot) return;
+        const int slot = pending_load_slot;
+        pending_load_slot = 0;
+        g_runtime_frame_unwind_request = 0;
+        std::string path = slot_path(slot);
+        std::string e;
+        const bool ok = do_savestate_load(path, e);
+        win.savestate_finished(slot, true, ok);
+        if (ok) {
+            discard_canonical_audio();
+            win.reset_audio();
+            std::printf("savestate_loaded slot=%d path=\"%s\" pc=0x%08x "
+                        "frame=%llu\n", slot, path.c_str(),
+                        g_cpu.R[15],
+                        static_cast<unsigned long long>(ppu.frame_count()));
+            std::fflush(stdout);
+            // Force the next iteration to re-present the restored
+            // frame instead of waiting for frame_count to advance.
+            last_presented_frame = ppu.frame_count() - 1;
+            // The load jumped guest time; realign the pacer so it
+            // doesn't burn the accumulated lag catching up.
+            if (pacer) pacer->reset();
+            if (interpolation_pacer) interpolation_pacer->reset();
+            frame_interpolation.reset();
+        } else {
+            std::fprintf(stderr,
+                         "[gbarecomp:runtime] savestate load (slot %d) "
+                         "failed: %s\n", slot, e.c_str());
+        }
+    };
+
     auto pump_host_input = [&]() {
         if (!args.window) return;
         gbarecomp::HostProfPhaseScope _hp_pump(gbarecomp::kHpPump);
@@ -3305,33 +3345,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                              "failed: %s\n", ev.save_slot, e.c_str());
             }
         }
-        if (ev.load_slot) {
-            std::string path = slot_path(ev.load_slot);
-            std::string e;
-            const bool ok = do_savestate_load(path, e);
-            win.savestate_finished(ev.load_slot, true, ok);
-            if (ok) {
-                discard_canonical_audio();
-                win.reset_audio();
-                std::printf("savestate_loaded slot=%d path=\"%s\" pc=0x%08x "
-                            "frame=%llu\n", ev.load_slot, path.c_str(),
-                            g_cpu.R[15],
-                            static_cast<unsigned long long>(ppu.frame_count()));
-                std::fflush(stdout);
-                // Force the next iteration to re-present the restored
-                // frame instead of waiting for frame_count to advance.
-                last_presented_frame = ppu.frame_count() - 1;
-                // The load jumped guest time; realign the pacer so it
-                // doesn't burn the accumulated lag catching up.
-                if (pacer) pacer->reset();
-                if (interpolation_pacer) interpolation_pacer->reset();
-                frame_interpolation.reset();
-            } else {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] savestate load (slot %d) "
-                             "failed: %s\n", ev.load_slot, e.c_str());
-            }
-        }
+        if (ev.load_slot) pending_load_slot = ev.load_slot;
         // Publish one bounded snapshot for the optional overlay. This reads
         // cached runtime/config state at the emulation boundary, never from
         // the ImGui draw path and never from guest memory.
@@ -3697,6 +3711,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 if (args.frames >= 0 && frames_presented >= args.frames)
                     host_quit = true;
             }
+            if (pending_load_slot) g_runtime_frame_unwind_request = 1;
             // An IRQ callback must never unwind the handler. A close/--frames
             // request is observed by the next mainline callback.
             return !in_irq && host_quit;
@@ -3862,12 +3877,14 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     if (args.window) pump_host_input();
 
     for (int i = 0; i < step_budget && !host_quit; ++i) {
+        load_pending_savestate();
         // Paused: hold the guest still, keep the window alive (input pump,
         // re-present, ~100 Hz idle). Applies to windowed play only.
         while ((host_paused || quit_confirmation_pending) && !host_quit && args.window &&
                g_requested_exit_code.load() < 0) {
             const auto pause_loop_start = std::chrono::steady_clock::now();
             pump_host_input();
+            load_pending_savestate();
             sync_resize_driven_view();
             if (view_redraw_pending) {
                 // Repaint the frozen guest state at its new stride. Do not
