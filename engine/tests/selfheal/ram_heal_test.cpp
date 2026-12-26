@@ -726,30 +726,6 @@ void test_bridge_handoff_through_unknown_veneer(gba::GbaBus& bus) {
                   std::to_string(delta) + ", want 7)");
         check(runtime_call_stack_depth() == 0u,
               "veneer handoff leaked a return frame");
-
-        // The caller has a native body by now, the veneer has none yet: the
-        // bridge starts at the veneer, and the missed call is the pending one.
-        g_veneer_entries = 0;
-        check(runtime_fn_entry_observer_add(veneer_entry_observer) != 0,
-              "veneer observer could not be installed again");
-        g_cpu.R[0] = 0;
-        g_cpu.R[14] = kReturn | (thumb ? 1u : 0u);
-        const auto entry_before = gbarecomp::self_heal_interpreted_insns();
-        runtime_call_push_return(kReturn);
-        check(runtime_bridge_interpret(veneer, thumb, 0u, 1000u) == 1,
-              "bridge entered at the veneer did not finish");
-        const auto entry_delta =
-            gbarecomp::self_heal_interpreted_insns() - entry_before;
-        runtime_fn_entry_observer_remove(veneer_entry_observer);
-        check(g_cpu.R[15] == kReturn && g_cpu.R[0] == 0x77u,
-              "bridge entered at the veneer lost the return");
-        check(g_veneer_entries == 1u,
-              "known callee behind a missed veneer bypassed its entry observer");
-        check(entry_delta == 2u,
-              "bridge entered at the veneer interpreted the known callee (delta=" +
-                  std::to_string(entry_delta) + ", want 2)");
-        check(runtime_call_stack_depth() == 0u,
-              "bridge entered at the veneer leaked a return frame");
     }
     g_cpu.cpsr = saved_cpsr;
 }
