@@ -519,6 +519,7 @@ struct Backend {
     int          scale = 3;             // current integer window scale
     bool         fullscreen = false;
     bool         preferred_fullscreen = false;
+    uint32_t     fullscreen_set_ms = 0; // when set_fullscreen last changed it
     // The window came from give_window(): never destroyed here, and its
     // size, position and fullscreen state are not changed automatically.
     bool         given_window = false;
@@ -2662,6 +2663,7 @@ void HostWindow::set_fullscreen(bool on) {
     if (SDL_SetWindowFullscreen(b->window,
                                 on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0) == 0) {
         b->fullscreen = on;
+        b->fullscreen_set_ms = SDL_GetTicks();
         // Record which panel/mode the cadence data now runs on.
         log_display_mode(b->window, on ? "fullscreen" : "windowed");
     }
@@ -3523,6 +3525,15 @@ HostWindow::Events HostWindow::pump() {
         static bool applied = false;
         if (autoopen && !applied) { applied = true; config_ui_set_visible(true); }
     }
+
+#if !defined(__ANDROID__)
+    // The system can change fullscreen without us (macOS's green button and
+    // View menu, a window manager's key). Follow the window, or the next
+    // toggle would ask for the state it is already in and do nothing. Not
+    // right after our own change: some systems animate into it.
+    if (SDL_GetTicks() - b->fullscreen_set_ms > 2000u)
+        b->fullscreen = (SDL_GetWindowFlags(b->window) & SDL_WINDOW_FULLSCREEN) != 0;
+#endif
 
     // Publish current host state into the UI before it draws, so the widgets
     // show what is actually in effect rather than a stale copy.
