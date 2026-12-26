@@ -96,8 +96,9 @@ inline int base(const Game& g) {
 }
 inline void set_base(const Game& g, int value) {
     std::uint8_t* e = extension(g);
-    if (!e || (header_valid(e) && window_base(e) == value)) return;
-    set_window_base(e, value);
+    const int opened = g_picker.open ? g_picker.entry_base : value;
+    if (!e || (header_valid(e) && window_base(e) == value && window_opened(e) == opened)) return;
+    set_window_base(e, value, opened);
     bus()->save().mark_extension_dirty();
 }
 inline std::uint32_t workspace(const Game& g) { return bus()->read32(g.workspace); }
@@ -473,7 +474,7 @@ inline void find_red(const Game& g) {
 
 // At the box's frame wait, when a savestate made in it was loaded.
 inline void reopen(const Game& g) {
-    g_picker = {true, base(g), g_cpu.R[g.window_reg]};
+    g_picker = {true, window_opened(extension(g)), g_cpu.R[g.window_reg]};
     g_picker.mode = g_cpu.R[g.mode_reg];
     find_red(g);
     g_picker.usable = row_usable(g);
@@ -506,6 +507,7 @@ inline void on_entry(const Game& g, std::uint32_t pc) {
         // Open on the first file the mode offers from the row asked for,
         // across all nine; the picker finds it itself once it is shown.
         g_picker = {true, base(g), 0};
+        if (header_valid(extension(g))) set_base(g, base(g));  // nothing left of a box that never closed
         find_red(g);
         const std::uint32_t mode = g_cpu.R[1];
         g_picker.mode = mode;

@@ -39,12 +39,14 @@ inline int stored_file(int shown) { return shown == kAutosaveShown ? kAutosaveFi
 // The extension starts with this header; each game's records follow it.
 // `base` is the window, kept here so a save state restores it with the
 // files and the game's own slot number (a row) still names the same file.
+// `opened`: 0, or while an open file box is scrolled, 1 + the window it
+// opened on, which Cancel goes back to.
 constexpr char kMagic[4] = {'G', 'S', 'R', '9'};
 constexpr std::uint8_t kVersion = 1;
 constexpr std::size_t kHeaderBytes = 16;
 struct Header {
     char magic[4];
-    std::uint8_t version, base;
+    std::uint8_t version, base, opened;
 };
 
 inline bool header_valid(const std::uint8_t* ext) {
@@ -53,10 +55,14 @@ inline bool header_valid(const std::uint8_t* ext) {
 inline int window_base(const std::uint8_t* ext) {
     return header_valid(ext) ? std::min<int>(ext[5], kLastBase) : 0;
 }
-inline void set_window_base(std::uint8_t* ext, int base) {
+inline int window_opened(const std::uint8_t* ext) {
+    return header_valid(ext) && ext[6] != 0 ? std::min<int>(ext[6] - 1, kLastBase) : window_base(ext);
+}
+inline void set_window_base(std::uint8_t* ext, int base, int opened) {
     std::memcpy(ext, kMagic, 4);
     ext[4] = kVersion;
     ext[5] = static_cast<std::uint8_t>(std::clamp(base, 0, kLastBase));
+    ext[6] = static_cast<std::uint8_t>(opened == base ? 0 : std::clamp(opened, 0, kLastBase) + 1);
 }
 
 // The window that shows `file`, moving as little as possible.
