@@ -161,6 +161,16 @@ def rewrite(text: str, counts: Counter) -> str:
         if not m:
             continue
         indent, cyc, ea, width = m.groups()
+        # LDRSH: a byte at an odd address, else a halfword, on two lines.
+        byte, half = f"bus_read_u8({ea});", f"bus_read_u16({ea});"
+        if width == "2" and i >= 2 and \
+                lines[i - 2].startswith(f"{indent}if ({ea} & 1u) ") and lines[i - 2].endswith(byte) and \
+                lines[i - 1].startswith(f"{indent}else ") and lines[i - 1].endswith(half):
+            lines[i - 2] = lines[i - 2].removesuffix(byte) + f"runtime_ld_u8({ea}, {ea});"
+            lines[i - 1] = lines[i - 1].removesuffix(half) + f"runtime_ld_u16({ea}, {ea});"
+            lines[i] = f"{indent}{cyc} += g_runtime_data_cost;"
+            counts["load"] += 1
+            continue
         prev = [i - 1]
         if lines[i - 1].lstrip().startswith("uint32_t _rot ="):
             prev = [i - 2, i - 1]

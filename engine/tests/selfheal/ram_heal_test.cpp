@@ -971,6 +971,8 @@ void test_rom_heal_timing(gba::GbaBus& bus, std::vector<uint8_t>& rom) {
         0xC878u,  // LDMIA r0!, {r3-r6}
         0xC178u,  // STMIA r1!, {r3-r6}
         0x6803u,  // LDR r3, [r0]
+        0x2302u,  // MOVS r3, #2
+        0x5EC4u,  // LDRSH r4, [r0, r3]
         0x2301u,  // MOVS r3, #1
         0xD000u,  // BEQ over the next one: not taken
         0x3301u,  // ADDS r3, #1
