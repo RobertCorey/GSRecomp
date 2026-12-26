@@ -101,14 +101,17 @@ class Game:
     FOES = 0x03001F28                                       # pointer to the enemies' records
     FIELD, HERO, LEAVE = 0x03001EBC, 0x14, 0x170            # pointer to the field's own data; in it the hero, and 999 leaves
 
-    def __init__(self, view="240x160", save=None, env=None, args=(), exe=None, detached=False):
+    def __init__(self, view="240x160", save=None, env=None, args=(), exe=None, detached=False, options=None):
         w, h = view.split("x")
         self.view, self.save, self.steps = view, save, []    # .steps: all it was told to do, to do it again
-        self.given = dict(view=view, save=save, env=env, args=args)
+        self.given = dict(view=view, save=save, env=env, args=args, options=options)
         self.dir = tempfile.mkdtemp(dir=os.path.join(WORK, "run"))
         self.save_path = os.path.join(self.dir, "game.sav")
         if save:
             shutil.copy(save, self.save_path)
+        if options:                                         # the F1 menu's choices, by their names in that file
+            with open(os.path.join(self.dir, "game_options.ini"), "w") as f:
+                f.writelines(f"{k}={v}\n" for k, v in options.items())
         # What the launcher sets for a player, and settings of the tester's own shell kept out.
         e = {k: v for k, v in os.environ.items() if not k.startswith(("GBARECOMP_", "GSR_"))}
         e.update(GBARECOMP_TCP_PRESENT="1", GBARECOMP_EXPERIMENTAL_FIXES="1", GBARECOMP_AUDIO_STEREO="1",

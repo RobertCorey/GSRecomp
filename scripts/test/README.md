@@ -47,6 +47,16 @@ differ and the function that was running.
 A failed check leaves its presses, picture, facts, log and a savestate in `build/tests/work/out`.
 `run.py play start --from "NAME"` goes on from there.
 
+## Does it play like the original?
+
+`run.py original` plays each recompiled game beside the original ROM on an emulator ([mGBA](https://github.com/mgba-emu/mgba), MPL
+2.0, fetched and built once) with the same buttons, and compares the whole work memory after every frame: HP, items, coins, flags,
+positions, random numbers. Without more words it is a short set of about two minutes; `run.py original tla rooms people battles`
+goes through every room, everybody in it and every group of enemies, which takes hours. The original always starts from a savestate
+of the recompiled game, and does so again wherever one of them needs a refresh longer, so what the recompiled game does on
+purpose has to be left out: nine save files, its battle speed, its Hard Mode, the walking party leader. `--broken` shows that it
+notices: it takes one HP from somebody in the original.
+
 ## Why tests can be shared though ROMs cannot
 
 A test is a list of button presses and what must be true afterwards. The same presses give the same game, down to the last byte of

@@ -1,0 +1,130 @@
+"""Plays the recompiled games beside the original ROM on an emulator, with the same buttons, and compares their memory after
+every frame.
+
+  run.py original                             a few minutes: some rooms, talks, shops and fights of each game
+  run.py original tla rooms people battles    all of them, hours; --every 10 for each tenth, --only 44 for one
+  run.py original tbs story --checkpoints DIR The Broken Seal's recorded playthrough
+  run.py original --broken                    does it notice? takes one HP from somebody in the original, half way through a fight
+
+What it lists is a difference in what the game itself keeps: a real one, or something the recompiled game does otherwise on purpose.
+With --pictures the pictures are compared too; those are leads only, as the two draw a few lines sooner or later.
+
+The emulator is mGBA (MPL 2.0), fetched once from its repository and built here; GSR_TEST_MGBA names a copy you already have."""
+import argparse
+import json
+import os
+import time
+import traceback
+from concurrent.futures import ProcessPoolExecutor
+
+import build
+import game
+import run
+
+from . import emulator, jobs
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FOLDER = os.path.join(build.OUT, "original")
+MGBA = "https://github.com/mgba-emu/mgba.git", "662dada8b79070bde93829a44d583c517fc5ec2d"
+
+
+def console():
+    """The emulator as a program that takes the same commands as the recompiled games."""
+    source, folder = os.environ.get("GSR_TEST_MGBA") or os.path.join(FOLDER, "mgba"), os.path.join(FOLDER, "build")
+    if not os.path.exists(os.path.join(source, "CMakeLists.txt")):
+        os.makedirs(source, exist_ok=True)
+        url, commit = MGBA
+        for i, command in enumerate((["init", "-q"], ["fetch", "-q", "--depth", "1", url, commit], ["checkout", "-q", "FETCH_HEAD"])):
+            build.step(f"emulator-fetch-{i + 1}", ["git", "-C", source, *command])
+    build.step("emulator-configure", ["cmake", "-S", HERE, "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DMGBA={source}"])
+    build.step("emulator-build", ["cmake", "--build", folder, "--parallel", build.JOBS, "--target", "console"])
+    return os.path.join(folder, "console" + build.EXE)
+
+
+def show(d, most=6):
+    if not d or d[0][0] == 0:
+        return "they never came to the same frame of play again"
+    return ", ".join(f"0x{a:08X} is {x:X}, not {y:X}" for a, _, x, y in d[:most]) + (f" and {len(d) - most} more places" if len(d) > most else "")
+
+
+def one(which, kind, what, program, exe, rom, work, checkpoints, frames, pictures, broken):
+    """One job in a process of its own pool."""
+    game.WORK, game.LIMIT, emulator.PROGRAM = work, 3600, program
+    game.use(which, exe, rom)
+    if kind == "story":
+        from full import checkpoints as recorded
+        recorded.CHECKPOINTS = checkpoints
+    title, start, pair = f"{which}-{kind}-{what}", time.time(), None
+    row = dict(name=f"{which} {kind} {what}", frames=0, wrong=[], leads=[], late=0)
+    try:
+        pair = jobs.play(which, kind, what, frames, pictures, broken, title)
+        row.update(frames=pair.frames, late=len(pair.late), leads=[list(x) for x in pair.unlike],
+                   wrong=[f"frame {f}, room {r}: {show(d)}" for f, r, d in pair.found] + [f"its log: {l}" for l in pair.g.complaints()])
+        if row["wrong"]:
+            with open(os.path.join(work, "out", title + ".json"), "w") as f:
+                json.dump(dict(row, differences=pair.found), f)
+    except Exception:
+        row["wrong"].append(traceback.format_exc(limit=-2).strip())
+    finally:
+        game.stop_all()
+    row["seconds"] = round(time.time() - start)
+    return row
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="run.py original", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, battles, story")
+    ap.add_argument("--only", help="only this room, group of enemies or checkpoint")
+    ap.add_argument("--every", type=int, default=1, metavar="N", help="only each Nth")
+    ap.add_argument("--frames", type=int, default=0, help="how long to play each, or to talk to each person")
+    ap.add_argument("--pictures", action="store_true")
+    ap.add_argument("--broken", action="store_true")
+    ap.add_argument("--checkpoints", default=os.environ.get("GSR_TEST_CHECKPOINTS", ""))
+    ap.add_argument("--rom", action="append", default=[])
+    ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="how many pairs play at once")
+    a = ap.parse_args(argv)
+    kinds = [w for w in a.what if w in jobs.KINDS]
+    games = [w for w in a.what if w in run.NAMES] or list(run.NAMES)
+    if len(kinds) + len([w for w in a.what if w in run.NAMES]) != len(a.what):
+        ap.error("name games (tbs, tla) and kinds (" + ", ".join(jobs.KINDS) + ")")
+    if "story" in kinds:
+        if not a.checkpoints:
+            ap.error("story needs --checkpoints")
+        from full import checkpoints
+        a.checkpoints = checkpoints.CHECKPOINTS = os.path.abspath(os.path.expanduser(a.checkpoints))
+    held, start = build.lock(), time.time()                 # noqa: F841
+    found = {w: rom for w, rom in run.roms(a.rom).items() if w in games}
+    for which in [w for w in found if run.sha1(found[w]) != run.TESTED[w]]:
+        print(f"{run.NAMES[which]}: only the USA/Europe ROM can be compared, this one is another.")
+        del found[which]
+    todo = []
+    for which in found:
+        chosen = [j for j in jobs.names(which, kinds) if a.only in (None, str(j[1]))][::a.every] if kinds else jobs.SHORT[which]
+        todo += [(which, *j) for j in chosen if not a.broken or j[0] == "battles"]
+    if not todo:
+        raise build.Unable("nothing to play: no such ROM here, or no such room, group or checkpoint")
+    work = os.path.join(FOLDER, "work")
+    game.setup(work)
+    game.screen()
+    program, exes = console(), {which: build.game(which, found[which]) for which in found}
+    rows = []
+    with ProcessPoolExecutor(a.jobs) as pool:
+        waits = [pool.submit(one, *j, program, exes[j[0]], found[j[0]], work, a.checkpoints, a.frames, 25 * a.pictures, a.broken) for j in todo]
+        for w in waits:
+            r = w.result()
+            rows.append(r)
+            print(f"{'DIFFER' if r['wrong'] else 'alike '} {r['name']}: {r['frames']} frames, {r['seconds']} s", flush=True)
+            for text in r["wrong"][:4]:
+                print("       " + text.replace("\n", "\n       "))
+            for frame, room, n, box in r["leads"][:4]:
+                print(f"       picture: frame {frame}, room {room}: {n} pixels in {tuple(box)}")
+    bad, empty = [r for r in rows if r["wrong"]], [r for r in rows if not r["frames"] and not r["wrong"]]
+    with open(os.path.join(work, "original.json"), "w") as f:
+        json.dump(dict(run.about(found), rows=rows), f, indent=1)
+    print(f"{len(rows) - len(bad) - len(empty)} of {len(rows)} alike, {len(bad)} differ" + (f", {len(empty)} had nothing to play" if empty else "")
+          + f"; {sum(r['frames'] for r in rows)} frames in {time.time() - start:.0f} s. Pictures and all addresses: {work}/out")
+    if a.broken:
+        missed = [r["name"] for r in rows if not any("0x" in text for text in r["wrong"] if text.startswith("frame"))]
+        print("FAILED: did not notice in " + ", ".join(missed) if missed else "PASSED: it noticed every time")
+        return int(bool(missed))
+    return int(bool(bad)) if len(empty) < len(rows) else 3

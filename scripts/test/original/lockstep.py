@@ -1,0 +1,341 @@
+"""The recompiled game and the original ROM side by side: the same buttons, and after every frame the same memory.
+
+Pair starts the original from a savestate of the recompiled game, so any moment will do. Both then play frame by frame.
+While they need the same number of screen refreshes for a frame of play, all of their work RAM must agree, but for what
+an interrupt left behind on the stack. Where one of them takes a refresh longer (loading a room), the sound and what
+counts refreshes move apart, and that is no fault: they are brought back to the same frame of play, what the game itself
+knows is compared, and the original goes on from the recompiled game's savestate again."""
+import os
+import struct
+
+import game
+from .emulator import Original, OriginalLostAge
+
+# The game's own count of frames of play; the random numbers; where the stack may hold leftovers.
+FRAMES = {"tbs": 0x03001E40, "tla": 0x0300122C}
+REFRESHES = {"tbs": 0x03001800, "tla": 0x03001100}         # the game's count of screen refreshes
+REST = {"tbs": 0x08003324, "tla": 0x0801353A}              # here it waits for the next refresh, its frame's work done
+SEED = {"tbs": 0x03001CB4, "tla": 0x030011BC}
+LEFTOVERS = {"tbs": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)], "tla": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)]}
+# What goes by refreshes and not by frames of play: the sound, and the counts of refreshes.
+BY_REFRESH = {"tbs": [(0x02003000, 0x02005000), (0x03000990, 0x030009B0), (0x03000DF8, 0x03001804), (0x03001CCC, 0x03001CD4), (0x03001D28, 0x03001D2C),
+                      (0x03001E44, 0x03001E48), (0x03001B00, 0x03001B04)],
+              "tla": [(0x02003000, 0x02007800), (0x03000990, 0x030009B0), (0x03000AE8, 0x03000D40), (0x03001100, 0x03001104),
+                      (0x030011D4, 0x030011DC), (0x03001138, 0x0300113C), (0x03001230, 0x03001234), (0x03001158, 0x0300117C), (0x03006FC0, 0x03007800)]}
+# The list of save files: the recompiled game's has nine and its own autosave, so while it is open nothing is compared.
+FILE_BOX = {"tbs": (0x08020244, 0x080207C0), "tla": (0x08043CD8, 0x08044340)}
+# What a save holds: story flags, coins, the party and what it carries. This must agree at any speed.
+KEPT = (0x02000040, 0x02001000)
+HARD = 0x02000045, 0x40                                    # The Lost Age's flag 0x2E, see new_game()
+# Its own options that change how the game plays, set to the original's way.
+ORIGINAL_WAY = {"WalkingCharacter": 1}                     # it lets the party's first member walk, the original the hero
+EWRAM, IWRAM = 0x02000000, 0x03000000
+
+
+def where(i):
+    return EWRAM + i if i < 0x40000 else IWRAM + i - 0x40000
+
+
+def index(a):
+    return a - EWRAM if a < IWRAM else a - IWRAM + 0x40000
+
+
+def word(ram, i):
+    return struct.unpack_from("<I", ram, i)[0]
+
+
+# The console's own way of drawing, not the graphics card's.
+PLAIN = dict(GSR_GPU_FIELD="0", GSR_GPU_FIELD_ONLY="0", GSR_GPU_FIELD_WIDE="0", GSR_HOST_EFFECTS="0")
+
+
+def pixels(a, b, most=12):
+    """How many pixels of two pictures differ, and where. Mixed colours may be rounded differently: up to `most`."""
+    w, h, a = a
+    b, off = b[2], []
+    for y in range(h):
+        row, other = a[y * w * 3:(y + 1) * w * 3], b[y * w * 3:(y + 1) * w * 3]
+        if row != other:
+            off += [(i // 3, y) for i in range(0, w * 3, 3)
+                    if max(abs(row[i] - other[i]), abs(row[i + 1] - other[i + 1]), abs(row[i + 2] - other[i + 2])) > most]
+    return off
+
+
+class Pair:
+    def __init__(self, which, warm=900, pictures=0, name="", **more):
+        """pictures: compare them too, every so many frames. name: of the pictures it leaves where something differs."""
+        self.name, self.broken = name, False
+        self.which, self.pictures, self.drawn, self.streak, self.unlike = which, pictures, 0, 0, []
+        self.previous = self.last = b"", b""
+        if pictures:
+            more["env"] = {**PLAIN, **(more.get("env") or {})}
+        self.g = (game.Game if which == "tbs" else game.LostAge)(options=ORIGINAL_WAY, **more)
+        self.o = (Original if which == "tbs" else OriginalLostAge)()
+        self.o.quiet = True
+        self.o.run(warm)                                    # its sound must be running before it can take over a game
+        self.g.quiet = True
+        self.parts = [self.stretches(LEFTOVERS[which]), self.stretches(LEFTOVERS[which] + BY_REFRESH[which])]
+        self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
+        self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
+        self.slower = []                                    # refreshes the recompiled game needed more, each time they came apart
+        self.pc_g = self.pc_o = self.sp_g = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.g.close()
+        self.o.close()
+
+    def new_game(self, **more):
+        """New Game in the recompiled game. "Skip Opening" also sets the original's flag for its Hard level; the
+        recompiled game has its own Hard Mode and clears that flag at the first enemy, the original would obey it."""
+        self.g.new_game(**more)
+        if self.which == "tla":
+            at, bit = HARD
+            self.g.poke([(at, bytes([self.g.u8(at) & ~bit]))])
+
+    def kept(self, d):
+        """The differences in what a save holds or in the enemies of a battle."""
+        areas = [KEPT]
+        foes = self.g.u32(self.g.FOES)
+        if self.g.battle() and EWRAM <= foes < EWRAM + 0x3F000:
+            areas.append((foes, foes + 5 * 332))
+        return [x for x in d if any(a <= x[1] and x[0] < b for a, b in areas)]
+
+    def settled(self, keys="", most=30):
+        """A blow is counted in the middle of a slow frame, so one game may have it a frame before the other. True when what a
+        save holds and the enemies agree again within a few frames."""
+        for _ in range(most):
+            self.g.run(1, keys)
+            self.o.run(1, keys)
+            self.frames += 1
+            if not self.kept(self.differences(self.ram(self.g), self.ram(self.o), True)):
+                return True
+        return False
+
+    def off_the_stack(self, d):
+        """The games copy some bytes from the stack that they never set, such as the character widths of a window's unused
+        lines. An interrupt left them there, sooner in one game than in the other: each side's value was at one and the same
+        place of its own stack, now or a frame ago."""
+        a, b = self.last
+        halves = [index(x[0]) + i for x in d for i in range(0, x[1] - x[0] + 4, 2)]
+        halves = [i for i in halves if a[i:i + 2] != b[i:i + 2]]
+        low, high = index(0x03007800), index(0x03007F00)
+        return all(any(p[j:j + 2] == a[i:i + 2] and q[j:j + 2] == b[i:i + 2] for p, q in (self.last, self.previous) for j in range(low, high, 2))
+                   for i in halves)
+
+    @staticmethod
+    def stretches(but):
+        """The memory that is compared: all but these."""
+        out, at = [], 0
+        for a, b in sorted((index(a), index(b)) for a, b in but):
+            if a > at:
+                out.append((at, a))
+            at = max(at, b)
+        return out + [(at, 0x48000)] * (at < 0x48000)
+
+    def by_refresh(self, x):
+        """Is a difference all in what goes by refreshes?"""
+        return any(a <= x[0] and x[1] < b for a, b in BY_REFRESH[self.which])
+
+    def ram(self, x):
+        """Work RAM and the chip's own, by way of a savestate: much faster than asking for it."""
+        path = x.dir + "/pair.st"
+        if os.path.exists(path):
+            os.replace(path, x.dir + "/before.st")          # leap() goes back to it
+        x.store(path)
+        with open(path, "rb") as f:
+            b = f.read()
+        if x is self.o:                                     # mGBA's format, version 11; it counts what it has fetched ahead
+            self.pc_o = word(b, 0x5C) - (2 if word(b, 0x60) & 32 else 4)
+            return b[0x21000:0x61000] + b[0x19000:0x21000]
+        at, out = 52, b""
+        while at < len(b):
+            size, name = word(b, at + 4), b[at:at + 4]
+            if name == b"CPU0":
+                self.pc_g, self.sp_g = word(b, at + 8 + 60), word(b, at + 8 + 52)
+            elif name == b"BUS0":
+                out = b[at + 8:at + 8 + 0x48000]
+            elif name == b"IO_0":                           # it can stop just before the refresh's routine instead of after it
+                self.early = bool(b[at + 8 + 0x200] & b[at + 8 + 0x202] & 1)
+            at += 8 + size
+        return out
+
+    def file_box(self, a):
+        """Is the list of save files open in the recompiled game: is its routine among those that wait on the stack?"""
+        low, high = FILE_BOX[self.which]
+        return any(low < word(a, i) < high for i in range(index(self.sp_g & ~3), index(0x03007F00), 4)) if self.sp_g > 0x03006000 else False
+
+    def together(self):
+        """The original goes on from where the recompiled game is. False where that cannot be (inside the BIOS)."""
+        path = self.g.dir + "/adopt.st"
+        for _ in range(30):
+            self.ram(self.g)
+            if self.early:
+                self.g.run(1)
+                continue
+            self.g.store(path)
+            try:
+                self.o.adopt(path)
+                return True
+            except RuntimeError as e:
+                if "BIOS" not in str(e):
+                    raise
+                self.g.run(1)
+        return False
+
+    def differences(self, a, b, late=False):
+        """[(first address, last address, value here, value in the original)] of runs of words that differ."""
+        out = []
+        for start, end in self.parts[late]:
+            if a[start:end] == b[start:end]:
+                continue
+            for block in range(start, end, 256):
+                stop = min(block + 256, end)
+                if a[block:stop] == b[block:stop]:
+                    continue
+                for i in range(block, stop, 4):
+                    if a[i:i + 4] != b[i:i + 4]:
+                        if out and i - out[-1][1] <= 16:
+                            out[-1][1] = i
+                        else:
+                            out.append([i, i])
+        return [(where(i), where(j), word(a, i), word(b, i)) for i, j in out]
+
+    def step(self, keys=""):
+        """One frame in both. Returns the differences, [] when there are none, None when they cannot be compared now: one
+        is in the middle of its work, or needed more refreshes for it."""
+        self.g.run(1, keys)
+        self.o.run(1, keys)
+        self.frames += 1
+        a = self.ram(self.g)
+        if self.early:
+            return []
+        if self.file_box(a):
+            self.boxed = True
+            return []
+        if self.boxed:
+            self.boxed = not self.together()
+            return []
+        b = self.ram(self.o)
+        self.previous, self.last = self.last, (a, b)
+        rest = REST[self.which]
+        if a[index(FRAMES[self.which]):][:4] != b[index(FRAMES[self.which]):][:4] or \
+           a[index(REFRESHES[self.which]):][:4] != b[index(REFRESHES[self.which]):][:4]:
+            return None
+        if self.pc_g != rest or self.pc_o != rest:
+            return None if a != b else []
+        return self.differences(a, b)
+
+    def look(self):
+        """Compares the pictures when it is time to; both have just been found alike in memory. A single frame may differ:
+        the game writes tiles and sprites while the screen is drawn, and is then a few lines sooner or later. Pixels that stay
+        different for eight frames are noted."""
+        if not self.pictures or self.frames - self.drawn < (1 if self.streak else self.pictures):
+            return
+        self.drawn = self.frames
+        off = set(pixels(self.g.picture(), self.o.picture()))
+        self.off = off & self.off if self.streak else off
+        self.streak = self.streak + 1 if self.off else 0
+        if self.streak == 8:
+            self.streak = 0
+            off = self.off
+            xs, ys = zip(*off)
+            self.unlike.append((self.frames, self.g.room(), len(off), (min(xs), min(ys), max(xs), max(ys))))
+            name = f"{self.name or self.which}-frame-{self.frames}"
+            self.g.shot(name + "-here")
+            self.o.shot(name + "-original")
+
+    def leap(self, keys, n):
+        """n frames with the same keys in one go. True when nothing differs after them; else both are back at the start."""
+        if not self.level or self.streak:
+            return False
+        for x in (self.g, self.o):
+            x.run(n, keys)
+        a = self.ram(self.g)
+        if not self.early and self.pc_g == REST[self.which]:
+            b = self.ram(self.o)
+            if self.pc_o == self.pc_g and not self.differences(a, b):
+                self.frames += n
+                self.last = a, b
+                self.look()
+                return True
+            self.o.load(self.o.dir + "/before.st")
+        else:
+            self.o.load(self.o.dir + "/pair.st")
+        self.g.load(self.g.dir + "/before.st")
+        self.level = False
+        return False
+
+    def catch_up(self, keys="", most=900):
+        """After a None: on to a moment where both have done the same frames of play and wait. Then what differs, though
+        what goes by refreshes may; None when there is no such moment."""
+        rest, count = REST[self.which], index(FRAMES[self.which])
+        refreshes = index(REFRESHES[self.which])
+        for _ in range(most):
+            a = self.ram(self.g)
+            early = self.early
+            b = self.ram(self.o)
+            m, n = word(a, count), word(b, count)
+            ready = self.pc_g == rest and not early
+            if m == n and ready and self.pc_o == rest:
+                self.slower += (word(a, refreshes) - word(b, refreshes)),
+                return self.differences(a, b, True)
+            if m < n or (m == n and not ready):
+                self.g.run(1, keys)
+            if n < m or (m == n and self.pc_o != rest):
+                self.o.run(1, keys)
+            self.frames += 1
+        return None
+
+    def play(self, keys):
+        """keys: one entry a frame. What differs while both keep the same time goes to .found, what differs after one
+        needed longer to .late; then the original goes on from the recompiled game's state."""
+        i, slow = 0, 0
+        while i < len(keys):
+            k, n = keys[i], 1
+            if "SE" in k.split("+") and self.g.battle():    # changes the recompiled game's own battle speed
+                i += 1
+                continue
+            while n < 12 and i + n < len(keys) and keys[i + n] == k:
+                n += 1
+            if n > 1 and not slow and self.leap(k, n):
+                i += n
+                continue
+            slow = max(0, slow - 1) if slow else n - 1
+            i += 1
+            d = self.step(k)
+            self.level = d == [] and not self.early and not self.boxed
+            if d == []:
+                if self.level and self.pc_g == REST[self.which]:
+                    self.look()
+                continue
+            if d and not self.kept(d) and self.off_the_stack(d):
+                self.blips.append((self.frames, self.g.room(), d))
+                self.together()
+                self.level = False
+                continue
+            if d:                                           # one moment only: an interrupt came just before or after a write
+                sound = all(map(self.by_refresh, d))
+                at, again = self.frames, self.step(k)
+                for _ in range(10 * sound):
+                    if not again:
+                        break
+                    again = self.step(k)
+                if again == []:
+                    self.blips.append((at, self.g.room(), d))
+                    continue
+                if again is None and sound:
+                    d = None
+            late = None if d else self.catch_up(k)
+            wrong = d or (self.kept(late) if late is not None else [(0, 0, 0, 0)])  # they never met again
+            if wrong and late and self.settled(k):
+                wrong = None
+                self.catch_up(k)
+            row = (self.frames, self.g.room(), wrong or late)
+            (self.found if wrong else self.late).append(row)
+            if wrong and len(self.found) == 1 and self.name:
+                self.g.shot(self.name + "-here")
+                self.o.shot(self.name + "-original")
+            self.together()
+            self.level = False

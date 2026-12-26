@@ -1,0 +1,167 @@
+"""What the comparison plays. Every job is a name and a list of what to call; the presses are drawn from the job's name, so the
+same job is the same play every time.
+
+  rooms     enters a room by number and walks, talks, opens menus and doors for a while
+  people    walks up to everybody in a room and answers whatever they say: shops, inns, healers, talks
+  battles   fights a group of enemies with a party of many levels, items, Psynergy and Djinn
+  story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint"""
+import os
+import random
+import struct
+
+import game
+
+from .lockstep import Pair
+
+ROOMS = {"tbs": range(3, 202), "tla": range(3, 325)}
+GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
+FRAMES = {"rooms": 2000, "people": 400, "battles": 1500, "story": 2000}
+# A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
+SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("battles", 40), ("battles", 189)],
+         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("battles", 69), ("battles", 400)]}
+
+
+def stretch(rng, choices, frames):
+    """Draws from [(share, function giving one frame's keys each)] until there are enough."""
+    out = []
+    while len(out) < frames:
+        r = rng.random()
+        for share, make in choices:
+            r -= share
+            if r < 0:
+                break
+        out += make()
+    return out[:frames]
+
+
+def tap(rng, keys, low, high):
+    return lambda: [rng.choice(keys)] * 4 + [""] * rng.randint(low, high)
+
+
+def exploring(rng, frames):
+    return stretch(rng, [(.55, lambda: [rng.choice(["L", "R", "U", "D", "U+B", "L+B", "R+B", "D+B"])] * rng.randint(8, 70)),
+                         (.25, tap(rng, ["A"], 4, 40)), (.08, tap(rng, ["B"], 4, 20)), (.05, tap(rng, ["SE", "ST"], 20, 60)),
+                         (.02, tap(rng, ["LB", "RB"], 20, 20)), (.05, lambda: [""] * rng.randint(20, 120))], frames)
+
+
+def talking(rng, frames):
+    return stretch(rng, [(.62, tap(rng, ["A"], 6, 30)), (.10, tap(rng, ["B"], 6, 30)), (.28, tap(rng, list("DDULR"), 6, 30))], frames)
+
+
+def fighting(rng, frames):
+    return stretch(rng, [(1, tap(rng, ["A"] * 9 + list("BUDLRLRDU"), 4, 24))], frames)
+
+
+def rooms(pair, room, rng, frames):
+    pair.new_game(skip_opening=True)
+    pair.g.warp(room, 1)
+    pair.g.run(150)
+    if pair.together():
+        pair.play(exploring(rng, frames))
+
+
+def people(pair, room, rng, frames):
+    g = pair.g
+    pair.new_game(skip_opening=True)
+    g.poke([(g.COINS, struct.pack("<I", 30000))])
+    g.warp(room, 1)
+    g.run(150)
+    if g.battle() or not g.hero():
+        return
+    field = g.u32(g.FIELD)
+    hero, start = g.u32(field + g.HERO), g.dir + "/start.st"
+    g.store(start)
+    for actor in struct.unpack("<60I", g.read(field + 0x34, 240)):
+        if not 0x02000000 <= actor < 0x0203FF00:
+            continue
+        x, z, y = struct.unpack("<iii", g.read(actor + 8, 12))
+        if not (8 < x >> 16 < 1500 and y >> 16 > 8):
+            continue
+        for away in (16, 32):                               # in front of them, or on the other side of a counter
+            g.load(start)
+            g.poke([(hero + 8, struct.pack("<iii", x, z, y + (away << 16))), (hero + 6, b"\0\xc0")])
+            if not pair.together():
+                continue
+            pair.level = False
+            pair.play(["U"] * 3 + [""] * 3 + ["A"] * 4 + [""] * 50)
+            if g.mode() in ("busy", "menu"):
+                pair.play(talking(rng, frames))
+                break
+
+
+def battles(pair, group, rng, frames):
+    g, tbs, put = pair.g, pair.which == "tbs", struct.pack
+    pair.new_game(skip_opening=True)
+    many = 4 if tbs else 8
+    order = list(range(many))
+    rng.shuffle(order)
+
+    def party():
+        out = []
+        for i in range(many):
+            at = g.UNITS + 332 * i
+            out.append((at + 15, bytes([rng.choice([5, 20, 40, 60])])))
+            out += [(at + o, put("<h", rng.choice([400, 1500, 1900]))) for o in (0x10, 0x34, 0x38)]            # HP
+            out += [(at + o, put("<h", 900)) for o in (0x12, 0x36, 0x3A)]                                      # PP
+            out += [(at + o, put("<H", rng.choice([40, 200, 500]))) for o in (0x18, 0x1A, 0x1C, 0x3C, 0x3E, 0x40)]
+            out.append((at + 0x58, b"".join(put("<I", rng.randrange(3, 390 if tbs else 700)) for _ in range(32))))     # Psynergy
+            items = [rng.randrange(1, 60 if tbs else 100) | 0x200] + [rng.randrange(1, 268 if tbs else 460) for _ in range(14)]
+            out.append((at + 0xD8, put("<15H", *items)))
+            djinn = [0] * 4
+            djinn[i % 4] = 0x7F if tbs else rng.randrange(1 << 17)
+            count = [bin(d).count("1") for d in djinn] * 2
+            out += [(at + 0xF8, put("<8I", *djinn, *djinn)), (at + 0x118, bytes(count))]
+        return out
+
+    g.poke([(g.FLAGS, bytes([(1 << many) - 1])), (g.PARTY, bytes(order))] + party())
+    g.run(5)
+    g.warp(game.BATTLE, group)
+    if not g.until(g.battle, 400):
+        return
+    g.run(rng.choice([200, 300, 400]))
+    g.poke(party())                                         # the battle's start has worked the numbers out anew
+    g.run(5)
+    if not pair.together():
+        return
+    keys = fighting(rng, frames)
+    if pair.broken:                                         # --broken: one HP less in the original, half way: an enemy's, or a hero's when the fight is over
+        pair.play(keys[:frames // 2])
+        hp = (g.u32(g.FOES) if g.battle() else g.UNITS) + 0x38
+        pair.o.poke([(hp, put("<h", pair.o.u32(hp) % 65536 - 1))])
+        pair.level, keys = False, keys[frames // 2:]
+    pair.play(keys)
+
+
+def story(pair, name, rng, frames):
+    from full import checkpoints
+    row = next(r for n, r, _ in checkpoints.checkpoints() if n == name)
+    masks, _ = checkpoints.film(row, frames)
+    if not pair.g.resume():
+        raise RuntimeError("Continue did not lead into the game")
+    if pair.together():
+        pair.play(["+".join(k for k, bit in game.KEYS.items() if m & bit) for m in masks] or exploring(rng, frames))
+
+
+KINDS = {f.__name__: f for f in (rooms, people, battles, story)}
+
+
+def names(which, kinds):
+    """[(kind, number or name)] of all there is."""
+    out = [("rooms", r) for r in ROOMS[which]] + [("people", r) for r in ROOMS[which]] + [("battles", r) for r in GROUPS[which]]
+    if which == "tbs" and "story" in kinds:
+        from full import checkpoints
+        out += [("story", n) for n, _, _ in checkpoints.checkpoints()]
+    return [j for j in out if j[0] in kinds]
+
+
+def play(which, kind, what, frames, pictures, broken, title):
+    """Plays one job and returns its Pair; both games are still open."""
+    rng, more = random.Random(f"{which} {kind} {what}"), {}
+    if kind == "story":
+        from full import checkpoints
+        base = next(b for n, _, b in checkpoints.checkpoints() if n == what)
+        more["save"] = checkpoints.save_from(checkpoints.memory(base), os.path.join(game.WORK, "run", what + ".sav"))
+    pair = Pair(which, pictures=pictures, name=title, **more)
+    pair.broken = broken
+    KINDS[kind](pair, what, rng, frames or FRAMES[kind])
+    return pair
