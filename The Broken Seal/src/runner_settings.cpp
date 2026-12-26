@@ -273,8 +273,11 @@ int golden_sun_swi_override(std::uint32_t return_pc, std::uint32_t swi_num) {
 
 bool battle_speed_indicator_visible() {
     if (!g_settings_font_loaded.load(std::memory_order_acquire)) return false;
-    return gsr::battle_speed_level::on() &&
-           runtime_current_frame() <= g_battle_speed_seen_frame.load() + 1u;
+    // A loaded state moves the frame counter back, so not before the last
+    // battle pass either (as in The Lost Age).
+    const unsigned long long now = runtime_current_frame();
+    const unsigned long long seen = g_battle_speed_seen_frame.load();
+    return gsr::battle_speed_level::on() && now >= seen && now <= seen + 1u;
 }
 
 // ">>" in the menu font, white with a dark shadow, at the native top left.
