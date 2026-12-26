@@ -4,7 +4,6 @@ from game import Game
 from scenes import different, walks
 
 GAMES, VIEWS = (Game,), ("240x160",)
-KNOWN = dict(says=r"^Isaac cannot walk after", fix="https://github.com/Shmargus/GSRecomp/pull/69")
 
 
 def check(G, view, mark):

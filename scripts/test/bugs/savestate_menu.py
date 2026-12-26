@@ -4,7 +4,6 @@ from game import Game, LostAge
 from scenes import same_in_new_copy
 
 GAMES, VIEWS = (Game, LostAge), ("360x240", "480x320")
-KNOWN = dict(says=r"^(48000 of 86400|115200 of 153600) pixels differ in a new copy of the game \(world map;", fix="https://github.com/Shmargus/GSRecomp/pull/70")
 
 
 def check(G, view, mark):
