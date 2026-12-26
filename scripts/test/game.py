@@ -23,7 +23,7 @@ import build
 EXE, ROM, WORK = {}, {}, ""                             # set by setup() and use(); the first two by game, "tbs" or "tla"
 KEYS = dict(A=1, B=2, SE=4, ST=8, R=16, L=32, U=64, D=128, RB=256, LB=512)
 BATTLE, WORLD = 0x1FE, 2
-LIMIT = int(os.environ.get("GSR_TEST_LIMIT", 300))          # seconds one copy of the game may run
+LIMIT = int(os.environ.get("GSR_TEST_LIMIT", 300))          # seconds a game may take over one answer
 running = set()                                         # every copy, so that none outlives the tests
 ours = threading.local()                                 # .started: the copies this thread's test has started
 
@@ -141,12 +141,10 @@ class Game:
         else:
             raise RuntimeError(f"the game did not start (exit {self.p.poll()}): " + self.log()[-600:])
         self.f = self.s.makefile("r")
-        # A frozen game never answers: stop it, so that the waiting test fails instead of hanging.
-        self.timed_out = False
-        self.timer = threading.Timer(LIMIT, self.stop_late)
-        self.timer.daemon = True
-        if not detached:                                    # play.py: it waits for the next command
-            self.timer.start()
+        # A frozen game never answers: stop it, so that the waiting test fails instead of hanging. One that answers may take
+        # its time: without a graphics card, on a busy computer, some fights need more than LIMIT from start to end.
+        self.timed_out, self.asked = False, None            # .asked: since when it owes an answer
+        self.watch(LIMIT, start=not detached)               # play.py: it waits for the next command
 
     def connect(self):
         end = time.time() + 30
@@ -159,7 +157,18 @@ class Game:
         self.kill()
         return False
 
+    def watch(self, seconds, start=True):
+        self.timer = threading.Timer(seconds, self.stop_late)
+        self.timer.daemon = True
+        if start:
+            self.timer.start()
+
     def stop_late(self):
+        if self.p.poll() is not None:                       # gone by itself: that is another failure
+            return
+        left = self.asked + LIMIT - time.monotonic() if self.asked else LIMIT
+        if left > 0:
+            return self.watch(left)
         self.timed_out = True
         self.kill()
 
@@ -178,12 +187,14 @@ class Game:
                 self.steps.append(step)
         elif k["cmd"] in ("savestate_load", "savestate_save") and not self.quiet:
             self.steps.append([k["cmd"][10:], k["path"]])
+        self.asked = time.monotonic()
         self.s.sendall((json.dumps(k, separators=(",", ":"), ensure_ascii=False) + "\n").encode())
         line = self.f.readline()
+        self.asked = None
         if not line:
             self.p.wait(20)
             if self.timed_out:
-                raise RuntimeError(f"the game was still busy after {LIMIT} s and was stopped (frozen?)")
+                raise RuntimeError(f"the game gave no answer for {LIMIT} s and was stopped (frozen?)")
             raise RuntimeError(f"the game stopped (exit {self.p.poll()}): " + self.log()[-600:])
         r = json.loads(line)
         if r.get("ok") is False or "error" in r:
