@@ -101,7 +101,7 @@ class Game:
     FOES = 0x03001F28                                       # pointer to the enemies' records
     FIELD, HERO, LEAVE = 0x03001EBC, 0x14, 0x170            # pointer to the field's own data; in it the hero, and 999 leaves
 
-    def __init__(self, view="240x160", save=None, env=None, args=(), exe=None, detached=False):
+    def __init__(self, view="240x160", save=None, env=None, args=(), exe=None, detached=False, options=None):
         w, h = view.split("x")
         self.view, self.save, self.steps = view, save, []    # .steps: all it was told to do, to do it again
         self.given = dict(view=view, save=save, env=env, args=args)
@@ -109,6 +109,9 @@ class Game:
         self.save_path = os.path.join(self.dir, "game.sav")
         if save:
             shutil.copy(save, self.save_path)
+        if options:                                         # {name: number}, as the game's own menus write them
+            with open(os.path.join(self.dir, "game_options.ini"), "w") as f:
+                f.writelines(f"{k}={v}\n" for k, v in options.items())
         # What the launcher sets for a player, and settings of the tester's own shell kept out.
         e = {k: v for k, v in os.environ.items() if not k.startswith(("GBARECOMP_", "GSR_"))}
         e.update(GBARECOMP_TCP_PRESENT="1", GBARECOMP_EXPERIMENTAL_FIXES="1", GBARECOMP_AUDIO_STEREO="1",
@@ -380,6 +383,13 @@ class Game:
         r = self.c(cmd="savestate_save", path=path)
         if not r.get("ok"):
             raise RuntimeError(f"state {path}: {r}")
+
+    def resize(self, view):
+        """Changes the view size while the game runs, as a player does in the menu or with the window's edge."""
+        w, h = map(int, view.split("x"))
+        self.steps.append(["view", view])
+        self.view = view
+        return self.c(cmd="set_view", w=w, h=h)
 
     def picture(self):
         r = self.c(cmd="screenshot")

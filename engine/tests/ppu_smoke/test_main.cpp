@@ -1422,6 +1422,31 @@ void test_golden_sun_field_atlas_provider() {
     gba::g_ws_margin_policy = nullptr;
 }
 
+// Counters past the end of a line or the screen put the next event billions of
+// cycles away: the game would stand still.
+void test_snapshot_rejects_impossible_position() {
+    gba::GbaPpu ppu;
+    gbarecomp::debug::SnapshotWriter writer;
+    ppu.serialize(writer);
+    const auto loads = [&](std::size_t word, uint32_t value) {
+        std::vector<uint8_t> blob = writer.buffer();
+        for (int i = 0; i < 4; ++i)
+            blob[word * 4u + i] = static_cast<uint8_t>(value >> (8 * i));
+        auto loaded = std::make_unique<gba::GbaPpu>();
+        gbarecomp::debug::SnapshotReader reader(blob.data(), blob.size());
+        loaded->deserialize(reader);
+        return reader.ok();
+    };
+    if (!loads(0, 227) || !loads(1, 307) || !loads(2, 3)) {
+        std::fprintf(stderr, "%s\n", "a savestate at the last position was refused");
+        std::exit(1);
+    }
+    if (loads(0, 228) || loads(1, 308) || loads(2, 4)) {
+        std::fprintf(stderr, "%s\n", "a savestate at an impossible position was loaded");
+        std::exit(1);
+    }
+}
+
 void test_expanded_margin_diagnostics_attribute_final_source() {
     Fixture f;
     constexpr uint16_t dispcnt = 0x0100u; // Mode 0, BG0.
@@ -1521,6 +1546,7 @@ int main() {
     test_extended_view_obj_attr_x_is_explicitly_opt_in();
     test_extended_view_extends_nearest_window_edge();
     test_golden_sun_field_atlas_provider();
+    test_snapshot_rejects_impossible_position();
     test_expanded_margin_diagnostics_attribute_final_source();
     std::puts("ppu_smoke_tests: PASS");
     return 0;

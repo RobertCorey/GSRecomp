@@ -121,6 +121,30 @@ def game(which, rom):
     return (broken_seal if which == "tbs" else lost_age)(os.path.abspath(rom), sha)
 
 
+# Checks every memory access and calculation of our own code; the translated game code is left as it is, because it only reaches
+# the console's memory through our code.
+SAFE = "-fsanitize=address,undefined -fno-omit-frame-pointer -g1 -O1"
+if not MAC:                                                 # GCC's checks of global tables do not link with inline functions' own
+    SAFE += " --param asan-globals=0"
+
+
+def safe(which, rom):
+    """The game's program with AddressSanitizer and UBSan, in a build folder of its own beside the ordinary one."""
+    game(which, rom)
+    name, source, out = ("GSR", GAME, OUT) if which == "tbs" else ("TLA", LOST_AGE, os.path.join(LOST_AGE, "build", "tests"))
+    folder, plain = os.path.join(out, "safe"), os.path.join(out, "game")
+    if not os.path.exists(os.path.join(folder, "CMakeCache.txt")):
+        with open(os.path.join(plain, "CMakeCache.txt"), encoding="utf-8") as f:
+            given = [l.strip() for l in f if l.startswith(("GSR_", "TLA_", "GBARECOMP_ROOT")) and "_DIR-ADVANCED" not in l and ":INTERNAL" not in l
+                     and ":STATIC" not in l]
+        step("safe-configure-" + which, ["cmake", "-S", source, "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug",
+                                         *("-D" + g for g in given), f"-DCMAKE_CXX_FLAGS={SAFE}", f"-DCMAKE_C_FLAGS={SAFE}",
+                                         f"-D{name}_GAME_CODE_OPT=-Og;-fno-sanitize=all"])
+    targets = ("GoldenSunRecomp", "GoldenSunGame") if which == "tbs" else ("TLARecomp", "TLAGame")
+    step("safe-build-" + which, ["cmake", "--build", folder, "--parallel", JOBS, "--target", *targets])
+    return os.path.join(folder, targets[0] + EXE)
+
+
 def broken_seal(rom, sha):
     """By the steps of scripts/build_linux.sh."""
     work, corpus, build = (os.path.join(OUT, n) for n in ("generate", "corpus", "game"))

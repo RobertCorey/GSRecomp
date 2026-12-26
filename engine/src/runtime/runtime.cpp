@@ -90,6 +90,9 @@ extern "C" unsigned long long g_cost_irq_handler_calls;
 #include <string>
 #include <string_view>
 #include <thread>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 #include <vector>
 
 // Authoritative IRQ-entry counter, incremented in runtime_irq (runtime_arm.cpp)
@@ -124,6 +127,56 @@ void runtime_set_frame_present_hook(std::function<bool()>);
 
 namespace gbarecomp {
 namespace {
+
+// A thread with as much stack as the program's first one, which runs the game
+// in a window. A thread on a Mac otherwise gets half a megabyte, and the
+// guest's calls nest on the host's stack.
+class StackThread {
+public:
+    explicit StackThread(std::function<void()> work) : work_(std::move(work)) {
+#ifdef _WIN32
+        thread_ = std::thread(work_);
+#else
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+        pthread_attr_setstacksize(&attr, 64u << 20);  // its frames are far larger
+#else
+        pthread_attr_setstacksize(&attr, 8u << 20);
+#endif
+#else
+        pthread_attr_setstacksize(&attr, 8u << 20);
+#endif
+        running_ = pthread_create(&thread_, &attr, [](void* self) -> void* {
+            static_cast<StackThread*>(self)->work_();
+            return nullptr;
+        }, this) == 0;
+        pthread_attr_destroy(&attr);
+        if (!running_) {
+            std::fprintf(stderr, "[gbarecomp:runtime] FATAL: no thread for the game\n");
+            std::abort();
+        }
+#endif
+    }
+    void join() {
+#ifdef _WIN32
+        if (thread_.joinable()) thread_.join();
+#else
+        if (running_) pthread_join(thread_, nullptr);
+        running_ = false;
+#endif
+    }
+
+private:
+    std::function<void()> work_;
+#ifdef _WIN32
+    std::thread thread_;
+#else
+    pthread_t thread_{};
+    bool running_ = false;
+#endif
+};
 
 struct Args {
     std::string config = GBARECOMP_DEFAULT_GAME_CONFIG;
@@ -1601,6 +1654,13 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     // GBARECOMP_SELFHEAL_RECOMPILE; no-op + a clear banner when off). The cache
     // is keyed by the cart SHA-1 so a different ROM gets a fresh DLL set; the
     // BIOS snapshot is the immutable code image for BIOS-region heals.
+    // On every way out of here: a program that ends while the loader's threads
+    // still run is aborted, and the player sees a crash report.
+    struct StopOverlayLoader {
+        ~StopOverlayLoader() {
+            if (gbarecomp::overlay_loader_running()) gbarecomp::overlay_loader_shutdown();
+        }
+    } stop_overlay_loader;
     gbarecomp::overlay_loader_init("recomp_cache", rom_sha1,
                                    args.no_bios ? nullptr : &bios);
 
@@ -2151,6 +2211,28 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         std::fflush(wram_trace_log);
     };
 
+    // The game's side of a new view size while it runs; the window and the debug connection both use it.
+    auto change_view = [&](const ViewGeometry& geometry) {
+        ppu.set_view_margins(geometry.extra_left, geometry.extra_right,
+                             geometry.extra_top, geometry.extra_bottom);
+        args.view_width = static_cast<int>(ppu.render_width());
+        args.view_height = static_cast<int>(ppu.render_height());
+        g_ws_extra_left = static_cast<unsigned>(ppu.view_extra_left());
+        g_ws_extra_right = static_cast<unsigned>(ppu.view_extra_right());
+        g_ws_extra_top = static_cast<unsigned>(ppu.view_extra_top());
+        g_ws_extra_bottom = static_cast<unsigned>(ppu.view_extra_bottom());
+        g_ws_extra = std::max(g_ws_extra_left, g_ws_extra_right);
+        g_ws_view_width = ppu.render_width();
+        g_ws_view_height = ppu.render_height();
+        g_ws_active = ppu.view_expanded() ? 1u : 0u;
+        if (opts.extended_view_init) {
+            opts.extended_view_init(ppu.view_extra_left(),
+                                    ppu.view_extra_right(),
+                                    ppu.view_extra_top(),
+                                    ppu.view_extra_bottom());
+        }
+    };
+
     if (args.tcp_port > 0) {
         // ── Free-run threading model ───────────────────────────────────────
         // The game core runs on a dedicated thread. The TCP server runs on
@@ -2180,7 +2262,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         bool ctl_step_done = false;
         bool ctl_step_ok   = true;
 
-        std::thread game_thread([&]() {
+        StackThread game_thread([&]() {
             for (;;) {
                 int st;
                 {
@@ -2279,6 +2361,18 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             shown.clear();
             return do_savestate_load(p, e);
         };
+        // As when a player picks another view or drags the window's edge.
+        ctx.set_view = [&](int width, int height) -> bool {
+            if (!fixed_widescreen_allowed || !park_and_wait(2000)) return false;
+            const ViewGeometry geometry = resolve_view_geometry(
+                width, height, opts.max_view_width, opts.max_view_height, false,
+                gba::GbaPpu::kMaxRenderWidth, gba::GbaPpu::kMaxRenderHeight);
+            if (geometry.width == ppu.render_width() &&
+                geometry.height == ppu.render_height()) return true;
+            change_view(geometry);
+            shown.clear();
+            return true;
+        };
         ctx.fp_save = [](const std::string& p) {
             return runtime_fp_save_file(p.c_str());
         };
@@ -2335,7 +2429,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             ctl_state = RS_QUIT;
             ctl_cv.notify_all();
         }
-        if (game_thread.joinable()) game_thread.join();
+        game_thread.join();
         bool save_ok = flush_save();
         gbarecomp::overlay_loader_shutdown();  // join worker + drain before banner
         emit_exit_diagnostics();
@@ -2805,24 +2899,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                          ppu.render_width(), ppu.render_height());
             return false;
         }
-        ppu.set_view_margins(geometry.extra_left, geometry.extra_right,
-                             geometry.extra_top, geometry.extra_bottom);
-        args.view_width = static_cast<int>(ppu.render_width());
-        args.view_height = static_cast<int>(ppu.render_height());
-        g_ws_extra_left = static_cast<unsigned>(ppu.view_extra_left());
-        g_ws_extra_right = static_cast<unsigned>(ppu.view_extra_right());
-        g_ws_extra_top = static_cast<unsigned>(ppu.view_extra_top());
-        g_ws_extra_bottom = static_cast<unsigned>(ppu.view_extra_bottom());
-        g_ws_extra = std::max(g_ws_extra_left, g_ws_extra_right);
-        g_ws_view_width = ppu.render_width();
-        g_ws_view_height = ppu.render_height();
-        g_ws_active = ppu.view_expanded() ? 1u : 0u;
-        if (opts.extended_view_init) {
-            opts.extended_view_init(ppu.view_extra_left(),
-                                    ppu.view_extra_right(),
-                                    ppu.view_extra_top(),
-                                    ppu.view_extra_bottom());
-        }
+        change_view(geometry);
         live_fb.assign(ppu.render_bytes(), 0);
         frame_interpolation.reset();
         view_redraw_pending = true;
