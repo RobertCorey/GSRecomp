@@ -818,6 +818,24 @@ const char* kBackgroundFragment =
     "                        u_effect_fill_beyond != 0) &&\n"
     "        bg_wraps != 0 && (tex_x < 0 || tex_y < 0 ||\n"
     "                          tex_x >= 128 || tex_y >= 128);\n"
+    // Neptune tears the arena away with a canvas that is painted black from
+    // the left, line by line, and the margins kept showing the arena. A row
+    // whose outermost canvas pixel is plain black, unblended, is closed on
+    // that side and stays closed beyond it: black has nothing to smear.
+    "    bool closed = false;\n"
+    "    if (u_margin_mode == 2 && bg_wraps == 0 && outside_native &&\n"
+    "        !outside_native_v && (tex_x < 0 || tex_x >= bg_pixels) &&\n"
+    "        tex_y >= 0 && tex_y < bg_pixels &&\n"
+    "        (row_u16(reg_row, 0x50) & 0xC0u) == 0u) {\n"
+    "      int side = tex_x < 0 ? 0 : bg_pixels - 1;\n"
+    "      int tile = int(vram_byte(bg_screen_base +\n"
+    "          (tex_y >> 3) * (bg_pixels >> 3) + (side >> 3)));\n"
+    "      int last = int(vram_byte(bg_char_base + tile * 64 +\n"
+    "          (tex_y & 7) * 8 + (side & 7)));\n"
+    "      closed = last != 0 && (gsr_raw_fetch(u_palette,\n"
+    "          ivec2((u_palette_half + last) & 511, 0), 0).r & 0x7FFFu) == 0u;\n"
+    "      if (closed) tex_x = side;\n"
+    "    }\n"
     "    if (bg_wraps != 0) {\n"
     "      tex_x &= (bg_pixels - 1);\n"
     "      tex_y &= (bg_pixels - 1);\n"
@@ -830,7 +848,7 @@ const char* kBackgroundFragment =
     // walk the transform from; same rule the regular-layer path below uses,
     // and the same battle-arena exception.
     "    if (outside_native && !arena_margin && u_effect_extra == 0 &&\n"
-    "        u_effect_fill_beyond == 0 && u_effect_repeats == 0)\n"
+    "        u_effect_fill_beyond == 0 && u_effect_repeats == 0 && !closed)\n"
     "      drop_pixel = true;\n"
     // One byte per map entry: the whole byte is the tile index. Affine maps
     // carry no flip bits and no palette bank (gba_ppu.cpp, render_affine_bg).
@@ -1212,6 +1230,18 @@ const char* kBackgroundFragment =
     "  if (u_window_on != 0 && !(outside_native && arena_margin)) {\n"
     "    int wc = int(round(gsr_raw_fetch(u_window, ivec2(gl_FragCoord.xy), 0).r"
     " * 255.0));\n"
+    "    if (((wc >> u_layer) & 1) == 0) discard;\n"
+    "  }\n"
+    // But a wipe that closed (or has not opened yet) the console's edge column
+    // on this row has closed what lies beyond it. Neptune tears the arena away
+    // and its sky in, line by line; the margins kept showing the old arena,
+    // then the sky before it came.
+    "  if (u_window_on != 0 && outside_native && arena_margin &&\n"
+    "      u_margin_mode == 2 && console_px.y >= 0 && console_px.y < 160 &&\n"
+    "      (row_u16(reg_row, 0x00) & 0x2000u) != 0u) {\n"
+    "    int edge = console_px.x < 0 ? 0 : 239;\n"
+    "    int wc = int(round(gsr_raw_fetch(u_window, ivec2(gl_FragCoord.xy) +\n"
+    "        ivec2(edge - console_px.x, 0), 0).r * 255.0));\n"
     "    if (((wc >> u_layer) & 1) == 0) discard;\n"
     "  }\n"
     "\n"
@@ -2987,6 +3017,7 @@ void FieldSceneRenderer::analyse_effect_canvas(const std::uint8_t* vram,
                                                const FieldScene& scene,
                                                int bg) {
     const SceneLayer& layer = scene.layers[bg];
+    effect_sparks_stale_ = false;
     effect_wrap_canvas_ = false;
     effect_text_canvas_ = false;
     effect_fill_ = 0;
@@ -3032,11 +3063,13 @@ void FieldSceneRenderer::analyse_effect_canvas(const std::uint8_t* vram,
             }
         }
     if (canvas_lit == 0) {
+        effect_sparks_stale_ = effect_have_sparks_;
         effect_have_sparks_ = false;
         return;
     }
     if (have_sparks && effect_sparks_inside_ >= 64 &&
         effect_sparks_lit_ * 4 < effect_sparks_inside_) {
+        effect_sparks_stale_ = true;
         effect_have_sparks_ = false;
         have_sparks = false;
     }
@@ -4823,7 +4856,12 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                 const std::uint8_t* io = scene.registers_for_row(y);
                 const int pa = static_cast<std::int16_t>(
                     io[param] | (io[param + 1] << 8));
-                repeats_on_screen = std::abs(pa) != 256 &&
+                // At 1:1 only a canvas painted without any sparks: the stars
+                // of Outer Space and Meteor, and the curtain that comes down
+                // before them. The console itself shows it nearly twice.
+                repeats_on_screen =
+                    (std::abs(pa) != 256 ||
+                     (!effect_have_sparks_ && !effect_sparks_stale_)) &&
                     ((239 * std::abs(pa)) >> 8) >= 136;
             }
         }

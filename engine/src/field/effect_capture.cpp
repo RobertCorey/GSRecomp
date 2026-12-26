@@ -35,7 +35,8 @@ struct {
 constexpr std::uint32_t kCanvasModeOffset = 0x7780u;
 constexpr std::uint32_t kCanvasActiveOffset = 0x7824u;
 constexpr std::uint32_t kCanvasFillMode = 1u;
-constexpr std::size_t kCanvasBytes = 128 * 128;
+constexpr int kCanvasSide = 128;
+constexpr std::size_t kCanvasBytes = kCanvasSide * kCanvasSide;
 
 const EffectCaptureProfile& profile() {
     static const EffectCaptureProfile& p = effect_capture_profile();
@@ -331,6 +332,40 @@ void effect_capture_history_paint(std::uint32_t canvas, int left, int top,
 
 namespace {
 
+// One piece of artwork laid side by side all across the canvas is meant to go
+// on past the screen: Neptune's sea, five waves of 32 pixels, which ended in
+// the open in a wider view. As soon as such a row reaches from edge to edge
+// it goes on by itself, far enough for the widest view.
+void continue_row(const EffectSpark& stamp, std::uint32_t pc, std::uint32_t art,
+                  const std::uint8_t* pixels, std::size_t count) {
+    static struct {
+        EffectSpark last;
+        std::uint32_t pc = 0, art = 0;
+        int pieces = 0;
+    } row;
+    constexpr int kFurther = 72;  // canvas pixels, each side
+    const bool goes_on = row.pieces > 0 && pc == row.pc && art == row.art &&
+                         stamp.width == row.last.width &&
+                         stamp.height == row.last.height &&
+                         stamp.y == row.last.y &&
+                         stamp.x == row.last.x + stamp.width;
+    row.pieces = goes_on ? row.pieces + 1 : 1;
+    row.last = stamp;
+    row.pc = pc;
+    row.art = art;
+    const int end = stamp.x - stamp.width / 2 + stamp.width;
+    const int start = end - row.pieces * stamp.width;
+    if (row.pieces < 3 || start > 0 || end < kCanvasSide ||
+        end - stamp.width >= kCanvasSide) return;
+    for (int i = 1; (i - 1) * stamp.width < kFurther; ++i) {
+        EffectSpark more = stamp;
+        more.x = stamp.x + i * stamp.width;
+        stamp_spark_expanding(&g_history, more, pixels, count);
+        more.x = stamp.x - (row.pieces - 1 + i) * stamp.width;
+        stamp_spark_expanding(&g_history, more, pixels, count);
+    }
+}
+
 void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
                    std::uint32_t art, std::uint32_t x_word,
                    std::uint32_t y_word, std::uint32_t width,
@@ -384,6 +419,7 @@ void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
     stamp.art_offset = 0;
     stamp_spark_expanding(&g_history, stamp, pixels, static_cast<std::size_t>(count));
     ++g_counts.kept;
+    continue_row(stamp, pc, art, pixels, static_cast<std::size_t>(count));
     g_counts.max_width = std::max(g_counts.max_width, stamp.width);
     g_counts.max_height = std::max(g_counts.max_height, stamp.height);
 }

@@ -58,6 +58,23 @@ in the middle of the picture. The changing layers now come from the room's map, 
 **9. Tret Tree's see-through circle** (The Broken Seal, map 46, Extra Wide; upstream issue 54). No bug left: at 16 places all over the
 tree the circle is whole and around the leader.
 
+**10. Legs under the menu** (both games, battles in views higher than the console's). While the player picks a target the camera is
+close, and the party stands behind the text's rows, which lie in front of everything but end with the console's picture. The legs
+showed again below. Nobody is drawn there now. `bugs/party_legs.py`: 482 pixels, now none. The first two repairs did nothing: the
+window's mask is not drawn at all while no window is on, and the band's numbers stay in WIN0V though the window is off.
+
+**11. The fight torn away only in the middle** (The Broken Seal, views wider than the console's; seen with Boreas and Neptune).
+These summons tear the fight away line by line and bring their own sky in the same way. The first half is black paint on the spell's
+canvas, the second a window that opens on every line; the margins followed neither. `bugs/torn_away.py`: 34 of 34 lines, now none.
+
+**12. Neptune's sea ends in the open** (same views). The game lays five waves of 32 pixels side by side, as many as its screen takes.
+Such a row now goes on past the canvas. `bugs/neptune_sea.py`: 36 of 360 and 156 of 480 columns without sea, now none.
+
+**13. The curtain and the stars only in the middle** (same views; Meteor, and Outer Space, the last boss's). Both lie on a canvas of 128
+pixels that the console shows nearly twice side by side; the margins took it for one spell's picture and left it out.
+`bugs/stars_beside.py`. Still open there: half of Meteor's flames show a second time at the left edge in Extra Wide, because the
+game's layer starts over after 256 pixels.
+
 ## What the finder reports that is no bug
 
 - Text boxes, the menu and the money window stand elsewhere in the wide views. That is meant.

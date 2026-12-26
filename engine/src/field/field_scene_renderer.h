@@ -431,6 +431,7 @@ private:
     int effect_layer_ = -1;
     bool effect_span_ = false;
     bool effect_have_sparks_ = false;
+    bool effect_sparks_stale_ = false;  // captured, but not this frame's
     bool effect_wrap_canvas_ = false;
     bool effect_text_canvas_ = false;
     int effect_canvas_map_x_ = 0, effect_canvas_map_y_ = 0;
