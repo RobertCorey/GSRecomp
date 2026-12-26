@@ -232,6 +232,14 @@ struct AutosaveLine {
     int pos = -1;  // The Broken Seal's per-character position
 };
 inline AutosaveLine g_autosave_line;
+
+// After a savestate load: what is known of the box belongs to the game before
+// it. A box the state was made in is found again at its next frame (reopen).
+inline void reset() {
+    g_picker = {};
+    g_swallow_a = false;
+    g_autosave_line = {};
+}
 inline void note_text_call(const Game& g, int shown, std::uint32_t id) {
     g_autosave_line = {};
     g_autosave_line.armed = g_picker.open && g.empty_text && shown == kAutosaveShown &&
@@ -449,6 +457,28 @@ inline void clear_flags(const Game& g, std::uint32_t pc) {
     });
 }
 
+// Whether this screen can use the highlighted row's file.
+inline bool row_usable(const Game& g) {
+    Entry e{};
+    const std::uint32_t r = g_cpu.R[8] % kRows;
+    const std::uint32_t row = workspace(g) + g.table + r * kSummary;
+    for (std::size_t i = 0; i < kSummary; ++i) e[i] = bus()->read8(row + i);
+    return eligible(g_picker.mode, e, base(g) + static_cast<int>(r));
+}
+
+inline void find_red(const Game& g) {
+    if (g.challenge)
+        for (int f = 0; f < kFiles; ++f) g_picker.red[f] = g.challenge(stored_file(f));
+}
+
+// At the box's frame wait, when a savestate made in it was loaded.
+inline void reopen(const Game& g) {
+    g_picker = {true, base(g), g_cpu.R[g.window_reg]};
+    g_picker.mode = g_cpu.R[g.mode_reg];
+    find_red(g);
+    g_picker.usable = row_usable(g);
+}
+
 // Function-entry observer for the file screens (the game's save layer is
 // answered by the game's own hook first). One comparison chain while no
 // file screen is up.
@@ -476,8 +506,7 @@ inline void on_entry(const Game& g, std::uint32_t pc) {
         // Open on the first file the mode offers from the row asked for,
         // across all nine; the picker finds it itself once it is shown.
         g_picker = {true, base(g), 0};
-        if (g.challenge)
-            for (int f = 0; f < kFiles; ++f) g_picker.red[f] = g.challenge(stored_file(f));
+        find_red(g);
         const std::uint32_t mode = g_cpu.R[1];
         g_picker.mode = mode;
         const int row = std::clamp(static_cast<int>(g_cpu.R[0]), 0, kRows - 1);
@@ -523,12 +552,9 @@ inline void on_entry(const Game& g, std::uint32_t pc) {
         gbarecomp::guest_return_now(pc, static_cast<std::uint32_t>(file - window));
     } else if (pc == g.blit && lr == pk + g.blit_return) {
         g_picker.window = g_cpu.R[0];
-        Entry e{};
-        const int shown = base(g) + static_cast<int>(g_cpu.R[8] % kRows);
-        const std::uint32_t row = workspace(g) + g.table + (g_cpu.R[8] % kRows) * kSummary;
-        for (std::size_t i = 0; i < kSummary; ++i) e[i] = bus()->read8(row + i);
-        g_picker.usable = eligible(g_picker.mode, e, shown);
+        g_picker.usable = row_usable(g);
     } else if (pc == g.wait && lr == pk + g.wait_return) {
+        if (!g_picker.open) reopen(g);
         if (g_picker.redraw_in > 0 && --g_picker.redraw_in == 0) draw_rows(g);
     } else if (pc == g.text) {
         // A row's line, or any other text: see AutosaveLine.
