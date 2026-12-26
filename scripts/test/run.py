@@ -159,7 +159,7 @@ def one(case):
     for i, g in enumerate(game.ours.started):               # a test that gave up early leaves its game running
         if not g.last:
             g.close()
-        if g.last:
+        if g.last and g.marked:
             marks.append([f"end of its game {i + 1}", g.last])
     skipped = len(wrong) == 1 and isinstance(wrong[0], full.Skip)
     folder = os.path.join(game.WORK, "out", game.plain(name))

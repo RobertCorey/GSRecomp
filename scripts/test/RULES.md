@@ -113,7 +113,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: stable
 - Rule: After the ending The Lost Age begins with the team, Djinn, items, coins and choices of the finished game, as the original's own
   transfer gives them. The finished game's file stays as it is.
-- Shown by: `nothing yet`, `tla game: import list *`, `tla game: skipped name question *`
+- Shown by: `tbs game: seamless`, `tbs game: seamless refused *`, `tla game: seamless`, `tla game: import list *`, `tla game: skipped name question *`
 
 ### Importing saves
 - Label: stable
@@ -123,17 +123,17 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Autosave
 - Label: stable
 - Rule: It never touches the player's own files, and what it saved can be continued.
-- Shown by: `nothing yet`, `tla game: autosave row *`
+- Shown by: `game: option autosave`, `tla game: autosave row *`
 
 ### Battle speed
 - Label: beta
 - Rule: With the same choices a fight at 2x or 4x goes the same way, blow by blow, only faster.
-- Shown by: `nothing yet`
+- Shown by: `game: option battle speed`
 
 ### Walking speed and encounters
 - Label: beta
 - Rule: Walking faster leads to the same places and through no wall. Fewer fights are the same fights.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: option walking speed`
 
 ### Better Psynergy
 - Label: beta
@@ -143,32 +143,32 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Trackers and HP bars
 - Label: beta
 - Rule: They only show: what they say agrees with the game's memory, and nothing in it changes.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: option enemy hp bar`
 
 ### Cheats and save editor
 - Label: beta
 - Rule: They change what they name and nothing else, and off is off.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: option rewards`
 
 ### Custom Battle
 - Label: beta
 - Rule: The chosen enemies and arena come, the fight ends, and the party and the save are afterwards as they were.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: beta custom battle`, `game: custom battle link *`
 
 ### Hard Mode
 - Label: beta
 - Rule: Enemies have the higher numbers that the menu names, once and not twice, also after loading. Nothing else changes.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: beta hard`
 
 ### Randomizer
 - Label: beta
 - Rule: The same seed and choices give the same run, on every system. The run survives saving. Nothing the story needs disappears.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: beta randomizer`
 
 ### Challenge Mode
 - Label: beta
 - Rule: Only the chosen heroes fight. The choice survives saving.
-- Shown by: `nothing yet`
+- Shown by: `game: beta challenge`, `game: challenge pick again *`
 
 ### Music mods
 - Label: beta

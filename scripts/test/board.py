@@ -16,6 +16,7 @@ Also written, for people and programs: board.html and state.json in build/tests/
 Exit code 0: nothing is worse than what was kept. 1: something is."""
 import argparse
 import fnmatch
+import functools
 import glob
 import hashlib
 import html
@@ -81,6 +82,18 @@ def test_files():
 TESTS = test_files()                                        # as they were when this program started: what it plays with
 
 
+@functools.lru_cache(maxsize=None)
+def helpers(path):
+    """That test file and those it imports: the other bugs and the scenes' own helpers, but not the tools that play it."""
+    try:
+        with open(os.path.join(build.HERE, path), encoding="utf-8") as f:
+            words = re.findall(r"^\s*(?:from|import) ([\w.]+)", f.read(), re.M)
+    except OSError:
+        return path, "game.py"
+    more = {w.replace(".", "/") + ".py" for w in words if w.startswith("bugs.") or w in ("scenes", "modes", "seamless")}
+    return path, *sorted(more), "game.py"
+
+
 def files_of(what, name):
     """The test files that a row of a report depends on."""
     if what == "engine":
@@ -88,9 +101,9 @@ def files_of(what, name):
     if what == "game":
         words = name.split()
         if words[0] != "bug":
-            return "scenes.py", "game.py"
+            return "scenes.py", "modes.py", "seamless.py", "game.py"
         words = words[3:] if words[1:3] == ["lost", "age"] else words[1:]
-        return "bugs/" + "_".join(words[:-1]) + ".py", "game.py"
+        return helpers("bugs/" + "_".join(words[:-1]) + ".py")
     return {"full": (f"full/{name.split(':')[0]}.py", "full/checkpoints.py", "game.py"), "window": ("window.py", "hands.py", "hands.mm", "game.py"),
             "original": ("original/jobs.py", "original/lockstep.py", "original/console.c", "original/emulator.py", "original/tla-opening.txt", "game.py"),
             "fuzz": ("fuzz.py", "game.py")}[what]
