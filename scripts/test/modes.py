@@ -4,9 +4,8 @@ import struct
 
 from game import BATTLE, Game, LostAge
 
-# Payload bytes the modes use in a save file, by game: they are part of the work memory from 0x02000000 on.
-CHALLENGE = {"tbs": 0x02000028, "tla": 0x02000028}
-RUN, EQUIPMENT = 0x02000030, 0x02000038                    # the random run, and the shuffled equipment
+# Payload bytes the modes use in a save file, in both games: part of the work memory from 0x02000000 on.
+CHALLENGE, RUN = 0x02000028, 0x02000030                    # Challenge Mode's four, then the random run and shuffled equipment, 16
 
 
 def begin(g, difficulty=0, random=False, solo=False):
@@ -60,22 +59,20 @@ def fought(g, wrong, name):
 
 
 def hard(view, mark, G):
-    """Hard Mode: the same enemy with half as much HP again, also after a save and Continue."""
-    with G(view) as g:
-        begin(g)
-        normal = meet(g)
-    with G(view) as g:
-        begin(g, difficulty=1)
-        g.run(4, "SE")                                      # the menu's flag stays set until a menu was open once
-        g.run(60)
-        g.tap("B", 60)
-        g = save_and_continue(g, view)
-        with g:
-            strong = meet(g)
-            wrong = [] if strong and [[a * 3 // 2, b * 3 // 2] for a, b in normal] == strong else \
-                [f"enemies had {normal} (HP, most) on Normal and have {strong} on Hard, not half as much again"]
-            fought(g, wrong, "hard-fight")
-            return wrong + g.complaints()
+    """Hard Mode: after a save and Continue the same enemy has half as much HP again as on Normal."""
+    met, wrong = [], []
+    for difficulty in (0, 1):
+        with G(view) as g:
+            begin(g, difficulty)
+            again = save_and_continue(g, view)
+        with again as g:
+            met.append(meet(g))
+            if difficulty:
+                fought(g, wrong, "hard-fight")
+            wrong += g.complaints()
+    if not met[0] or [[a * 3 // 2, b * 3 // 2] for a, b in met[0]] != met[1]:
+        wrong.append(f"enemies had {met[0]} (HP, most) on Normal and have {met[1]} on Hard, not half as much again")
+    return wrong
 
 
 def randomizer(view, mark, G):
@@ -184,8 +181,126 @@ def custom_battle(view, mark, G):
         return wrong + g.complaints()
 
 
+def blows(g):
+    """Plain attacks until the fight is over: every change of anybody's HP in order, and the frames it took."""
+    out, frames = [], 0
+    while g.battle() and frames < 20000:
+        for held in ("A", "", "", ""):
+            g.run(6, held)
+            frames += 6
+            if g.battle():
+                now = [u["hp"] for u in g.party()], [f[0] for f in g.foes()]
+                if not out or out[-1] != now:
+                    out.append(now)
+    return out, frames
+
+
+def battle_speed(view, mark, G):
+    """Battle Speed: the same fight at 1x, 2x and 4x takes less time each, and ends with the same HP, experience and coins."""
+    ends, times = [], []
+    for speed in (0, 1, 2):
+        with G(view, options={"BattleSpeed": speed}) as g:
+            begin(g)
+            meet(g)
+            _, frames = blows(g)
+            g.until(lambda: g.mode() == "free", 3000, 60, "B")
+            ends.append([(u["hp"], u["exp"]) for u in g.party()] + [g.coins()])
+            times.append(frames)
+    wrong = [] if ends[0] == ends[1] == ends[2] else [f"HP and experience, coins after the fight: {ends}"]
+    return wrong + ([] if times[0] > times[1] > times[2] else [f"the fight took {times} frames"])
+
+
+def rewards(view, mark, G):
+    """The cheats for experience and coins: the same fight pays twice as much of both at 2x."""
+    paid = []
+    for options in (None, {"ExpMultiplier": 3, "CoinMultiplier": 3}):      # the steps of reward_cheats.h: 3 is 2x
+        with G(view, options=options) as g:
+            begin(g)
+            had = [u["exp"] for u in g.party()] + [g.coins()]
+            meet(g)
+            g.fight()
+            g.until(lambda: g.mode() == "free", 3000, 60, "B")
+            paid.append([b - a for a, b in zip(had, [u["exp"] for u in g.party()] + [g.coins()])])
+    return [] if all(a > 0 and 2 * a == b for a, b in zip(*paid)) else [f"experience and coins won: {paid[0]}, at 2x {paid[1]}"]
+
+
+def walking_speed(view, mark, G):
+    """Walking speed, set in Pause, Quality of Life: at 2x the hero gets twice as far."""
+    far = []
+    for right in (0, 2):                                    # Normal, 1.5x, 2x
+        with G(view) as g:
+            begin(g)
+            g.keys("ST*4 .*60 D .*30 A .*60" + " R .*20" * right)
+            g.shot(f"walking-speed-{g.which}-{right}")
+            g.keys("B .*60 B .*60 B .*60")
+            g.warp({"tbs": 5, "tla": 44}[g.which], 1)
+            g.run(300)
+            a = g.hero()
+            best = 0
+            for k in "UDLR":
+                a = g.hero()
+                g.run(24, k)
+                b = g.hero()
+                best = max(best, abs(a[0] - b[0]) + abs(a[1] - b[1]))
+                g.run(10)
+            far.append(best)
+    return [] if far[0] > 0 and 1.7 <= far[1] / far[0] <= 2.3 else [f"24 frames of walking: {far[0]} dots, at 2x {far[1]}"]
+
+
+def autosave(view, mark, G):
+    """Autosave: entering a town saves by itself into the first file of the list, from where Continue leads there; the player's own file
+    stays as it was. Off, nothing is saved."""
+    wrong, town = [], {"tbs": 5, "tla": 44}[G.which]
+    for on in (0, 1):
+        with G(view, options={"Autosave": on}) as g:
+            # The last question sets the option as well: answer it with what it is.
+            begin(g)
+            for k, wait in (("ST", 90), ("A", 90), ("A", 100), *((("L", 60), ("A", 300)) if g.which == "tbs" else (("", 300),)),
+                            ("B", 60), ("B", 60), ("B", 60)):
+                g.tap(k, wait, 6)
+            g.warp(town, 1)
+            g.run(400)
+            if g.room() != town:
+                return [f"the party is in room {g.room()}, not in the town"]
+        with G(view, save=g.save_path) as again:
+            again.run(700)
+            for k in ("ST", "ST", "A", "A") if G is LostAge else ("ST", "ST"):
+                again.tap(k, 150, 6)
+            again.shot(f"autosave-{G.which}-{on}")
+            again.keys("U .*60 A .*400")
+            again.shot(f"autosave-{G.which}-{on}-continued")
+            if on and again.room() != town:
+                wrong.append(f"the Autosave file does not continue in the town: room {again.room()}")
+            if not on and again.room() == town:
+                wrong.append("off, the town was saved")
+    return wrong
+
+
+def enemy_hp_bar(view, mark, G):
+    """The enemy's HP bar shows over the enemy to be attacked, and it and the trackers change nothing in the game's memory. The trackers'
+    own windows need a real one, so they are not seen here."""
+    seen = []
+    for on in (0, 1):
+        with G(view, options=dict(EnemyHpBar=on, DjinnTracker=on, TreasureTracker=on)) as g:
+            begin(g)
+            meet(g)
+            for _ in range(4):                              # up to the choice of whom to attack
+                g.tap("A", 60, 6)
+            state = {k: v for k, v in g.state().items() if k != "picture"}
+            seen.append((state, g.shot(f"hp-bar-{g.which}-{on}")))
+    (off, (w, _, before)), (on, (_, _, after)) = seen
+    wrong = [f"memory differs in {[k for k in off if off[k] != on[k]]}"] if off != on else []
+    dots = [(i // 3 % w, i // 3 // w) for i in range(0, len(before), 3) if before[i:i + 3] != after[i:i + 3]]
+    if not dots:
+        return wrong + ["no HP bar"]
+    wide, high = (max(d[i] for d in dots) - min(d[i] for d in dots) + 1 for i in (0, 1))
+    return wrong + ([] if 30 <= wide <= 44 and 8 <= high <= 14 else [f"the pictures differ in {wide}x{high} dots, not in a bar of 40x12"])
+
+
 def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
-             lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)]
+             lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
+        [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, autosave, enemy_hp_bar)]
