@@ -96,7 +96,7 @@ def start(argv):
     ap.add_argument("--new-build", action="store_true", help="build first; otherwise the last build of the tests is used")
     ap.add_argument("--from", dest="source")
     ap.add_argument("--copy", default="")
-    ap.add_argument("--work", default=os.path.join(build.OUT, "work"))
+    ap.add_argument("--work", default=build.work())
     a = ap.parse_args(argv)
     stop([])
     state, told, which, view = None, "", a.game, a.view
@@ -121,8 +121,7 @@ def start(argv):
     if not rom:
         print(f"No ROM of {run.NAMES[which]} found: --rom FILE")
         return 3
-    exe = a.exe or os.path.join(build.OUT if which == "tbs" else os.path.join(build.LOST_AGE, "build", "tests"), "game",
-                                ("GoldenSunRecomp" if which == "tbs" else "TLARecomp") + build.EXE)
+    exe = a.exe or build.built(which)
     if a.new_build or not os.path.exists(exe):
         held = build.lock()                                 # noqa: F841
         exe = build.game(which, rom)

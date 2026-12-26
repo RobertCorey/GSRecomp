@@ -79,6 +79,15 @@ def screen(keep=False):
     return p
 
 
+def remove(path):
+    for _ in range(100):
+        try:
+            return os.remove(path)
+        except PermissionError:                             # Windows lets go of a library a moment after the game ended
+            time.sleep(0.1)
+    os.remove(path)
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -218,8 +227,11 @@ class Game:
 
     def ask(self, k):
         self.asked = time.monotonic()
-        self.s.sendall((json.dumps(k, separators=(",", ":"), ensure_ascii=False) + "\n").encode())
-        line = self.f.readline()
+        try:
+            self.s.sendall((json.dumps(k, separators=(",", ":"), ensure_ascii=False) + "\n").encode())
+            line = self.f.readline()
+        except ConnectionError:                             # how Windows tells that the game has ended
+            line = ""
         self.asked = None
         if not line:
             self.p.wait(20)

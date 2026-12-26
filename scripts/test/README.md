@@ -9,7 +9,7 @@ python3 scripts/test/run.py game        plays both games, built from your own RO
 ```
 
 Put your ROMs in the checkout's `ROMs` folder, which Git ignores, or name them with `--rom FILE` or `GSR_TEST_ROM`. One game is
-enough; the other is then skipped. With Docker, `run.py linux game` does the same in Linux with nothing else installed.
+enough; the other is then skipped. The same checks run on other systems from one computer, see "Linux, Android and Windows" below.
 
 It prints a line for each check and, for one that failed, what the game did and what was expected. Exit code 0: everything
 passed. 1: something failed. 3: it could not run. `--only fight` runs the checks whose name holds that word, `--list` names them.
@@ -35,6 +35,24 @@ are not in this repository.
 
 GitHub runs `engine` on all three systems for each push. It has no ROM and must never get one, so `game` is run by whoever makes
 the change, and its result goes in the pull request (below).
+
+## Linux, Android and Windows
+
+| Command | Where the games run | What it needs |
+|---|---|---|
+| `run.py linux game` | a Linux container | Docker |
+| `run.py android game` | an Android emulator, or a phone on a cable | `run.py android setup`, once: about 8 GB of Google's tools and the emulator |
+| `run.py windows game` | Windows 11 in a virtual machine | a Mac with an Apple processor, Microsoft's free 90-day trial, `run.py windows setup`, once: about 30 GB |
+
+`run.py android doctor` and `run.py windows doctor` say what is missing. After setup nothing has to be clicked: each command starts
+the emulator or the machine by itself, without a window, and leaves it on; `stop` turns it off and `clean` deletes it.
+
+On Android the test stays on this computer and only the game runs there, so `play`, `prove`, `hunt`, `fuzz`, `original` and
+`diverge` work too. It is the code of the app, not the app: a small program in its place gives it a screen to draw on, so the
+app's Java half, touch and the building of a game on the phone are not tried. In Windows everything runs in the machine:
+`engine`, `game` and `play`. Its pictures are drawn by the processor, as in the container, so faults of a graphics driver do not show.
+
+Both are slower than this computer: most checks take three to eight times as long.
 
 ## A bug, from finding it to the pull request
 
@@ -107,5 +125,5 @@ It opens no real window and not the launcher, uses no real controller and plays 
 whether music sounds right. A picture is checked for being blank, having undrawn parts, or differing between two builds, not for
 looking right. The Lost Age is played through its opening hours' places only.
 
-ROMs, saves, savestates, pictures and code made from a ROM stay in the `build` folders, or for `run.py linux` in a Docker volume on
-your computer. Do not commit them.
+ROMs, saves, savestates, pictures and code made from a ROM stay in the `build` folders, or for `run.py linux`, `android` and
+`windows` in the Docker volume, the emulator (or your phone) and the virtual machine. `clean` empties those. Do not commit them.

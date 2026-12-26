@@ -130,7 +130,7 @@ def main(argv):
     which, (name, scene, view, _) = found[0]
     rom = run.roms(a.rom).get(which)
     folder, program = ("The Broken Seal", "GoldenSunRecomp") if which == "tbs" else ("The Lost Age", "TLARecomp")
-    built = os.path.join(folder, "build", "tests", "game", program + build.EXE)
+    built = os.path.join(folder, "build", "tests", build.ON or "game", program + build.EXE)
     exes = [os.path.abspath(p) for p in (a.before or os.path.join(build.OUT, "prove", "before-source", built), a.after or os.path.join(build.ROOT, built))]
     missing = [p for p in exes if not os.path.exists(p)] + ([] if rom else ["the ROM"])
     if missing:
