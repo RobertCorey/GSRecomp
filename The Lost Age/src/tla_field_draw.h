@@ -21,6 +21,7 @@
 #include "tla_kept_cells.h"
 #include "tla_line_table_margins.h"
 #include "tla_parked_characters.h"
+#include "tla_battle_sprite_margins.h"
 #include "tla_screen_effect_margins.h"
 #include "tla_ship_water_margins.h"
 #include "tla_tornado_margins.h"
@@ -86,6 +87,7 @@ struct TlaFieldDrawState {
     std::vector<std::uint8_t> haze_vram;
     std::vector<std::uint8_t> room_ewram;  // the margins' edited copy
     TlaWeatherReplay weather;
+    TlaBattleRest battle_rest;
     TlaKeptCells kept_cells;
 };
 
@@ -119,6 +121,9 @@ inline bool tla_field_draw(gsr::FieldSceneRenderer& renderer, gsr::FieldScene& s
         scene, in.ewram, in.ewram_bytes, in.iwram, in.iwram_bytes));
     tla_weather_sprite_margins(scene, margins, frame_vram, in.menu_open,
                                in.side_picture ? nullptr : &state.weather);
+    if (expanded)
+        tla_battle_sprite_margins(scene, margins,
+                                  in.side_picture ? nullptr : &state.battle_rest);
     if (expanded) tla_beacon_margins(scene, margins, frame_vram, first_y);
     tla_tornado_margins(scene, margins,
         expanded && frame_vram.size() >= 0x2800u ? frame_vram.data() : nullptr,

@@ -3,8 +3,8 @@ game's layer starts over after 256 pixels. So did the great meteor of the summon
 from game import LostAge
 
 GAMES, VIEWS = (LostAge,), ("360x240", "480x320")
-ULYSSES, CHARON = 20, 27
-DJINN = {ULYSSES: (0, 2, 2, 0), CHARON: (8, 0, 0, 2)}
+ULYSSES, DAEDALUS, CHARON = 20, 24, 27
+DJINN = {ULYSSES: (0, 2, 2, 0), CHARON: (8, 0, 0, 2), DAEDALUS: (3, 0, 4, 0)}
 
 
 def lit(rgb):

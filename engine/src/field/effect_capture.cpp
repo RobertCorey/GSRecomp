@@ -366,6 +366,30 @@ void continue_row(const EffectSpark& stamp, std::uint32_t pc, std::uint32_t art,
     }
 }
 
+// Daedalus's rockets stop dead once they are off the screen, and go on
+// smoking: every frame another puff on the same spot, where the console never
+// showed it. In a wider view a column of smoke stood there until the summon
+// was over. True for a stamp whose middle
+// lies beside the canvas, on a spot that held more in the frame before
+// than anything that moves leaves behind.
+bool piles_up(const EffectSpark& stamp, std::uint64_t frame) {
+    constexpr int kPile = 8;  // the puffs rise by up to 3 pixels
+    static std::vector<std::pair<int, int>> before, now;
+    static std::uint64_t at = 0;
+    if (frame != at) {
+        before.swap(now);
+        now.clear();
+        if (frame != at + 1) before.clear();
+        at = frame;
+    }
+    if (stamp.x >= 0 && stamp.x < kCanvasSide) return false;
+    now.emplace_back(stamp.x, stamp.y);
+    int here = 0;
+    for (const auto& [x, y] : before)
+        here += std::abs(x - stamp.x) <= 1 && std::abs(y - stamp.y) <= 3;
+    return here >= kPile;
+}
+
 void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
                    std::uint32_t art, std::uint32_t x_word,
                    std::uint32_t y_word, std::uint32_t width,
@@ -417,6 +441,7 @@ void capture_stamp(const Memory& memory, std::uint32_t pc, std::uint32_t caller,
     stamp.x = static_cast<int>(x + width / 2);
     stamp.y = static_cast<int>(y + height / 2);
     stamp.art_offset = 0;
+    if (piles_up(stamp, frame)) return;
     stamp_spark_expanding(&g_history, stamp, pixels, static_cast<std::size_t>(count));
     ++g_counts.kept;
     continue_row(stamp, pc, art, pixels, static_cast<std::size_t>(count));

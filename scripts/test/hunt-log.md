@@ -83,6 +83,11 @@ do not meet, and Charon's star is painted onto it. The margins now show it mirro
 landscape whose ends do meet is left alone. Charon's flash, as wide as his canvas, now goes on to the edges. `bugs/charon_land.py`.
 The first repair kept a picture with a wrong strip at the bottom: the game brings the landscape in line by line, so it is kept row by row.
 
+**16. Daedalus's forest and rockets** (The Lost Age, same views). The forest is a row of sprites as long as the console's screen; it now goes
+on, since its last piece has the first one's picture. His rockets stop dead once they are off the console's screen, and go on smoking
+there: both are left out. `bugs/daedalus_forest.py`: 72 and 192 columns without forest, 1056 pixels of smoke, now none. Azul, who drifts
+to a stop at the right in the same way, is kept: he still moves, and so do the fighters whom a close camera leaves off the screen.
+
 ## What the finder reports that is no bug
 
 - Text boxes, the menu and the money window stand elsewhere in the wide views. That is meant.
