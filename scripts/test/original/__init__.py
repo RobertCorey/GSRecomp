@@ -38,6 +38,21 @@ FOLDER = os.path.join(build.OUT, "original")
 MGBA = "https://github.com/mgba-emu/mgba.git", "662dada8b79070bde93829a44d583c517fc5ec2d"
 
 
+def right_block_reads(source):
+    """The first word of a block transfer is the slow one. mGBA takes the difference off instead of adding it, so that LDM from
+    the cartridge is 4 cycles too short with the games' settings."""
+    path = os.path.join(source, "src", "gba", "memory.c")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    seq, nonseq = "memory->waitstatesSeq32[region]", "memory->waitstatesNonseq32[region]"
+    wrong, right = f"int wait = {seq} - {nonseq};", f"int wait = {nonseq} - {seq};"
+    if text.count(wrong) == 2:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace(wrong, right))
+    elif text.count(right) != 2:
+        raise RuntimeError(f"{path} is not the version of mGBA that this correction is for")
+
+
 def console():
     """The emulator as a program that takes the same commands as the recompiled games."""
     source, folder = os.environ.get("GSR_TEST_MGBA") or os.path.join(FOLDER, "mgba"), os.path.join(FOLDER, "build")
@@ -46,6 +61,8 @@ def console():
         url, commit = MGBA
         for i, command in enumerate((["init", "-q"], ["fetch", "-q", "--depth", "1", url, commit], ["checkout", "-q", "FETCH_HEAD"])):
             build.step(f"emulator-fetch-{i + 1}", ["git", "-C", source, *command])
+    if not os.environ.get("GSR_TEST_MGBA"):
+        right_block_reads(source)
     build.step("emulator-configure", ["cmake", "-S", HERE, "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DMGBA={source}"])
     build.step("emulator-build", ["cmake", "--build", folder, "--parallel", build.JOBS, "--target", "console"])
     return os.path.join(folder, "console" + build.EXE)
