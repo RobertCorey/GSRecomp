@@ -4,7 +4,7 @@ Every scene is a function of (view, mark) that returns what went wrong, best not
 game's whole memory at that moment, so that two builds or two computers can be compared (run.py compare).
 A test asks the game's memory what is true and looks at the picture only for what can be judged by itself."""
 import struct
-from game import WORLD, Game, LostAge
+from game import BATTLE, WORLD, Game, LostAge
 
 
 def wrong_picture(g, name):
@@ -283,6 +283,93 @@ def places(view, mark):
     return wrong
 
 
+def around(small, large):
+    """The console's picture in a wider one: (pixels that differ, x, y) at its best place; None when it is not in there at all.
+    Not always the middle: near a room's edge a wider view stops earlier, and the console's part of it lies to the side."""
+    (w, h, a), (W, H, b) = small, large
+    best = None
+    for y0 in (h // 2, h // 4, h * 3 // 4):                 # a piece of a line that is not all one colour, looked for in every line
+        for x0 in range(0, w - 48, 24):
+            piece = a[(y0 * w + x0) * 3:(y0 * w + x0 + 48) * 3]
+            if len({piece[i:i + 3] for i in range(0, len(piece), 3)}) < 8:
+                continue
+            for y in range(y0, H - h + y0 + 1):
+                line, at = b[y * W * 3:(y + 1) * W * 3], -1
+                while (at := line.find(piece, at + 1)) >= 0:
+                    x, top = at // 3 - x0, y - y0
+                    if at % 3 or not 0 <= x <= W - w:
+                        continue
+                    cut = b"".join(b[((top + r) * W + x) * 3:((top + r) * W + x + w) * 3] for r in range(h))
+                    n = different(a, cut)
+                    if best is None or n < best[0]:
+                        best = n, x, top
+                    if n == 0:
+                        return best
+    return best
+
+
+def same_picture(view, mark, G=Game):
+    """What the console shows is all there in the wider view, and there is more beside it (RULES.md, "Wide views"). Places without
+    text or menus: those stand elsewhere on purpose."""
+    wrong, seen = [], []
+    places = ((None, 0), (5, 1), (6, 1)) if G is Game else ((None, 0), (20, 1), (44, 1))
+    for v in (NORMAL, view):
+        with G(v) as g:
+            g.new_game(skip_opening=True)
+            for room, entrance in places:
+                if room:
+                    g.warp(room, entrance)
+                    g.run(300)
+                seen.append((g.room(), g.hero(), g.picture()))
+                g.shot(f"{G.which} same picture {v} {room}")
+            wrong += g.complaints()
+    for (room, spot, small), (room2, spot2, large) in zip(seen, seen[len(places):]):
+        found = around(small, large)
+        if (room, spot) != (room2, spot2):
+            wrong.append(f"the console's view has {spot} in room {room}, {view} has {spot2} in room {room2}")
+        elif found is None or found[0] > 60:
+            wrong.append(f"room {room}: " + (f"{found[0]} pixels of the console's picture are others in {view}" if found else f"the console's picture is not in {view}"))
+        elif large[2].count(b"\0\0\0") >= large[0] * large[1] - 240 * 160:
+            wrong.append(f"room {room}: nothing is drawn beside the console's picture")
+    return wrong
+
+
+def same_play(view, mark, G=Game):
+    """The size of the view changes no play: with the same presses the party walks to the same spot and a fight goes the same way, blow by
+    blow. Memory as a whole is not compared: the camera and what is drawn beside the console's picture differ, as they must."""
+    def play(v):
+        out = []
+        with G(v) as g:
+            g.new_game(skip_opening=True)
+            for keys, n in (("D", 40), ("", 20), ("U", 80), ("", 200), ("U", 60), ("L", 60), ("R", 40), ("", 30)):
+                g.run(n, keys)
+                out.append((f"after {keys or 'waiting'}", facts(g)))
+            if G is Game:
+                g.warp(BATTLE, 5)
+            for i in range(400):
+                g.run(16, "UD"[i // 4 % 2] if G is not Game else "")
+                if g.battle():
+                    break
+            else:
+                raise RuntimeError("no fight in two minutes")
+            g.run(300)
+            for i in range(500):
+                if not g.battle():
+                    break
+                g.tap("A", 20)
+                out.append((f"in the fight, press {i + 1}", (g.foes(), [(u["hp"], u["pp"]) for u in g.party()])))
+            g.run(200)
+            out.append(("after the fight", facts(g)))
+            return out, g.complaints()
+    (want, wrong), (have, more) = play(NORMAL), play(view)
+    if len(want) < 20:
+        wrong.append("the fight was over at once: nothing was compared")
+    off = next((f"{label}: {str(a)[:150]} in the console's view, {str(b)[:150]} in {view}" for (label, a), (_, b) in zip(want, have) if a != b), None)
+    if off or len(want) != len(have):
+        wrong.append(off or f"the fight took {len(want)} steps in the console's view and {len(have)} in {view}")
+    return wrong + more
+
+
 def in_lost_age(scene):
     return lambda view, mark: scene(view, mark, LostAge)
 
@@ -291,7 +378,9 @@ NORMAL, WIDE = "240x160", ("360x240", "480x320")
 # (name, scene, view) by game.
 SCENES = {
     "tbs": [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound)]
-         + [(f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)],
+         + [(f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)]
+         + [(f"{n} {v}", f, v) for v in WIDE for n, f in (("same play", same_play), ("same picture", same_picture))],
     "tla": [("lost age places", places, NORMAL)]
          + [("lost age " + f.__name__, in_lost_age(f), NORMAL) for f in (fight, save, savestate, sound)]
-         + [(f"lost age {n} {v}", f, v) for v in WIDE for n, f in (("places", places), ("fight", in_lost_age(fight)))]}
+         + [(f"lost age {n} {v}", f, v) for v in WIDE for n, f in (("places", places), ("fight", in_lost_age(fight)),
+                                                                         ("same play", in_lost_age(same_play)), ("same picture", in_lost_age(same_picture)))]}

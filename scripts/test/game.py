@@ -510,11 +510,6 @@ class LostAge(Game):
 
     def battle(self): return self.u32(0x03000024) != 0
 
-    def state(self):
-        """Without the console's clock: in this game it differs by a few of its 16 million ticks a second from one run of
-        the same program to the next. The memory does not."""
-        return {k: v for k, v in super().state().items() if k != "cycles"}
-
     def new_game(self, skip_opening=True):
         """From power-on to the world map with Felix, Jenna and Sheba, by way of "Skip Opening" in the program's own New
         Game questions."""

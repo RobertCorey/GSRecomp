@@ -15,6 +15,7 @@
   run.py hunt rooms tbs|tla     looks for bugs nobody has reported: every room, in set-ups that must agree
   run.py fuzz run [--safe]      plays at random, saves, loads and changes the view until something breaks; keeps the presses
   run.py original [tbs|tla]     plays beside the original ROM on an emulator and compares the memory after every frame
+  run.py board [--keep]         the scoreboard: every feature in RULES.md on every system, from the reports of all runs
   run.py score [--keep]         bugs fixed with proof and rooms without a lead; says what got worse since it was last kept
   run.py diverge TEST           the first frame and address at which the two builds of `prove` part
 
@@ -39,6 +40,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
+import board  # noqa: E402
 import build  # noqa: E402
 import bugs  # noqa: E402
 import full  # noqa: E402
@@ -225,15 +227,16 @@ def about(found):
     def git(*args):
         return subprocess.run(["git", "-C", build.ROOT, *args], capture_output=True, text=True).stdout.strip()
     return dict(system=build.ON.capitalize() or f"{platform.system()} {platform.machine()}", commit=git("rev-parse", "HEAD"),
-                changed=bool(git("status", "--porcelain", "-uno")), code=code(), roms={which: sha1(rom) for which, rom in found.items()})
+                changed=bool(git("status", "--porcelain", "-uno")), code=code(), tests=board.test_files(),
+                when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), roms={which: sha1(rom) for which, rom in found.items()})
 
 
 def main(argv):
-    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "android", "windows"):
+    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "android", "windows", "board"):
         import importlib
         return importlib.import_module(argv[0]).main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "android", "windows"), metavar="what")
+    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "android", "windows", "board"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
     ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order")
@@ -295,7 +298,7 @@ def main(argv):
     bad = [r for r in rows if not r["ok"] and not r.get("known")]
     report = os.path.join(a.work, a.what + ".json")
     with open(report, "w", encoding="utf-8") as f:
-        json.dump(dict(about(found), what=a.what, rows=[shareable(r) for r in rows]), f, indent=1)
+        json.dump(dict(about(found), what=a.what, rows=[shareable(r) for r in rows], other_program=bool(a.exe)), f, indent=1)
     changed = subprocess.run(["git", "-C", HERE, "status", "--porcelain", "--", HERE], capture_output=True, text=True).stdout
     if changed.strip():
         print("Note: the tests themselves have uncommitted changes:\n" + changed.rstrip())
@@ -312,7 +315,10 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main(sys.argv[1:]))
+        done = main(sys.argv[1:])
+        if sys.argv[1:2] != ["board"]:
+            board.collect()                                 # for the scoreboard, before the next run writes over the report
+        sys.exit(done)
     except build.Failed as e:
         print(f"{'Cannot run' if isinstance(e, build.Unable) else 'FAILED'}: {e}")
         sys.exit(3 if isinstance(e, build.Unable) else 1)
