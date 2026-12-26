@@ -4,6 +4,7 @@ Presses, clicks and the window's own buttons are made inside the program (hands.
 there to the game is the real way. Windows open on your screen; leave them alone. Not covered: a real keyboard, controller or
 Bluetooth, very short controller taps, and how it sounds. --exe tests programs you have; else they are built."""
 import argparse
+import json
 import os
 import shutil
 import struct
@@ -469,7 +470,7 @@ def launcher(app, which):
         wrong.append(str(e))
     h.kill()
     print(f"{'FAIL' if wrong else 'ok  '} {which} launcher" + "".join(f"\n       {w}" for w in wrong), flush=True)
-    return not wrong
+    return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
 CHECKS = (early_load, keyboard, controller, changed_keys, full_screen, sizes, views, menu, pauses, quitting, steady)
@@ -485,7 +486,7 @@ def one(case):
     p.close()
     name = f"{which} {check.__name__.replace('_', ' ')}"
     print(f"{'FAIL' if wrong else 'ok  '} {name} ({time.time() - start:.0f} s)" + "".join(f"\n       {w}" for w in wrong), flush=True)
-    return not wrong
+    return dict(name=name, ok=not wrong, detail="\n".join(wrong))
 
 
 def main(argv):
@@ -517,8 +518,11 @@ def main(argv):
                 g.store(STATE[which])
     cases = [(w, c) for w in found for c in CHECKS if a.only in f"{w} {c.__name__.replace('_', ' ')}"]
     with ThreadPoolExecutor(a.jobs) as pool:
-        good = list(pool.map(one, cases))
+        rows = list(pool.map(one, cases))
     if a.launcher:
-        good += [launcher(os.path.abspath(a.launcher), w) for w in found if a.only in w + " launcher"]
+        rows += [launcher(os.path.abspath(a.launcher), w) for w in found if a.only in w + " launcher"]
+    with open(os.path.join(WORK, "window.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(run.about(found), what="window", rows=[run.shareable(r) for r in rows], other_program=bool(a.exe)), f, indent=1)
+    good = [r["ok"] for r in rows]
     print(f"{'PASSED' if all(good) and good else 'FAILED'}: {sum(good)} of {len(good)} passed. Pictures and logs: {WORK}")
     return int(not (good and all(good)))

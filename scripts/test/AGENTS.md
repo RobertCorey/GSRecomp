@@ -19,7 +19,8 @@ open. Details for people: `README.md` here.
 | look for bugs nobody has reported | `hunt rooms tbs` and `tla`, then `hunt sheet tla 33`; read `hunt-log.md` first |
 | look for crashes, freezes and damaged memory | `fuzz run --minutes 30 --safe`, then `fuzz shrink FILE` on what it found |
 | know whether a game plays like the original ROM | `original`, or `original tla battles --only 69` for one; `original tla recorded` plays the first 38 minutes of The Lost Age; a difference is real, or a feature that `original/lockstep.py` must leave out |
-| know whether a round of that made anything worse | `score`; `score --keep` when it did not |
+| know what works on which system, and what nobody has tested | `board`, `board --all`; what counts as right is in `RULES.md` |
+| know whether a round of hunting made anything worse | `score`; `score --keep` when it did not |
 
 ## Rules
 
@@ -28,6 +29,8 @@ open. Details for people: `README.md` here.
 - **Done means `prove` says PROVED**, or for a change without a bug that `game` passes and `prove` shows only `same`. Show the
   output. If something could not be run, say which and why.
 - **Never make a check pass by weakening it**, by deleting it or by giving it a `KNOWN` line. If a check is wrong, say so and show why.
+- **A new feature gets its rule in `RULES.md` before its check**, and the check's name goes under "Shown by". `board --agreed` is only for a change that somebody
+  has looked at; say so in the commit.
 - `CHANGED` in `prove` means the game no longer does the same with the same presses. Look at both pictures and run `diverge`. Only
   if the change is meant, pass `--expect NAME` and say so in the pull request.
 - **Nothing from the game goes into Git, an issue or a pull request**: no ROM, save, savestate, picture, or code made from the ROM.

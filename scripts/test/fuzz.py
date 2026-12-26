@@ -47,6 +47,7 @@ ENV = dict(ASAN_OPTIONS="detect_leaks=0:strict_string_checks=1", UBSAN_OPTIONS="
 # kept for a report, the filters. The first makes runs a little different from each other.
 PLAYER = dict(GBARECOMP_SELFHEAL_RAM="1", GSR_FRAME_REWIND="1", GSR_SCREEN_FILTERS="1")
 STUCK = "the picture stands still whatever is pressed"
+ENOUGH = 100                                                # runs of a game without a failure, for the scoreboard
 SLOW = 60                                                   # seconds one step may take before it counts as a hang
 
 
@@ -379,6 +380,7 @@ def programs(found, safe):
 def many(a, found):
     exes, points = programs(found, a.safe), [c[0] for c in checkpoints.checkpoints()]
     end, lock, count = time.time() + a.minutes * 60, threading.Lock(), dict(runs=0, failures=0)
+    rows = {w: dict(name=f"{w} random play" + (", memory checked" if a.safe else ""), runs=0, wrong=[]) for w in found}
     seeds = iter(range(a.seed, 10 ** 9))
 
     def worker(i):
@@ -398,9 +400,11 @@ def many(a, found):
                 what = f"tool: {type(e).__name__}: {e}"
             with lock:
                 count["runs"] += 1
+                rows[which]["runs"] += 1
                 if what:
                     count["failures"] += 1
                     keep(one, what, a.safe)
+                    rows[which]["wrong"].append(f"seed {seed}: {what}")
                 elif count["runs"] % 25 == 0:
                     print(f"{count['runs']} runs, {count['failures']} failures, seed {seed}", flush=True)
             shutil.rmtree(folder, ignore_errors=True)
@@ -409,6 +413,10 @@ def many(a, found):
     [t.start() for t in threads]
     [t.join() for t in threads]
     print(f"{count['runs']} runs, {count['failures']} failures. run.py fuzz list")
+    os.makedirs(FOLDER, exist_ok=True)
+    with open(f"{FOLDER}/fuzz.json", "w") as f:             # a short run without a failure shows nothing
+        json.dump(dict(run.about(found), what="fuzz", other_program=bool(a.exe), rows=[run.shareable(dict(
+            name=r["name"], runs=r["runs"], ok=not r["wrong"], skipped=not r["wrong"] and r["runs"] < ENOUGH, detail="; ".join(r["wrong"][:3]))) for r in rows.values()]), f, indent=1)
     return int(bool(count["failures"]))
 
 
