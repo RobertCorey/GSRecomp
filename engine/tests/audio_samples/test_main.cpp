@@ -1,5 +1,7 @@
 // What the player hears must have every sample: a register write in the middle
 // of a group of samples makes the first ones early, and those count too.
+// And a square wave must be as loud as the console's.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -48,6 +50,13 @@ int main() {
     for (std::int16_t v : want) sounds = sounds || v != want.front();
     if (want.size() != 64u * 2u * 2u || !sounds) {
         std::fprintf(stderr, "no sound to compare: %zu values\n", want.size());
+        return 1;
+    }
+    // The loudest square wave spans 15 of 16 steps of a quarter of the 10-bit
+    // output (GBATEK, SOUNDBIAS); 48 is the scale of the 16-bit samples.
+    const auto [low, high] = std::minmax_element(want.begin(), want.end());
+    if (*high - *low != 15 * 16 * 48) {
+        std::fprintf(stderr, "a square wave spans %d, not %d\n", *high - *low, 15 * 16 * 48);
         return 1;
     }
     for (std::uint32_t at : {100u, 512u, 600u, 1000u}) {
