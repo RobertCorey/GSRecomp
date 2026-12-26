@@ -37,25 +37,32 @@ def save_and_continue(g, view):
 
 def meet(g):
     """Walks the world map until something attacks; its enemies' [HP, most]."""
+    ways = "LR" if g.which == "tbs" else "UD"
     for i in range(160):
-        g.run(60, "DLDL"[i] if i < 4 and g.which == "tbs" else "UD"[i % 2] if g.which == "tla" else "LR"[i % 2])
+        before = g.hero()
+        g.run(60, "DLDL"[i] if i < 4 and g.which == "tbs" else ways[i % 2])
         if g.battle():
             g.until(g.foes, 600)
             g.run(300)
             return g.foes()
-    raise RuntimeError("two minutes and more on the world map without a fight")
+        if i % 2 and i > 4 and before == g.hero():          # against a mountain
+            ways = "UD" if ways == "LR" else "LR"
+    raise RuntimeError(f"more than two minutes on the world map without a fight, now at {g.hero()} in room {g.room()}")
 
 
 def fought(g, wrong, name):
-    """Plain attacks until the fight they are in is over; experience must come."""
+    """Plain attacks until the fight they are in is over; experience must come. An enemy may run away, then the next one counts."""
     before = sum(u["exp"] for u in g.party())
-    if g.fight() is None:
-        g.shot(name)
-        return wrong.append("the fight does not end")
-    g.until(lambda: g.mode() == "free", 3000, 60, "B")
-    if sum(u["exp"] for u in g.party()) <= before:
-        g.shot(name)
-        wrong.append("the won fight gives no experience")
+    for _ in range(4):
+        if g.fight() is None:
+            g.shot(name)
+            return wrong.append("the fight does not end")
+        g.until(lambda: g.mode() == "free", 3000, 60, "B")
+        if sum(u["exp"] for u in g.party()) > before:
+            return
+        meet(g)
+    g.shot(name)
+    wrong.append("four fights give no experience")
 
 
 def hard(view, mark, G):
@@ -125,6 +132,9 @@ def challenge(view, mark, G):
             wrong += alone(g, "after Continue")
             if g.read(CHALLENGE, 4) != rule or rule[0] != 0xC1:
                 wrong.append(f"the challenge was {rule.hex()}, is {g.read(CHALLENGE, 4).hex()}")
+            # Alone at level 1 he can lose, and enemies run from him: one blow has to do.
+            b = g.UNITS + 332 * g.members()[0]
+            g.poke([(b + o, struct.pack("<H", v)) for o, v in ((16, 3000), (24, 600), (26, 600), (28, 600), (52, 3000), (56, 3000))])
             meet(g)
             fought(g, wrong, "challenge-fight")
             return wrong + alone(g, "after a fight") + g.complaints()
@@ -242,49 +252,61 @@ def walking_speed(view, mark, G):
             g.keys("B .*60 B .*60 B .*60")
             g.warp({"tbs": 5, "tla": 44}[g.which], 1)
             g.run(300)
-            a = g.hero()
             best = 0
-            for k in "UDLR":
+            for k in "ULRU":                                # not down: there is the way out
                 a = g.hero()
                 g.run(24, k)
                 b = g.hero()
-                best = max(best, abs(a[0] - b[0]) + abs(a[1] - b[1]))
+                dots = abs(a[0] - b[0]) + abs(a[1] - b[1]) if a and b else 0
+                best = max(best, dots if dots < 150 else 0)    # more is a door
                 g.run(10)
             far.append(best)
-    return [] if far[0] > 0 and 1.7 <= far[1] / far[0] <= 2.3 else [f"24 frames of walking: {far[0]} dots, at 2x {far[1]}"]
+    return [] if 0 < far[0] < 100 and 1.7 <= far[1] / far[0] <= 2.3 else [f"24 frames of walking: {far[0]} dots, at 2x {far[1]}"]
 
 
 def autosave(view, mark, G):
-    """Autosave: entering a town saves by itself into the first file of the list, from where Continue leads there; the player's own file
-    stays as it was. Off, nothing is saved."""
-    wrong, town = [], {"tbs": 5, "tla": 44}[G.which]
+    """Autosave: walking into another place saves by itself into the first file of the list, from where Continue goes on; the player's
+    own file stays as it was. Off, that file is empty."""
+    wrong, inside = [], {"tbs": 5, "tla": 46}[G.which]
     for on in (0, 1):
         with G(view, options={"Autosave": on}) as g:
-            # The last question sets the option as well: answer it with what it is.
-            begin(g)
+            begin(g)                                        # its last question starts on the setting, and is only confirmed
             for k, wait in (("ST", 90), ("A", 90), ("A", 100), *((("L", 60), ("A", 300)) if g.which == "tbs" else (("", 300),)),
                             ("B", 60), ("B", 60), ("B", 60)):
                 g.tap(k, wait, 6)
             coins = g.coins()
             g.poke([(g.COINS, struct.pack("<I", 1234))])    # so that the two saves can be told apart
-            g.warp(town, 1)
-            g.run(400)
-            if g.room() != town:
-                return [f"the party is in room {g.room()}, not in the town"]
+            if G is LostAge:
+                g.warp(44, 1)                               # in Madra, before a door; it counts as a loaded game and is not saved
+            g.run(250)
+            g.run(90, "U")
+            g.run(250)
+            if g.room() != inside:
+                g.shot(f"autosave-{G.which}-way")
+                return [f"walking up leads to room {g.room()}, not {inside}"]
         with G(view, save=g.save_path) as again:
             again.run(700)
-            for k in ("ST", "ST", "A", "A") if G is LostAge else ("ST", "ST"):
+            for k in ("ST", "ST", "A", "A") if G is LostAge else ("ST", "ST", "A"):
                 again.tap(k, 150, 6)
+            if not on:                                      # the list opens on the newest file
+                again.keys("U .*60")
             again.shot(f"autosave-{G.which}-{on}")
-            again.keys("U .*60 A .*400")
-            again.shot(f"autosave-{G.which}-{on}-continued")
-            if (again.room(), again.coins()) != ((town, 1234) if on else (WORLD, coins)):
-                wrong.append(f"{'on' if on else 'off'}, the first file in the list continues in room {again.room()} with {again.coins()} coins")
+            again.keys("A .*400")
+            here = again.room(), again.coins()
+            if on and here != (inside, 1234):
+                wrong.append(f"the Autosave file continues in room {here[0]} with {here[1]} coins, not in {inside} with 1234")
+            if not on and here[0] == inside:
+                wrong.append("off, there is an Autosave")
         if on:                                              # the player's own file, below it
             with G(view, save=g.save_path) as again:
-                if not again.resume() or (again.room(), again.coins()) != (WORLD, coins):
-                    again.shot(f"autosave-{G.which}-own-file")
-                    wrong.append(f"the player's own file continues in room {again.room()} with {again.coins()} coins")
+                again.run(700)
+                for k in ("ST", "ST", "A", "A") if G is LostAge else ("ST", "ST", "A"):
+                    again.tap(k, 150, 6)
+                again.keys("D .*60")
+                again.shot(f"autosave-{G.which}-own-file")
+                again.keys("A .*400")
+                if (again.room(), again.coins()) != (WORLD, coins):
+                    wrong.append(f"the player's own file continues in room {again.room()} with {again.coins()} coins, not {coins}")
     return wrong
 
 
