@@ -86,6 +86,7 @@ class Pair:
         self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
         self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
         self.held = ""                                      # the buttons of the last frame, also from one play() to the next
+        self.gap = False                                    # in_the_gap() was so in a frame that is not compared
         self.shut = -99                                     # when the last of those pages was left
         self.slower = []                                    # refreshes the recompiled game needed more, each time they came apart
         self.pc_g = self.pc_o = self.sp_g = 0
@@ -123,6 +124,25 @@ class Pair:
             if not self.kept(self.differences(self.ram(self.g), self.ram(self.o), True)):
                 return True
         return False
+
+    def bubbles(self, a):
+        """The Lost Age: where the first of the 24 bubbles is that in_the_gap() is about, None when there are none."""
+        first = word(a, index(0x030000E0)) + 0x50 if self.which == "tla" else 0
+        if 0x02000000 <= first < 0x02040000 - 24 * 0x48 or 0x03000000 <= first < 0x03008000 - 24 * 0x48:
+            first = index(first)
+            if any(word(a, i + 0x34) == 0x080D7B05 for i in range(first, first + 24 * 0x48, 0x48)):
+                return first
+        return None
+
+    def in_the_gap(self):
+        """The Lost Age moves the bubbles of a Psynergy (0x080D7B04) with a slip of its own: it gives its stack back with
+        "add sp" and reads the new Z from there two instructions later. An interrupt in between leaves a return address in its
+        place, and the bubble is off the screen for a frame. That happens to both games, by chance in other frames."""
+        a, b = self.last
+        first = self.bubbles(a)
+        return first is not None and any(word(a, i + 0x34) == word(b, i + 0x34) == 0x080D7B05 and
+                                         (word(a, i + 8) == 0x030001BD) != (word(b, i + 8) == 0x030001BD)
+                                         for i in range(first, first + 24 * 0x48, 0x48))
 
     def off_the_stack(self, d):
         """The games copy some bytes from the stack that they never set, such as the character widths of a window's unused
@@ -230,6 +250,9 @@ class Pair:
         self.frames += 1
         a = self.ram(self.g)
         if self.early:
+            if self.bubbles(a) is not None:                 # one missed now is still a step behind when they are compared again
+                self.last = a, self.ram(self.o)
+                self.gap = self.gap or self.in_the_gap()
             return []
         if self.file_box(a) or self.leave_quality(a):
             self.boxed = True
@@ -337,11 +360,13 @@ class Pair:
             i += 1
             d = self.step(k)
             self.level = d == [] and not self.early and not self.boxed
+            gap = self.gap or bool(d) and self.in_the_gap()
+            self.gap = self.gap and self.early
             if d == []:
                 if self.level and self.pc_g == REST[self.which]:
                     self.look()
                 continue
-            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or self.frames - self.shut < 9):
+            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or gap or self.frames - self.shut < 9):
                 self.blips.append((self.frames, self.g.room(), d))
                 self.together()
                 self.level = False
