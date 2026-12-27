@@ -83,6 +83,13 @@ def play(serial, programs, library, rom, rom_there):
     here = os.path.dirname(option(args, "--save-path"))
     there = run_folder(here, os.getpid())
     port = int(option(args, "--tcp")) if "--tcp" in args else None
+    # Taken before the game starts: once it says that the port is its own on the device, a tester comes to this one. Without it no
+    # game starts, and the tester tries another port (game.py).
+    try:
+        door = socket.create_server(("127.0.0.1", port)) if port else None
+    except OSError as e:
+        print(f"android_game: port {port} on this computer: {e}", file=sys.stderr)
+        return 1
     # Its cache of compiled code may be one that another run left, or that a test damaged.
     cache = os.environ.get("GBARECOMP_HEAL_CACHE", here)
     folders = [(here, there)] + ([] if cache.startswith(here) else [(cache, there + "/cache")])
@@ -114,7 +121,7 @@ def play(serial, programs, library, rom, rom_there):
     try:
         if port:
             forwarded = int(android.adb("forward", "tcp:0", f"tcp:{port}"))
-            threading.Thread(target=serve, args=(port, forwarded, p, here, there, os.path.basename(option(args, "--save-path"))), daemon=True).start()
+            threading.Thread(target=serve, args=(door, forwarded, p, here, there, os.path.basename(option(args, "--save-path"))), daemon=True).start()
         code = p.wait()
         for a, b in folders[::-1]:
             bring(b, a)
@@ -125,13 +132,12 @@ def play(serial, programs, library, rom, rom_there):
     return code
 
 
-def serve(port, forwarded, p, here, there, save):
+def serve(door, forwarded, p, here, there, save):
     """Hands on commands and answers until the game ends. One tester at a time; another may come after it (run.py play)."""
     link = reach(forwarded, p)
     if not link:
         return
     game, answers = link
-    door = socket.create_server(("127.0.0.1", port))
     while True:
         tester, _ = door.accept()
         tester.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
