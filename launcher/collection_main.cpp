@@ -1877,9 +1877,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         const bool checking = (pending_choice >= 0 && (!updates.done() || checking_builds[pending_choice] ||
                                 (!built[pending_choice] && checking_builds[1 - pending_choice]))) ||
                               checking_build_result;
-        const float logo_width = std::min({width * 0.68f, 400 * scale, 140 * scale * logo.width / logo.height});
+        // No wider than this: "Import emulator save", left of it, is longer in some languages.
+        const float logo_width = std::min({width * 0.68f, 280 * scale, 140 * scale * logo.width / logo.height});
         const float logo_height = logo_width * logo.height / logo.width;
-        const float logo_top = 14 * scale;
+        const float logo_top = 14 * scale + (140 * scale - logo_height) / 2;
         draw->AddImage(reinterpret_cast<ImTextureID>(logo.texture), {center - logo_width / 2, logo_top}, {center + logo_width / 2, logo_top + logo_height});
         // Message from Jim, between the logo and the heading: the built-in
         // one until GitHub's arrives.
