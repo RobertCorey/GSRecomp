@@ -610,6 +610,95 @@ def settings(p):
     return wrong
 
 
+def save_editor(p):
+    """F1 > Cheats > Save editor: coins, a level, items and a Djinni. Each button changes what it names, and no other hero, coin or story flag."""
+    at = FACTS[p.which]
+    size, records = 0x14C, at.UNITS
+
+    def now():
+        return dict(coins=h.u32(0x02000250), flags=h.read(0x02000040, 0x200), heroes=[h.read(records + i * size, size) for i in range(8)])
+
+    def bag(r):
+        return [w for w in struct.unpack("<15H", r[0xD8:0xD8 + 30]) if w]
+
+    def djinn(r):
+        return [r[0xF8 + 4 * e:0xFC + 4 * e] for e in range(4)], list(r[0x118:0x11C])
+
+    def page(down):
+        h.do("move 700 540")
+        h.do("wheel 40")
+        time.sleep(0.2)
+        h.do(f"wheel {-down}")
+        time.sleep(0.4)
+
+    def change(what, *clicks, may=()):
+        """The hero's record before and after, once nothing but `may` and the hero has changed."""
+        old = now()
+        for c in clicks:
+            c() if callable(c) else h.click(*c)
+        time.sleep(0.4)
+        new = now()
+        p.look()
+        for part in ("coins", "flags"):
+            if part not in may and new[part] != old[part]:
+                wrong.append(f"{what} also changes the {part}")
+        if new["heroes"][:me] + new["heroes"][me + 1:] != old["heroes"][:me] + old["heroes"][me + 1:]:
+            wrong.append(f"{what} also changes another hero")
+        if new == old:
+            wrong.append(f"{what}: nothing changes")
+        return old, new, old["heroes"][me], new["heroes"][me]
+
+    def first():
+        h.key("DOWN")
+        h.key("UP")
+        h.key("RETURN", after=0.4)
+    h, wrong, me = p.start(), [], 0 if p.which == "tbs" else 4         # Isaac, Felix
+    h.do("size 1080 720")
+    time.sleep(0.4)
+    h.key("F1", after=0.8)
+    h.click(912, 130)
+    page(6)
+    old, new, a, b = change("Set coins", (855, 215), (945, 215), may=("coins",))
+    if new["coins"] != old["coins"] + 100 or a != b:
+        wrong.append(f"Set coins: {old['coins']} became {new['coins']}")
+    old, new, a, b = change("Raise level", (838, 363), (936, 363))
+    if b[15] != a[15] + 1 or bag(a) != bag(b) or djinn(a) != djinn(b) or a[:15] != b[:15] or b[0x124:0x128][::-1] <= a[0x124:0x128][::-1]:
+        wrong.append(f"Raise level: level {a[15]} became {b[15]}; changed in the hero's record: {[hex(i) for i in range(size) if a[i] != b[i]]}")
+    page(40)
+
+    def nut():
+        h.click(500, 290)
+        for k in "NUT":
+            h.key(k, after=0.1)
+        h.click(74, 374)
+    old, new, a, b = change("Give item", nut, (107, 340))
+    given = list(set(bag(b)) - set(bag(a)))
+    if len(given) != 1 or [w for w in bag(b) if w not in given] != bag(a) or djinn(a) != djinn(b):
+        wrong.append(f"Give item: the bag was {bag(a)} and is {bag(b)}")
+    page(40)                                                # its row is the last one now
+    old, new, a, b = change("Remove item", (95, 233))
+    if bag(b) != [w for w in bag(a) if w not in given]:
+        wrong.append(f"Remove item: the bag was {bag(a)} and is {bag(b)}")
+    page(40)
+    old, new, whole, b = change("Remove Djinni", (95, 429), may=("flags",))
+    if sum(djinn(b)[1]) != sum(djinn(whole)[1]) - 1 or bag(b) != bag(whole):
+        wrong.append(f"Remove Djinni: {djinn(whole)} became {djinn(b)}")
+    flags = old["flags"]
+    page(40)
+    old, new, a, b = change("Give Djinni", (500, 470), first, (114, 520), may=("flags",))
+    if sum(djinn(b)[1]) != sum(djinn(whole)[1]):
+        wrong.append(f"Give Djinni: {djinn(a)} became {djinn(b)}")
+    if p.which == "tbs" and (new["flags"] != flags or djinn(b) != djinn(whole)):   # the first in the list is the one taken away
+        diff = [(i * 8 + b, x >> b & 1) for i, (x, y) in enumerate(zip(flags, new["flags"])) for b in range(8) if (x ^ y) >> b & 1]
+        wrong.append(f"A Djinni taken away and given back is not as before: {djinn(whole)}, now {djinn(b)}; story flags {diff}")
+    h.key("F1", after=0.8)
+    spot = hero(h)
+    h.key("LEFT", hold=0.6)
+    if hero(h) == spot:
+        wrong.append("the hero cannot walk afterwards")
+    return wrong
+
+
 def pauses(p):
     """The computer sleeps, the window is hidden or in the Dock: afterwards the game goes on at its own speed."""
     import signal
@@ -751,7 +840,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, views, menu, settings, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, views, menu, settings, save_editor, pauses, quitting, steady)
 
 
 def one(case):

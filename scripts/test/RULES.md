@@ -157,7 +157,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Cheats and save editor
 - Label: beta
 - Rule: They change what they name and nothing else, and off is off.
-- Shown by: `nothing yet`, `game: option rewards`
+- Shown by: `nothing yet`, `game: option rewards`, `window: save editor`
 
 ### Custom Battle
 - Label: beta
