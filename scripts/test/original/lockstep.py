@@ -30,6 +30,9 @@ KEPT = (0x02000040, 0x02001000)
 HARD = 0x02000045, 0x40                                    # The Lost Age's flag 0x2E, see new_game()
 # Its own options that change how the game plays, set to the original's way.
 ORIGINAL_WAY = {"WalkingCharacter": 1}                     # it lets the party's first member walk, the original the hero
+# What the console answers when a game reads where its BIOS is: the first after a call of it, the second after an interrupt. The
+# Broken Seal copies it through an empty pointer into a word of each person that a place leaves unused.
+BIOS_LINES = {0xE3A02004, 0xE55EC002}
 EWRAM, IWRAM = 0x02000000, 0x03000000
 
 
@@ -85,6 +88,7 @@ class Pair:
         self.parts = [self.stretches(LEFTOVERS[which]), self.stretches(LEFTOVERS[which] + BY_REFRESH[which])]
         self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
         self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
+        self.met, self.after = b"", []                      # after: the rows of .late where seed, place or people differ, by name
         self.held = ""                                      # the buttons of the last frame, also from one play() to the next
         self.gap = False                                    # in_the_gap() was so in a frame that is not compared
         self.shut = -99                                     # when the last of those pages was left
@@ -144,16 +148,22 @@ class Pair:
                                          (word(a, i + 8) == 0x030001BD) != (word(b, i + 8) == 0x030001BD)
                                          for i in range(first, first + 24 * 0x48, 0x48))
 
-    def about_play(self, d):
-        """The differences in the place's own data, in the people and things that stand in it, and in the random numbers. A bubble
-        that is off the screen for a frame changes what is drawn, and none of these."""
-        a, g = self.last[0], self.g
-        field = word(a, index(g.FIELD))
-        areas = [(SEED[self.which], SEED[self.which] + 4)]
+    def parts_of_play(self, d, a):
+        """The differences in the random numbers, in the place's own data, and in the people and things that stand in it: three
+        lists by name, without the empty ones. a: the recompiled game's memory that d is from."""
+        field = word(a, index(self.g.FIELD))
+        areas = {"seed": [(SEED[self.which], SEED[self.which] + 4)]}
         if EWRAM <= field < EWRAM + 0x3F000:
             actors = struct.unpack_from("<128I", a, index(field))   # the party's are listed before the others'
-            areas += [(field, field + 0x200)] + [(x, x + 0x80) for x in actors if EWRAM <= x < EWRAM + 0x3FF00]
-        return [x for x in d if any(low <= x[1] and x[0] < high for low, high in areas)]
+            areas["place"] = [(field, field + 0x200)]
+            areas["people"] = [(x, x + 0x80) for x in actors if EWRAM <= x < EWRAM + 0x3FF00]
+        d = [x for x in d if not (x[0] == x[1] and {x[2], x[3]} == BIOS_LINES)]
+        found = {name: [x for x in d if any(low <= x[1] and x[0] < high for low, high in those)] for name, those in areas.items()}
+        return {name: those for name, those in found.items() if those}
+
+    def about_play(self, d):
+        """True when one of them differs. A bubble that is off the screen for a frame changes what is drawn, and none of these."""
+        return bool(self.parts_of_play(d, self.last[0]))
 
     def off_the_stack(self, d):
         """The games copy some bytes from the stack that they never set, such as the character widths of a window's unused
@@ -340,6 +350,7 @@ class Pair:
             m, n = word(a, count), word(b, count)
             ready = self.pc_g == rest and not early
             if m == n and ready and self.pc_o == rest:
+                self.met = a
                 self.slower += (word(a, refreshes) - word(b, refreshes)),
                 return self.differences(a, b, True)
             if m < n or (m == n and not ready):
@@ -395,6 +406,10 @@ class Pair:
                 if sound:                                   # each has its own clock for it: no two runs give a note the same channel
                     d = None
             late = None if d else self.catch_up(k)
+            if late:
+                parts = self.parts_of_play(late, self.met)
+                if parts:
+                    self.after.append((self.frames, self.g.room(), parts))
             wrong = d or (self.kept(late) if late is not None else [(0, 0, 0, 0)])  # they never met again
             if wrong and late and self.settled(k):
                 wrong = None
