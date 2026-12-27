@@ -89,7 +89,6 @@ class Pair:
         self.parts = [self.stretches(LEFTOVERS[which]), self.stretches(LEFTOVERS[which] + BY_REFRESH[which])]
         self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
         self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
-        self.hiss = False
         self.met, self.after = b"", []                      # after: the rows of .late where seed, place or people differ, by name
         self.held = ""                                      # the buttons of the last frame, also from one play() to the next
         self.gap = False                                    # in_the_gap() was so in a frame that is not compared
@@ -203,7 +202,6 @@ class Pair:
             b = f.read()
         if x is self.o:                                     # mGBA's format, version 11; it counts what it has fetched ahead
             self.pc_o = word(b, 0x5C) - (2 if word(b, 0x60) & 32 else 4)
-            self.hiss = bool(b[0x400 + 0x84] & 8 and b[0x400 + 0x79] >> 4)     # its noise channel is on, with a volume
             return b[0x21000:0x61000] + b[0x19000:0x21000]
         at, out = 52, b""
         while at < len(b):
