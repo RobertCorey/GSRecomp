@@ -7,7 +7,8 @@ every frame.
   run.py original tbs story --checkpoints DIR The Broken Seal's recorded playthrough
   run.py original tla recorded                The Lost Age from New Game to the first town, its shops and the first Djinni
   run.py original --broken                    does it notice? takes one HP from somebody in the original, half way through a fight,
-                                              and changes the coins that it saves or carries
+                                              and changes the coins that it saves or carries; makes the sound louder,
+                                              quieter, silent, a semitone too high and half as fast
 
 It also counts the frames that only one of them dropped. The original drops more where it saves and where it writes to video
 memory on the world map: the recompiled games do not wait for either. More than one in a thousand of the recompiled game's own
@@ -131,7 +132,7 @@ def main(argv):
     todo = []
     for which in found:
         chosen = [j for j in jobs.names(which, kinds) if a.only in (None, str(j[1]))][::a.every] if kinds else jobs.SHORT[which]
-        todo += [(which, *j) for j in chosen if not a.broken or j[0] in ("battles", "saves", "recorded")]
+        todo += [(which, *j) for j in chosen if not a.broken or j[0] in ("battles", "saves", "recorded", "sound")]
     if not todo:
         raise build.Unable("nothing to play: no such ROM here, or no such room, group or checkpoint")
     work = os.path.join(FOLDER, "work")
@@ -167,7 +168,9 @@ def main(argv):
     print(f"{len(rows) - len(bad) - len(empty)} of {len(rows)} alike, {len(bad)} differ" + (f", {len(empty)} had nothing to play" if empty else "")
           + f"; {sum(r['frames'] for r in rows)} frames in {time.time() - start:.0f} s. Pictures and all addresses: {work}/out")
     if a.broken:
-        missed = [r["name"] for r in rows if not any("0x" in text for text in r["wrong"] if text.startswith("frame"))]
+        if len(empty) == len(rows):
+            return 3
+        missed = [r["name"] for r in rows if r not in empty and not any("0x" in text for text in r["wrong"] if text.startswith("frame"))]
         print("FAILED: did not notice in " + ", ".join(missed) if missed else "PASSED: it noticed every time")
         return int(bool(missed))
     frames, dropped, original = (sum(r[k] for r in rows) for k in ("frames", "dropped", "original_dropped"))
