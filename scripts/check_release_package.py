@@ -17,6 +17,10 @@ name. Every file, the compiler's too, is also read for what a built game or a
 ROM always holds: the names of translated functions and the cartridge header.
 A zip inside a package (the Android app's payload) is opened as well.
 
+The launcher must take its updates from a page of ours, not the original
+project's, whose next release would replace this build; and it must not have a
+bug report server built in.
+
 --rom adds release_rom_scan.py: no run of a ROM's bytes in any file of ours
 (needs numpy; run it before sharing, on a computer that has the ROMs).
 """
@@ -66,6 +70,8 @@ GAME_MARKS = {
     "names of translated game functions": re.compile(rb"gf_(tfunc|resume|afunc|func)_0[0-9a-fA-F]{7}"),
     "a cartridge header": re.compile(rb"(Golden_Sun_A|GOLDEN_SUN_[AB])AG[SF][A-Z]"),
 }
+LAUNCHER = re.compile(r"(Contents/MacOS/)?GoldenSunLauncher(\.exe)?|lib/arm64-v8a/libmain\.so")
+ORIGINAL = b"Shmargus/GSRecomp"
 FORBIDDEN = re.compile(r"\.(gba|agb|sav|srm|state\w*|ss\d|ini|flac|wav|mid|bmp|jpg|cpp|zip)$"
                        r"|(GoldenSunGame|TLAGame)\.|(^|/)bios", re.I)
 REQUIRED = ("README.txt", "THIRD_PARTY_ATTRIBUTION.md", "ENGINE_LICENSE.txt")
@@ -119,7 +125,23 @@ def place(name: str) -> str:
     return name.removeprefix("Contents/Resources/collection/")
 
 
+def launcher_problems(data: bytes) -> list[str]:
+    """What the launcher was built with (launcher/launcher_online.h), read from the text in it."""
+    text = data.replace(b"\0", b"")                         # Windows writes some text with two bytes a letter
+    problems = []
+    pages = set(re.findall(rb"/repos/([\w.-]+/[\w.-]+)/releases", text))
+    if not pages:
+        problems.append("does not say which GitHub page it takes updates from")
+    if ORIGINAL in pages:
+        problems.append("takes updates from the original project: build with --repository OWNER/GSRecomp")
+    # Only a launcher with a server (GSR_REPORT_HOST) keeps the code that sends to it.
+    if b"X-GSR-Client" in text:
+        problems.append("has a bug report server built in: build without GSR_REPORT_HOST and local/report_host.txt")
+    return problems
+
+
 def check(package: Path, ours: dict[str, str]) -> list[str]:
+    launchers = 0
     problems, counts, seen = [], dict.fromkeys(("ours", "programs", "compiler", "written"), 0), set()
     for full, data in files_of(package):
         name = place(full)
@@ -143,11 +165,16 @@ def check(package: Path, ours: dict[str, str]) -> list[str]:
             counts["ours"] += 1
         else:
             problems.append(f"{full}: not a file of this checkout, nor one that a release is known to hold")
+        if LAUNCHER.fullmatch(name):
+            launchers += 1
+            problems += [f"{full}: {problem}" for problem in launcher_problems(data)]
         for what, mark in GAME_MARKS.items():
             if mark.search(data):
                 problems.append(f"{full}: holds {what}")
     if not counts["programs"]:
         problems.append("no launcher or engine: this is not a release package")
+    elif launchers != 1:
+        problems.append(f"{launchers} launchers instead of one")
     problems += [f"{name} is missing" for name in REQUIRED if name not in seen]
     print(f"{package.name}: {counts['ours']} files from the source, {counts['programs']} programs, "
           f"{counts['compiler']} compiler files, {counts['written']} notices and app files")
