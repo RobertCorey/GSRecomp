@@ -39,6 +39,8 @@ selections start the game directly. New releases are offered before starting
 either game. Choose Install update to download, verify and install the new
 version, or Open GitHub to get it yourself. The launcher reopens when the
 update finishes. Your ROMs, saves, controls, settings and music are kept.
+At each start the launcher asks GitHub for this fork's newest release. It
+sends nothing about you or your ROMs, and works without internet too.
 Automatic updates on Linux use curl, sha256sum and unzip.
 
 On Linux you need a 64-bit system with SDL2 and OpenGL (both come with
