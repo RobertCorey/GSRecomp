@@ -132,6 +132,12 @@ endif()
 # What goes to the save files after a savestate was loaded, for both games.
 add_executable(gsr_save_merge_test tests/cpp/save_merge_test.cpp)
 add_test(NAME save_merge COMMAND gsr_save_merge_test)
+# The randomizer's plans, with made-up items and places: no ROM. Its engine headers are read, not linked.
+add_executable(gsr_random_treasure_test tests/cpp/random_treasure_equipment_test.cpp)
+target_include_directories(gsr_random_treasure_test PRIVATE "${CMAKE_SOURCE_DIR}/../shared_game"
+    "${CMAKE_SOURCE_DIR}/../engine/src" "${CMAKE_SOURCE_DIR}/../engine/src/runtime"
+    "${CMAKE_SOURCE_DIR}/../engine/src/gba" "${CMAKE_SOURCE_DIR}/../engine/src/armv4t")
+add_test(NAME random_treasure COMMAND gsr_random_treasure_test)
 
 find_package(Python3 3.10 COMPONENTS Interpreter REQUIRED)
 # The public checkout has no Python tests; unittest calls finding none a failure.
