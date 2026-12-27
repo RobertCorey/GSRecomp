@@ -223,6 +223,34 @@ def changed_keys(p):
     return wrong + key(h, "X", 0, "the old key X")
 
 
+def changed_buttons(p):
+    """The controller's buttons in other places, and the left stick for walking."""
+    new = dict(A="x", B="y", SELECT="leftshoulder", START="rightshoulder", RIGHT="b", LEFT="a", UP="start", DOWN="back", R="dpup", L="dpdown")
+    p.file("keybinds.ini", "[player1_pad]\n" + "".join(f"{k.lower()}={v}\n" for k, v in new.items()) +
+           "\n[player1_pad_alt]\n" + "".join(f"{k}=leftstick{k}\n" for k in ("right", "left", "up", "down")))
+    h, wrong = p.start(), []
+    h.do("pad 1")
+    time.sleep(1)
+    b = lambda: h.button("Y", after=0.3)
+    back(h, b)
+    names = dict(x="X", y="Y", leftshoulder="L", rightshoulder="R", b="B", a="A", start="START", back="SELECT", dpup="UP", dpdown="DOWN")
+    for name, bit in PADS.items():
+        wrong += sees(h, f"button {hands.PAD[names[new[name]]]} 1", f"button {hands.PAD[names[new[name]]]} 0", bit, f"changed controller {name}")
+        back(h, b)
+    for name, axis, sign in (("LEFT", 0, -1), ("RIGHT", 0, 1), ("UP", 1, -1), ("DOWN", 1, 1)):
+        wrong += sees(h, f"axis {axis} {sign * 30000}", f"axis {axis} 0", PADS[name], f"left stick {name}")
+        back(h, b)
+    h.do("axis 0 -25000")
+    h.do("axis 1 -25000")
+    time.sleep(0.15)
+    if held(h) != PADS["UP"] + PADS["LEFT"]:
+        wrong.append(f"left stick to the upper left: the game sees {held(h):#x}")
+    h.do("axis 0 0")
+    h.do("axis 1 0")
+    time.sleep(0.15)
+    return wrong + sees(h, f"button {hands.PAD['LEFT']} 1", f"button {hands.PAD['LEFT']} 0", 0, "the old button LEFT")
+
+
 def full_screen(p):
     h = p.start()
     wrong, small = [], h.window()
@@ -473,7 +501,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, changed_keys, full_screen, sizes, views, menu, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, changed_keys, changed_buttons, full_screen, sizes, views, menu, pauses, quitting, steady)
 
 
 def one(case):

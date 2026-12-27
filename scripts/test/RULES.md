@@ -62,8 +62,10 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Saves
 - Label: stable
 - Rule: What was saved comes back: place, party, items, coins, flags. The original can load it, and this can load the original's. A power
-  cut while saving leaves the old save or the new one, never neither.
-- Shown by: `game: save`, `game: save twice *`, `original: saves * x190`, `tbs full: saves: * x600`, `tbs full: ownsave: * x15`
+  cut while saving leaves the old save or the new one, never neither. A saves folder that is missing is made; while nothing can be
+  written, or the disk is full, the old save stays, the game says so, and it writes the new one as soon as it can.
+- Shown by: `game: save`, `game: save twice *`, `game: save disk *`, `original: saves * x190`, `tbs full: saves: * x600`,
+  `tbs full: ownsave: * x15`
 
 ### Savestates
 - Label: stable
@@ -97,8 +99,8 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: stable
 - Rule: Every key, button and stick reaches the game once, for as long as it is held. Full screen, window sizes, view sizes, the F1 menu
   and pauses leave the game as it was. It runs at the console's speed.
-- Shown by: `window: keyboard`, `window: controller`, `window: changed keys`, `window: full screen`, `window: sizes`, `window: views`,
-  `window: menu`, `window: pauses`, `window: steady`
+- Shown by: `game: every button *`, `window: keyboard`, `window: controller`, `window: changed keys`, `window: changed buttons`,
+  `window: full screen`, `window: sizes`, `window: views`, `window: menu`, `window: pauses`, `window: steady`
 
 ### Starting and quitting
 - Label: stable
@@ -119,8 +121,9 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 
 ### Importing saves
 - Label: stable
-- Rule: A save from an emulator comes in whole or is refused; what was there is kept.
-- Shown by: `nothing yet`
+- Rule: A save from an emulator comes in whole or is refused; what was there is kept. Progress that an older version kept beside the ROM,
+  or that lies beside a chosen ROM, comes along; of two different files with one name both are kept.
+- Shown by: `nothing yet`, `engine: emulator_save`, `engine: collection_storage`
 
 ### Autosave
 - Label: stable
