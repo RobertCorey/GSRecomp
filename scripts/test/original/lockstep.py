@@ -144,6 +144,17 @@ class Pair:
                                          (word(a, i + 8) == 0x030001BD) != (word(b, i + 8) == 0x030001BD)
                                          for i in range(first, first + 24 * 0x48, 0x48))
 
+    def about_play(self, d):
+        """The differences in the place's own data, in the people and things that stand in it, and in the random numbers. A bubble
+        that is off the screen for a frame changes what is drawn, and none of these."""
+        a, g = self.last[0], self.g
+        field = word(a, index(g.FIELD))
+        areas = [(SEED[self.which], SEED[self.which] + 4)]
+        if EWRAM <= field < EWRAM + 0x3F000:
+            actors = struct.unpack_from("<128I", a, index(field))   # the party's are listed before the others'
+            areas += [(field, field + 0x200)] + [(x, x + 0x80) for x in actors if EWRAM <= x < EWRAM + 0x3FF00]
+        return [x for x in d if any(low <= x[1] and x[0] < high for low, high in areas)]
+
     def off_the_stack(self, d):
         """The games copy some bytes from the stack that they never set, such as the character widths of a window's unused
         lines. An interrupt left them there, sooner in one game than in the other: each side's value was at one and the same
@@ -366,7 +377,7 @@ class Pair:
                 if self.level and self.pc_g == REST[self.which]:
                     self.look()
                 continue
-            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or gap or self.frames - self.shut < 9):
+            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or gap and not self.about_play(d) or self.frames - self.shut < 9):
                 self.blips.append((self.frames, self.g.room(), d))
                 self.together()
                 self.level = False

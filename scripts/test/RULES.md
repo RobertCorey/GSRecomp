@@ -7,7 +7,8 @@ the scoreboard cannot drift apart.
 
 1. **With the extras off, the original game is the answer.** `run.py original` plays the original ROM on an emulator beside the
    recompiled game and compares what the game keeps in memory after every frame. Left out is only what the recompiled game does otherwise
-   on purpose and always: nine save files, its own Hard Mode, the walking party leader. `original/lockstep.py` lists them; adding to that
+   on purpose and always: nine save files, its own Hard Mode, the walking party leader; and what goes by chance in the original itself,
+   such as a Psynergy bubble of The Lost Age that an interrupt hides for a frame. `original/lockstep.py` lists them; adding to that
    list is a change of the rules.
 2. **An extra has a written rule**, below. The rule says what the extra may change. Everything else stays as in the original.
 3. **What is a matter of taste is decided by a person looking at it, once.** After that a change is noticed: `run.py prove` reports a
