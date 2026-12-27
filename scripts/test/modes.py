@@ -333,10 +333,67 @@ def enemy_hp_bar(view, mark, G):
     return wrong + ([] if 30 <= wide <= 44 and 8 <= high <= 14 else [f"the pictures differ in {wide}x{high} dots, not in a bar of 40x12"])
 
 
+def walk_through_walls(view, mark, G):
+    """The cheat Walk through walls: in a room the hero gets past where he stood against a wall, and off again he does not. In a
+    Challenge Mode game the cheat stays off."""
+    def ways(cheat, solo):
+        with G(view, options={"WalkThroughWalls": cheat}) as g:
+            begin(g, solo=solo)
+            g.warp({"tbs": 5, "tla": 44}[g.which], 1)
+            g.run(300)
+            room, start, far = g.room(), g.dir + "/start.st", []
+            g.store(start)
+            for k in "ULR":                                 # not down: there is the way out
+                g.load(start)
+                a = g.hero()
+                best = 0
+                for _ in range(20):                         # until a door or 200 frames; a jump is a door
+                    g.run(10, k)
+                    b = g.hero()
+                    if g.room() != room or not b:
+                        break
+                    dots = abs(a[0] - b[0]) + abs(a[1] - b[1])
+                    if dots > best + 60:
+                        break
+                    best = max(best, dots)
+                far.append(best)
+            g.shot(f"walls-{g.which}-{cheat}-{int(solo)}")
+            return far, g.complaints()
+    (off, wrong), (on, more), (solo_off, _), (solo_on, _) = ways(0, False), ways(1, False), ways(0, True), ways(1, True)
+    wrong += more
+    if not any(b > a + 24 for a, b in zip(off, on)):
+        wrong.append(f"200 frames up, left and right: {off} dots, with the cheat {on}")
+    if solo_off != solo_on:
+        wrong.append(f"in a Challenge Mode game: {solo_off} dots, with the cheat {solo_on}")
+    return wrong
+
+
+def music_choice(view, mark, G):
+    """Music picked for a place: another song is heard there. With the choices switched off, or none made, everything is as it was."""
+    picks = {f"AreaMusic_{i}_0": -5 for i in range(400)}    # every place another song, by one fixed shuffle
+    heard = []
+    for options in (None, picks, dict(picks, AreaMusic=0)):
+        with G(view, options=options) as g:
+            begin(g)
+            g.warp({"tbs": 5, "tla": 44}[g.which], 1)
+            g.run(400)
+            sound = g.listen(120)
+            heard.append((sound, g.state()))
+            if options is picks and g.complaints():
+                return g.complaints()
+    (none, before), (picked, _), (off, after) = heard
+    wrong = [] if any(none) and any(picked) else ["there is no music to hear"]
+    if picked == none:
+        wrong.append("the picked song is not heard")
+    if off != none or before != after:
+        wrong.append(f"switched off, the picks still change something: sound {off != none}, {[k for k in before if before[k] != after[k]]}")
+    return wrong
+
+
 def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
-          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, autosave, enemy_hp_bar)]
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, autosave, enemy_hp_bar)]

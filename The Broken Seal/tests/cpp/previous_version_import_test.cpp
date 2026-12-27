@@ -1,0 +1,107 @@
+// Import from an older version (launcher/previous_version_import.h), on two made-up release folders; no ROM, no window. The player's
+// files come over, what is already here stays, a save and its savestates stay together, and the old folder is only read.
+#include "../../../launcher/previous_version_import.h"
+
+#include <cstdio>
+#include <map>
+#include <random>
+
+namespace {
+
+namespace fs = std::filesystem;
+namespace pv = gsr_collection::previous_version;
+
+int g_failed = 0;
+void check(bool ok, const std::string& what) {
+    if (ok) return;
+    ++g_failed;
+    std::fprintf(stderr, "FAIL %s\n", what.c_str());
+}
+
+void write(const fs::path& path, const std::string& text) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << text;
+}
+std::map<std::string, std::string> files(const fs::path& root) {
+    std::map<std::string, std::string> out;
+    for (const auto& entry : fs::recursive_directory_iterator(root))
+        if (entry.is_regular_file()) {
+            std::ifstream in(entry.path(), std::ios::binary);
+            out[entry.path().lexically_relative(root).generic_string()] = {std::istreambuf_iterator<char>(in), {}};
+        }
+    return out;
+}
+void release(const fs::path& root) {
+    for (const char* game : {"The Broken Seal", "The Lost Age"}) fs::create_directories(root / "games" / game);
+    write(root / "Music/README.txt", "of release " + root.filename().string());
+}
+pv::Result import(const fs::path& from, const fs::path& to) {
+    return pv::import_files(from, to, [](const std::string&) {});
+}
+
+void run(const fs::path& base) {
+    const fs::path old = base / "old/Golden Sun Recompiled", now = base / "new";
+    release(old);
+    release(now);
+    write(old / "ROMs/one.gba", "rom");
+    write(old / "Saves/The Broken Seal.sav", "old save");
+    write(old / "Saves/The Broken Seal.sav4-9", "old files 4 to 9");
+    write(old / "Saves/The Lost Age.sav", "old second save");
+    write(old / "Controls/pad.ini", "pad");
+    write(old / "games/The Broken Seal/game_options.ini", "Autosave=1\n");
+    write(old / "games/The Broken Seal/local/launcher-rom.txt", "/somewhere/else/ROMs/one.gba\n");
+    const auto before = files(old);
+
+    check(pv::first_start(now), "a fresh release is not seen as one");
+    check(!pv::first_start(old), "a used release is seen as fresh");
+    check(pv::find_version(base / "old", now) == fs::canonical(old), "the folder inside the picked one is not found");
+    for (const auto& wrong : {now, base}) {                  // itself, and a folder without a release
+        bool refused = false;
+        try { pv::find_version(wrong, now); } catch (const std::exception&) { refused = true; }
+        check(refused, "taken for an older version: " + wrong.filename().string());
+    }
+
+    const auto result = import(old, now);
+    auto have = files(now);
+    for (const char* name : {"ROMs/one.gba", "Saves/The Broken Seal.sav", "Saves/The Broken Seal.sav4-9", "Saves/The Lost Age.sav",
+                             "Controls/pad.ini", "games/The Broken Seal/game_options.ini"})
+        check(have.count(name) && have[name] == before.at(name), std::string("did not come over: ") + name);
+    check(result.copied == 6 && result.kept.empty(), "first import: " + std::to_string(result.copied) + " copied, " +
+          std::to_string(result.kept.size()) + " kept");
+    check(have["Music/README.txt"] == "of release new", "a file of this release was replaced");
+    check(have["games/The Broken Seal/local/launcher-rom.txt"].find((now / "ROMs/one.gba").string()) == 0,
+          "the ROM last used is not the copy in this release");
+    check(!pv::first_start(now), "asked again after an import");
+
+    const auto again = import(old, now);
+    check(again.copied == 0 && again.kept.empty() && files(now) == have, "a second import changes something");
+
+    // Played on since in the first game: none of its old progress may come, also not the part that is missing here.
+    write(now / "Saves/The Broken Seal.sav", "newer save");
+    fs::remove(now / "Saves/The Broken Seal.sav4-9");
+    fs::remove(now / "Saves/The Lost Age.sav");
+    write(now / "Controls/pad.ini", "newer pad");
+    const auto third = import(old, now);
+    have = files(now);
+    check(have["Saves/The Broken Seal.sav"] == "newer save", "a newer save was replaced");
+    check(!have.count("Saves/The Broken Seal.sav4-9"), "an old save's files 4 to 9 came to a newer save");
+    check(have["Saves/The Lost Age.sav"] == "old second save", "the other game's save did not come");
+    check(have["Controls/pad.ini"] == "newer pad", "newer controls were replaced");
+    check(third.copied == 1 && third.kept.size() == 2, "third import: " + std::to_string(third.copied) + " copied, " +
+          std::to_string(third.kept.size()) + " kept");
+    check(files(old) == before, "the old folder was changed");
+}
+
+}  // namespace
+
+int main(int, char**) {
+    const fs::path root = fs::temp_directory_path() / ("gsr-previous-version-test-" + std::to_string(std::random_device{}()));
+    try {
+        fs::create_directories(root);
+        run(fs::canonical(root));
+    } catch (const std::exception& e) { check(false, e.what()); }
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+    if (!g_failed) std::puts("Import from an older version: ok");
+    return g_failed != 0;
+}

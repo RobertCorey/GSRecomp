@@ -89,7 +89,8 @@ add_test(NAME adaptive_view
 add_executable(gsr_random_treasure_equipment_test
     tests/cpp/random_treasure_equipment_test.cpp)
 target_include_directories(gsr_random_treasure_equipment_test PRIVATE
-    src "${CMAKE_SOURCE_DIR}/../shared_game")
+    src "${CMAKE_SOURCE_DIR}/../shared_game"
+    "${CMAKE_SOURCE_DIR}/../engine/src/runtime")
 add_test(NAME random_treasure_equipment
     COMMAND gsr_random_treasure_equipment_test)
 
@@ -1232,6 +1233,21 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
             target_link_libraries(gsr_build_resources_test PRIVATE
                 gbarecomp_imgui Threads::Threads)
             add_test(NAME build_resources COMMAND gsr_build_resources_test)
+
+            # Import from an older version, on made-up folders.
+            add_executable(gsr_previous_version_import_test
+                tests/cpp/previous_version_import_test.cpp
+                "${GBARECOMP_ROOT}/src/gba/file_replace.cpp"
+                "${GBARECOMP_ROOT}/src/gba/sha1.cpp"
+                "$<$<BOOL:${APPLE}>:${GSR_LAUNCHER_DIR}/mac_host.mm>")
+            target_include_directories(gsr_previous_version_import_test PRIVATE
+                "${GBARECOMP_ROOT}/src/runtime"
+                "${GBARECOMP_ROOT}/src/gba")
+            target_link_libraries(gsr_previous_version_import_test PRIVATE
+                gbarecomp_imgui ZLIB::ZLIB Threads::Threads
+                "$<$<BOOL:${APPLE}>:-framework Cocoa>"
+                "$<$<BOOL:${APPLE}>:-framework UniformTypeIdentifiers>")
+            add_test(NAME previous_version_import COMMAND gsr_previous_version_import_test)
         endif()
     endif()
 

@@ -43,11 +43,12 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Main story
 - Label: stable
 - Rule: It plays as the original does: walking, talk, menus, shops, fights, events, from New Game to the end. HP, items, coins, flags,
-  positions and random numbers are the same after every frame.
+  positions and random numbers are the same after every frame. One thing is put right that the original never gets wrong by itself:
+  a hero of The Lost Age whose numbers of set Djinn disagree with the Djinn that are set. Numbers that agree are never touched.
 - Shown by: `tbs game: travel`, `tbs game: opening`, `tla game: places`, `game: fight`, `original: rooms * x190`, `original: people * x190`,
   `original: events * x190`, `original: menus * x190`, `original: battles * x370`, `tla original: ship * x64`,
   `tla original: recorded * x45`, `tbs full: playon: * x600`, `tbs full: bosses: * x70`, `tbs full: summons: * x48`,
-  `tbs full: levels: * x12`, `tla full: playon: *`
+  `tbs full: levels: * x12`, `tla full: playon: *`, `tla game: djinn counts *`
 
 ### Same on every system
 - Label: stable
@@ -151,6 +152,12 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Rule: They change what they name and nothing else, and off is off.
 - Shown by: `nothing yet`, `game: option rewards`
 
+### Walk through walls
+- Label: beta
+- Rule: With the cheat on, the hero passes walls, cliffs and people; doors, exits and events work as before. Off, and in Challenge Mode,
+  he is stopped where the original stops him.
+- Shown by: `nothing yet`, `game: option walk through walls`
+
 ### Custom Battle
 - Label: beta
 - Rule: The chosen enemies and arena come, the fight ends, and the party and the save are afterwards as they were.
@@ -173,10 +180,23 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 
 ### Music mods
 - Label: beta
-- Rule: A recording plays where its song would and loops where it loops; without one the original's music plays.
+- Rule: A recording plays where its song would and loops where it loops; without one the original's music plays. A song picked for a
+  place or a fight is heard there; with no picks, or with them switched off, nothing changes.
+- Shown by: `nothing yet`, `game: option music choice`
+
+### Second screen
+- Label: beta
+- Rule: Android only, with a second display: it shows what the game's memory says. A tap does what the game's own menu would do, at the
+  same cost, or nothing. Without a second display, or switched off, nothing changes.
 - Shown by: `nothing yet`
+
+### Import from an older version
+- Label: beta
+- Rule: The player's files come over from the folder of an older release. What is here already is never replaced, a save stays together
+  with its savestates, and the old folder stays as it was. Not offered on a Mac or on Android, where the files are kept outside the program.
+- Shown by: `nothing yet`, `engine: previous_version_import`
 
 ### Other languages and romhacks
 - Label: beta
-- Rule: The main story's rule, with that ROM as the original.
+- Rule: The main story's rule, with that ROM as the original. This includes the Arabic patches of the Japanese ROMs.
 - Shown by: `nothing yet`
