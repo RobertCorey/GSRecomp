@@ -4335,6 +4335,7 @@ HostWindow::Events HostWindow::pump() {
             b->temporal_blend_index = std::clamp(
                 b->cfg.temporal_blend_index, 0,
                 gbarecomp::kTemporalBlendItemCount - 1);
+            const int view_mode_before = b->fixed_view_mode;
             if (b->fixed_view_modes_allowed && !b->fixed_view_modes.empty()) {
                 b->fixed_view_mode = std::clamp(
                     b->cfg.fixed_view_mode, 0,
@@ -4345,10 +4346,14 @@ HostWindow::Events HostWindow::pump() {
             b->cfg.fixed_view_mode = b->fixed_view_mode;
             b->widescreen = b->fixed_view_mode != 0;
             b->cfg.widescreen = b->widescreen;
-            ev.view_mode_changed = true;
-            ev.view_mode = b->fixed_view_mode;
-            ev.widescreen_changed = true;
-            ev.widescreen = b->widescreen;
+            // A new view sizes the window anew. Another setting must not: the
+            // player may have dragged the window to a size of their own.
+            if (b->fixed_view_mode != view_mode_before) {
+                ev.view_mode_changed = true;
+                ev.view_mode = b->fixed_view_mode;
+                ev.widescreen_changed = true;
+                ev.widescreen = b->widescreen;
+            }
             if (!write_enhancements_ini(b->config_dir,
                                         b->cfg.enhanced_timing,
                                         b->overclock_factor,

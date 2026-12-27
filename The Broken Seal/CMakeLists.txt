@@ -114,6 +114,17 @@ add_executable(gsr_settings_file_test tests/cpp/settings_file_test.cpp
     "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_replace.cpp")
 add_test(NAME settings_file COMMAND gsr_settings_file_test)
 
+# Choosing the right, a wrong and a damaged ROM in the launcher. It needs SDL's headers and answers the Mac's file window by itself.
+if(APPLE)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(GSR_TEST_SDL2 REQUIRED IMPORTED_TARGET sdl2)
+    add_executable(gsr_choose_rom_test tests/cpp/choose_rom_test.cpp
+        "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_replace.cpp")
+    target_include_directories(gsr_choose_rom_test PRIVATE "${CMAKE_SOURCE_DIR}/../engine/src/gba")
+    target_link_libraries(gsr_choose_rom_test PRIVATE PkgConfig::GSR_TEST_SDL2)
+    add_test(NAME choose_rom COMMAND gsr_choose_rom_test)
+endif()
+
 # What goes to the save files after a savestate was loaded, for both games.
 add_executable(gsr_save_merge_test tests/cpp/save_merge_test.cpp)
 add_test(NAME save_merge COMMAND gsr_save_merge_test)

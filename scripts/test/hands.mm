@@ -209,7 +209,7 @@ static std::string act(const std::string& line) {
     // The window's own buttons and edges.
     if (w == "wheel") {
         const CGEventRef e = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitLine, 1, int(a));
-        [win sendEvent:[NSEvent eventWithCGEvent:e]]; CFRelease(e); return "ok";
+        [win.contentView scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); return "ok";  // sendEvent goes by where the real pointer is
     }
     if (w == "size") { NSRect r = [win frameRectForContentRect:NSMakeRect(0, 0, a, b)]; r.origin = NSMakePoint(win.frame.origin.x, NSMaxY(win.frame) - r.size.height); [win setFrame:r display:YES]; return "ok"; }
     if (w == "green") { [win toggleFullScreen:nil]; return "ok"; }
