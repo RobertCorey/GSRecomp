@@ -386,20 +386,16 @@ def ensure_keystore() -> None:
 
 
 def app_icon(res: Path) -> None:
-    """The app icon: the launcher logo (assets/launcher_logo.png) on the
-    launcher's own dark blue (collection_main.cpp), as an Android adaptive
-    icon. The foreground is 108 dp at xxxhdpi (432 px); launchers show the
-    middle 72 dp through their mask, so the logo is 270 px wide (about 68 dp)
-    to keep its corners in for round masks."""
+    """The app icon (assets/app_icon.png, on the launcher's own dark blue) as
+    an Android adaptive icon. The foreground is 108 dp at xxxhdpi (432 px);
+    launchers show the middle 72 dp (288 px) through their mask."""
     from PIL import Image
-    logo = Image.open(ROOT / "assets" / "launcher_logo.png").convert("RGBA")
-    width = 270
-    logo = logo.resize((width, round(logo.height * width / logo.width)), Image.LANCZOS)
-    foreground = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-    foreground.alpha_composite(logo, ((432 - logo.width) // 2, (432 - logo.height) // 2))
+    icon = Image.open(ROOT / "assets" / "app_icon.png").convert("RGBA").resize((288, 288), Image.LANCZOS)
+    foreground = Image.new("RGBA", (432, 432), (10, 22, 32, 255))
+    foreground.alpha_composite(icon, ((432 - 288) // 2, (432 - 288) // 2))
     (res / "drawable-xxxhdpi").mkdir(parents=True)
     foreground.save(res / "drawable-xxxhdpi" / "ic_launcher_foreground.png")
-    # Android TV banner (320x180 xhdpi): the same launcher logo on dark blue.
+    # Android TV banner (320x180 xhdpi): the launcher logo on dark blue.
     banner_logo = Image.open(ROOT / "assets" / "launcher_logo.png").convert("RGBA")
     scale = min(260 / banner_logo.width, 132 / banner_logo.height)
     banner_logo = banner_logo.resize(

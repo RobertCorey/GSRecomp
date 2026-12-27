@@ -250,7 +250,8 @@ keep it, or a new APK will not install over the old one (and its saves).
 For tools installed elsewhere, put the absolute Android folder path (the
 parent of `Sdk`, `jdk-21` and `llvm`) in `local/android/toolchain.txt`.
 Needs Android 9 and OpenGL ES 3.1. The app icon is made from
-`assets/launcher_logo.png` at build time (Pillow).
+`assets/app_icon.png` and the TV banner from `assets/launcher_logo.png` at build
+time (Pillow).
 
 ## Player releases
 
