@@ -21,6 +21,13 @@ bool sha1_file(const std::filesystem::path& path, std::string* out) {
 }
 }  // namespace gsr_launcher
 
+#ifdef __ANDROID__
+namespace gsr_android {
+// The app asks Java for it. Here there is no app, so no folder is the app's own link.
+std::filesystem::path shared_root() { return {}; }
+}  // namespace gsr_android
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
