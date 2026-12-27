@@ -377,11 +377,8 @@ def next_start(p):
     wrong = []
 
     def restart(h, what, full, size):
-        h.do("quit")
-        time.sleep(0.5)
-        if h.ended(1) is None:
-            h.key("RETURN")                                 # "Are you sure?"
-        if h.ended(10) != 0:
+        h.do("quit")                                        # it does not ask: ConfirmQuit=0
+        if h.ended(20) != 0:
             wrong.append(f"{what}: quitting gives exit code {h.ended(0)}")
         p.close()
         h = p.start()
