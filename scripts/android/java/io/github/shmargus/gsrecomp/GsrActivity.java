@@ -50,6 +50,9 @@ public abstract class GsrActivity extends SDLActivity {
     private static final int REQUEST_PICK_SYNC = 5;
     // If a child exits without reporting a code, use 128 + SIGKILL.
     private static final int KILLED = 137;
+    // How long a closed part may take to end by itself. Android gives an
+    // activity 10 s to close and may then freeze its process.
+    private static final int CLOSE_MS = 5000;
 
     static native void nativeChildExited(int code);
     static native void nativeFilePicked(String path);
@@ -79,8 +82,33 @@ public abstract class GsrActivity extends SDLActivity {
         return args;
     }
 
+    // A session or game that Android ended in the background comes back with
+    // a saved state. What it was doing is gone, and its arguments are from
+    // then, so close it: its parent, or the collection window, takes over.
+    // SDL has not started its thread yet.
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (state != null && !"launcher".equals(part())) finish();
+    }
+
+    // SDL waits in onDestroy until SDL_main returns, however long. If it does
+    // not, end the process: the next game would open in it and stay black.
+    // The game writes its save when it goes to the background.
+    private static void endProcessSoon() {
+        Thread end = new Thread(() -> {
+            try {
+                Thread.sleep(CLOSE_MS);
+            } catch (InterruptedException ignored) {}
+            Process.killProcess(Process.myPid());
+        });
+        end.setDaemon(true);
+        end.start();
+    }
+
     @Override
     protected void onDestroy() {
+        if (isFinishing()) endProcessSoon();
         // SDL waits for its native thread in onDestroy. Release an editor
         // wait even if the activity closes before its dialog can be shown.
         synchronized (this) {
@@ -246,8 +274,12 @@ public abstract class GsrActivity extends SDLActivity {
     }
 
     // Starts "session" or "game" in its own process; nativeChildExited
-    // reports how it ended.
+    // reports how it ended. Called on the SDL thread.
     public void startChild(final String kind, final String[] args) {
+        // Nothing of an earlier one may be left: Android would open the new
+        // activity in the old process, which is still closing.
+        if ("session".equals(kind)) endLeftover(":session");
+        endLeftover(":game");
         runOnUiThread(new Runnable() {
             public void run() {
                 Class<?> target = "game".equals(kind) ? GameActivity.class : SessionActivity.class;
@@ -327,20 +359,39 @@ public abstract class GsrActivity extends SDLActivity {
     // and wait until the system has noticed.
     private void endChildProcess(int pid) {
         Process.killProcess(pid);
-        ActivityManager manager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-        for (;;) {
-            boolean running = false;
-            java.util.List<ActivityManager.RunningAppProcessInfo> all = manager.getRunningAppProcesses();
-            if (all != null)
-                for (ActivityManager.RunningAppProcessInfo process : all)
-                    if (process.pid == pid) running = true;
-            if (!running) return;
+        while (runningProcess(null, pid) != 0) {
             try {
                 Thread.sleep(10);
             } catch (InterruptedException e) {
                 return;
             }
         }
+    }
+
+    // The app's running process with this name, or with this pid; 0 if none.
+    private int runningProcess(String name, int pid) {
+        ActivityManager manager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+        java.util.List<ActivityManager.RunningAppProcessInfo> all = manager.getRunningAppProcesses();
+        if (all != null)
+            for (ActivityManager.RunningAppProcessInfo process : all)
+                if (name != null ? name.equals(process.processName) : process.pid == pid) return process.pid;
+        return 0;
+    }
+
+    // Lets a leftover part close by itself (endProcessSoon), then ends it.
+    private void endLeftover(String part) {
+        String name = getPackageName() + part;
+        int pid = 0;
+        for (int waited = 0; waited <= CLOSE_MS; waited += 50) {
+            pid = runningProcess(name, 0);
+            if (pid == 0) return;
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+        endChildProcess(pid);
     }
 
     private static Intent openDocumentIntent() {

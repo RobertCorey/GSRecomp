@@ -70,19 +70,25 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
-        <!-- The collection window (the PC's GoldenSunLauncher). -->
+        <!-- The app's icon: goes back to a running game, or opens the
+             collection window. -->
         <activity
-            android:name="io.github.shmargus.gsrecomp.LauncherActivity"
+            android:name="io.github.shmargus.gsrecomp.StartActivity"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:screenOrientation="sensorLandscape"
-            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation">
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The collection window (the PC's GoldenSunLauncher). -->
+        <activity
+            android:name="io.github.shmargus.gsrecomp.LauncherActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
 
         <!-- A game session: ROM, build, bug report (the PC's session process). -->
         <activity
