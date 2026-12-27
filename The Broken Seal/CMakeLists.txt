@@ -98,6 +98,11 @@ add_test(NAME effect_sources COMMAND gsr_effect_sources_test)
 add_executable(gsr_new_game_flow_test tests/cpp/new_game_flow_test.cpp)
 add_test(NAME new_game_flow COMMAND gsr_new_game_flow_test)
 
+# Saves of the emulators, as the launcher imports them: no ROM.
+add_executable(gsr_emulator_save_test tests/cpp/emulator_save_test.cpp)
+target_include_directories(gsr_emulator_save_test PRIVATE "${CMAKE_SOURCE_DIR}/../engine/src/gba")
+add_test(NAME emulator_save COMMAND gsr_emulator_save_test)
+
 find_package(Python3 3.10 COMPONENTS Interpreter REQUIRED)
 # The public checkout has no Python tests; unittest calls finding none a failure.
 file(GLOB_RECURSE gsr_python_tests CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/test_*.py")
