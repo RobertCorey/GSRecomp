@@ -12,6 +12,8 @@
 #include <thread>
 
 #ifndef _WIN32
+#include <cerrno>
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -27,8 +29,31 @@ std::string read(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
+// Until it is so, for up to 10 s: a busy computer takes its time.
+template <class F> bool until(F so) {
+    for (int i = 0; i < 100 && !so(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    return so();
+}
 std::vector<std::uint8_t> bytes(const std::string& s) { return {s.begin(), s.end()}; }
 }  // namespace
+
+#ifndef _WIN32
+// Stands before the system's for the code under test: for this one file it fails once, just as another program writes the file.
+static std::string g_race;
+extern "C" int rename(const char* from, const char* to)
+#ifdef __GLIBC__
+    noexcept
+#endif
+{
+    if (!g_race.empty() && g_race == to) {
+        g_race.clear();
+        std::ofstream(to) << "theirs\n";
+        errno = EACCES;
+        return -1;
+    }
+    return renameat(AT_FDCWD, from, AT_FDCWD, to);
+}
+#endif
 
 int main(int argc, char** argv) {
     const std::string big(40 << 20, 'x');
@@ -78,7 +103,7 @@ int main(int argc, char** argv) {
     gba::wait_for_files();
     check(gba::waiting_text(way) == "Volume=1\n", "the next change would not start from settings that failed");
     fs::remove_all(way);
-    for (int i = 0; i < 40 && gba::waiting_text(way); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    until([&] { return !gba::waiting_text(way); });
     check(fs::is_regular_file(way) && read(way) == "Volume=1\n", "settings that failed are not tried again");
     check(!fs::exists(root / "blocked.ini.tmp"), "the recovery copy stays after the file is written");
 
@@ -127,9 +152,21 @@ int main(int argc, char** argv) {
         gba::write_settings_later(locked / "a.ini", "theirs, mine\n");
         gba::wait_for_files();
         writable(true);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1300));
-        check(read(locked / "a.ini") == "theirs, mine\n", "a new change is dropped because of what failed before it");
+        check(until([&] { return read(locked / "a.ini") == "theirs, mine\n"; }), "a new change is dropped because of what failed before it");
     }
+
+    // Another program writes the file at the moment ours fails: its text stays, and ours does not count as arrived.
+    const fs::path race = root / "race.ini";
+    std::ofstream(race) << "first\n";
+    g_race = race.string();
+    gba::write_settings_later(race, "first, mine\n");
+    gba::wait_for_files();
+    check(g_race.empty() && read(race) == "theirs\n", "the test's own failure did not happen");
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    check(read(race) == "theirs\n", "settings that failed replace what another program wrote at that moment");
+    check(!gba::settings_arrived(race), "settings that were dropped are called arrived");
+    gba::write_settings_later(race, "theirs, mine\n");
+    check(gba::settings_arrived(race) && read(race) == "theirs, mine\n", "after dropped settings the next ones do not arrive");
 #endif
 
     // A program that ends right after giving a file: this one once more.

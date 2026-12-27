@@ -11,6 +11,7 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <set>
 #include <system_error>
 #include <thread>
 
@@ -40,6 +41,7 @@ struct Writer {
     std::deque<std::shared_ptr<FileWrite>> queue;   // the first is being written
     struct Failed { std::shared_ptr<FileWrite> file; int tries; Held was; };
     std::map<std::filesystem::path, Failed> failed; // settings to be tried again
+    std::set<std::filesystem::path> dropped;        // settings given up, as the file changed meanwhile
     std::thread thread;
     bool stop = false;
 };
@@ -49,10 +51,12 @@ Writer& writer() {
     return *w;
 }
 
-// For settings it answers what the file holds if they could not be written.
+// For settings it answers what the file held before: what another program
+// writes while this fails is not what they started from.
 Held write(FileWrite& file) {
+    Held before = file.settings ? held(file.path) : Held{};
     file.ok = replace_file(file.path, file.bytes.data(), file.bytes.size(), &file.error);
-    return !file.ok && file.settings ? held(file.path) : Held{};
+    return before;
 }
 
 // Somebody else wrote the file since, or it was on a drive that is back: what
@@ -61,9 +65,10 @@ bool changed(const Held& was, const Held& now) {
     return was.there ? was.read && now.read && now.text != was.text : now.there;
 }
 
-// With the lock held, after a settings file was written or, if not, with what
-// the file then held. A newer version makes the failed one void.
+// With the lock held, after a settings file was written or not, and with what
+// it held before. A newer version makes the failed one void.
 void settings_written(Writer& w, const std::shared_ptr<FileWrite>& file, Held now) {
+    w.dropped.erase(file->path);
     if (file->ok) {
         w.failed.erase(file->path);
         return;
@@ -101,7 +106,7 @@ void try_failed(Writer& w, std::unique_lock<std::mutex>& lock, bool all) {
         else write(*file);
         lock.lock();
         w.queue.pop_front();
-        if (outdated) w.failed.erase(file->path);
+        if (outdated) w.failed.erase(file->path), w.dropped.insert(file->path);
         else settings_written(w, file, was);
         if (w.queue.empty()) w.idle.notify_all();
     }
@@ -149,6 +154,7 @@ void finish() {
         if (file->settings) settings_written(w, file, std::move(now));
     }
     w.failed.clear();
+    w.dropped.clear();
     w.idle.notify_all();
     w.stop = false;                                 // the next game in this program starts it again
 }
@@ -220,7 +226,8 @@ bool settings_arrived(const std::filesystem::path& path) {
     Writer& w = writer();
     std::unique_lock lock(w.mutex);
     w.idle.wait(lock, [&] { return w.queue.empty(); });
-    return w.failed.erase(path) == 0;
+    const bool failed = w.failed.erase(path) != 0, dropped = w.dropped.erase(path) != 0;
+    return !failed && !dropped;
 }
 
 }  // namespace gba
