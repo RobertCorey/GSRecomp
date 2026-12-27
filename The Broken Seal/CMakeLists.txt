@@ -116,8 +116,12 @@ add_test(NAME settings_file COMMAND gsr_settings_file_test)
 
 # Choosing the right, a wrong and a damaged ROM in the launcher. It needs SDL's headers and answers the Mac's file window by itself.
 if(APPLE)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(GSR_TEST_SDL2 REQUIRED IMPORTED_TARGET sdl2)
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(GSR_TEST_SDL2 QUIET IMPORTED_TARGET sdl2)
+    endif()
+endif()
+if(TARGET PkgConfig::GSR_TEST_SDL2)  # a release is built without it
     add_executable(gsr_choose_rom_test tests/cpp/choose_rom_test.cpp
         "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_replace.cpp")
     target_include_directories(gsr_choose_rom_test PRIVATE "${CMAKE_SOURCE_DIR}/../engine/src/gba")

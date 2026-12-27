@@ -3,12 +3,14 @@
 
 #include <cerrno>
 #include <cstdio>
-#include <fstream>
 #include <system_error>
 
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
 #  include <windows.h>
+#  include <io.h>
+#else
+#  include <unistd.h>
 #endif
 
 namespace gba {
@@ -30,14 +32,26 @@ bool replace_file(const fs::path& path, const void* data, std::size_t len,
     fs::path tmp = path;
     tmp += ".tmp";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+#ifdef _WIN32
+        std::FILE* f = _wfopen(tmp.c_str(), L"wb");
+#else
+        std::FILE* f = std::fopen(tmp.c_str(), "wb");
+#endif
         if (!f) {
             if (err) *err = "could not open for write " + tmp.string();
             return false;
         }
-        if (len) f.write(static_cast<const char*>(data), static_cast<std::streamsize>(len));
-        f.close();  // close() flushes; a late write error shows up here
-        if (!f) {
+        bool written = !len || std::fwrite(data, 1, len, f) == len;
+        written = std::fflush(f) == 0 && written;
+        // Without this a power cut after the rename can leave an empty file.
+#ifdef _WIN32
+        written = _commit(_fileno(f)) == 0 && written;
+#else
+        // Some file systems cannot do it and say so with EINVAL or ENOTSUP.
+        written = (fsync(fileno(f)) == 0 || errno == EINVAL || errno == ENOTSUP) && written;
+#endif
+        written = std::fclose(f) == 0 && written;  // a late write error shows up here
+        if (!written) {
             if (err) *err = "could not write " + tmp.string();
             fs::remove(tmp, ec);
             return false;
@@ -45,11 +59,17 @@ bool replace_file(const fs::path& path, const void* data, std::size_t len,
     }
 
 #ifdef _WIN32
-    const bool replaced =
-        MoveFileExW(tmp.wstring().c_str(), path.wstring().c_str(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    // A virus scanner or a sync program may have either file open for a moment.
+    DWORD error = 0;
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        if (attempt) Sleep(20);
+        error = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
+            ? 0 : GetLastError();
+        if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED) break;
+    }
+    const bool replaced = error == 0;
     const std::string why = replaced ? std::string()
-        : std::system_category().message(static_cast<int>(GetLastError()));
+        : std::system_category().message(static_cast<int>(error));
 #else
     const bool replaced = std::rename(tmp.c_str(), path.c_str()) == 0;
     const std::string why = replaced ? std::string()

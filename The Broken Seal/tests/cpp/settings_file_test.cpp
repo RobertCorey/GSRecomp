@@ -12,6 +12,7 @@
 #ifndef _WIN32
 #include <csignal>
 #include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -89,6 +90,12 @@ void run(const fs::path& root) {
         refused("blocked")();
         fs::remove(c.file.string() + ".tmp");
 #ifndef _WIN32
+        if (!c.before.empty() && geteuid() != 0) {              // there, but not to be read: what it says must not be lost
+            fs::permissions(c.file, fs::perms::none);
+            const bool said = !c.save();
+            fs::permissions(c.file, fs::perms::owner_read | fs::perms::owner_write);
+            check(said && read(c.file) == c.before, what + ", unreadable: the old file now says '" + read(c.file) + "'");
+        }
         std::signal(SIGXFSZ, SIG_IGN);
         rlimit was{};
         getrlimit(RLIMIT_FSIZE, &was);

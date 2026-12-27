@@ -84,10 +84,7 @@ inline bool save_launcher_audio_settings(const fs::path& root,
                                   const LauncherAudioSettings& settings) {
     const fs::path path = root / "local" / "launcher-settings.ini";
     std::vector<std::string> lines;
-    if (std::ifstream input(path); input) {
-        std::string line;
-        while (std::getline(input, line)) lines.push_back(line);
-    }
+    if (!gsr_collection::read_settings_file(path, lines)) return false;
 
     std::vector<std::string> kept;
     std::string section;

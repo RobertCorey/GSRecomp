@@ -266,7 +266,7 @@ def changed_keys(p):
 def odd_keys(p):
     """Keys that are easily lost: one that also stands for a savestate, one without a name, and # which begins a comment in the files."""
     p.file("keybinds.ini", "[player1]\na=F5\nb=Key 100\nselect=Key 240\nl=Keypad #\n")
-    p.file("config.ini", "[KeyMap]\nPause=#\nVolumeUp=Shift+#\nVolumeDown=K  # quieter\n")
+    p.file("config.ini", "[KeyMap]\nPause=#\nVolumeUp=Shift+#\nVolumeDown=K  # quieter\nWindowSmaller=J #\n")
     shutil.copy(p.dir + "/state.state1", p.dir + "/state.state4")
     h, wrong = p.start(), []
     h.key("LEFT", hold=0.6)
@@ -288,7 +288,7 @@ def odd_keys(p):
     h.key("F1", after=0.8)
     wrong += key(h, "UP", 0, "UP without a key")
     for name, want in (("keybinds.ini", ("a=F5", "select=Key 240", "l=Keypad #", "up=None", "down=Down")),
-                       ("config.ini", ("Pause=#", "VolumeUp=Shift+#", "VolumeDown=K", "WindowBigger=None"))):
+                       ("config.ini", ("Pause=#", "VolumeUp=Shift+#", "VolumeDown=K", "WindowSmaller=J", "WindowBigger=None"))):
         with open(os.path.join(p.dir, name)) as f:
             have = f.read().split("[player1_pad]")[0].split("[KeyMap.Pad]")[0].splitlines()
         wrong += [f"{name} no longer says {line}: {[x for x in have if x.startswith(line.split('=')[0] + '=')]}" for line in want if line not in have]

@@ -967,10 +967,12 @@ void ini_scan_section(const char* path, const char* section, Fn fn) {
         size_t kl = std::strlen(key);
         while (kl && (key[kl-1] == ' ' || key[kl-1] == '\t')) key[--kl] = '\0';
         while (*val == ' ' || *val == '\t') ++val;
-        // The rest of the line is a comment, but a '#' at its very end is the
-        // key of that name ("Pause=#", "a=Keypad #").
+        // The rest of the line is a comment, unless the '#' is a key's name:
+        // "Pause=#", "Pause=Shift+#", "a=Keypad #".
         char* hash = std::strchr(val, '#');
-        if (hash && hash[1]) *hash = '\0';
+        const bool key_name = hash && !hash[1] &&
+            (hash == val || hash[-1] == '+' || SDL_strcasecmp(val, "Keypad #") == 0);
+        if (hash && !key_name) *hash = '\0';
         size_t vl = std::strlen(val);
         while (vl && (val[vl-1] == ' ' || val[vl-1] == '\t')) val[--vl] = '\0';
         fn(key, val);

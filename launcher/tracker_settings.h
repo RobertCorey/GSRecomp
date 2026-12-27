@@ -52,14 +52,10 @@ inline void tracker_settings(TrackerSettings& settings, const std::filesystem::p
     if (!changed || !save) return;
     const auto path = directory / "game_options.ini";
     std::vector<std::string> lines;
-    {
-        std::ifstream input(path);
-        std::string line;
-        while (std::getline(input, line))
-            if (!tracker_option(line)) lines.push_back(line);
-    }
+    const bool readable = read_settings_file(path, lines);
+    std::erase_if(lines, [](const std::string& line) { return tracker_option(line) != nullptr; });
     for (const auto& option : kTrackerOptions)
         lines.push_back(std::string(option.key) + "=" + (settings.*option.value ? "1" : "0"));
-    if (!write_settings_file(path, lines)) error = "Could not save the tracker settings.";
+    if (!readable || !write_settings_file(path, lines)) error = "Could not save the tracker settings.";
 }
 } // namespace gsr_collection
