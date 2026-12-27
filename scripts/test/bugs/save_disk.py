@@ -1,5 +1,5 @@
-"""Both games: the saves folder is missing, goes away during play, cannot be written for a while, or the disk is full. The game goes on and
-says so; the old save stays whole; the new one is on the disk as soon as it can be."""
+"""Both games: the saves folder is missing, goes away during play, comes back during play, cannot be written for a while, or the disk is
+full. The game goes on and says so; the old save stays whole; the new one is on the disk as soon as it can be."""
 import os
 import shutil
 
@@ -38,11 +38,22 @@ def check(G, view, mark):
     if list(before) != [1]:
         return [f"the save to begin with is not there: {before}"]
 
+    def away(saves):                                        # for any user, on every system: a file stands in its place
+        os.rename(saves, saves + " away")
+        with open(saves, "w"):
+            pass
+
+    def back(saves):
+        os.remove(saves)
+        os.rename(saves + " away", saves)
+
     def begin(name, keys, frames, there=True, **more):
         saves = os.path.join(folder, name, "Saves")
         os.makedirs(saves if there else os.path.dirname(saves))
         if there:
             shutil.copy(old, saves + "/game.sav")
+        if there == "later":
+            away(saves)
         return saves + "/game.sav", alone.Alone(G.which, os.path.join(folder, name), saves + "/game.sav", state, keys, frames, **more)
 
     def on_disk(path):
@@ -69,18 +80,32 @@ def check(G, view, mark):
             expect(path, [5], "folder deleted during play")
     a.stop()
 
-    # Nothing can be written for a while: by any user, on every system, a file stands where the saves folder was.
+    # The folder with the save is not there at the start, like one on a drive that is not connected, and comes back during play. The game
+    # knows nothing of that save, so it is kept beside the new one, both of its files.
+    path, a = begin("later", twice, REST, there="later")
+    shutil.copy(old, os.path.dirname(path) + " away/game.sav4-9")   # any content does
+    if not a.until(lambda: a.text.count("could not create directory") > 2):
+        wrong.append("folder comes back: it does not say that it cannot save: " + a.text[-300:])
+    back(os.path.dirname(path))
+    if not a.until(lambda: 2 in on_disk(path) and 5 in on_disk(path)):
+        wrong.append("folder comes back: the saves do not come to the disk: " + a.text[-300:])
+    a.stop()
+    with open(old, "rb") as f:
+        first_save = f.read()
+    for name in ("game.sav", "game.sav4-9"):
+        kept = [n for n in os.listdir(os.path.dirname(path)) if n.startswith(name + ".found")]
+        if len(kept) != 1 or open(os.path.join(os.path.dirname(path), kept[0]), "rb").read() != first_save:
+            wrong.append(f"folder comes back: the {name} that was in it is not kept once: {kept}")
+
+    # Nothing can be written for a while.
     path, a = begin("blocked", once, REST)
     saves = os.path.dirname(path)
     if not a.until(lambda: "save_loaded" in a.text):        # else it starts without file 1
         wrong.append("blocked: it does not read the save: " + a.text[-300:])
-    os.rename(saves, saves + " away")
-    with open(saves, "w"):
-        pass
+    away(saves)
     if not a.until(lambda: a.text.count("could not create directory") > 2):
         wrong.append("blocked: it does not say that it cannot save: " + a.text[-300:])
-    os.remove(saves)
-    os.rename(saves + " away", saves)
+    back(saves)
     expect(path, [1], "blocked")
     if not a.until(lambda: 2 in on_disk(path)):
         wrong.append("blocked, then free again: the save does not come to the disk: " + a.text[-300:])

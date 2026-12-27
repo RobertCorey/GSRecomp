@@ -498,6 +498,8 @@ def choose_view(p, h, n, was):
 def paused_save(p):
     """The save cannot be written and the player pauses: it is tried again meanwhile, and is on the disk before the game goes on."""
     path, wrong = p.dir + "/game.sav", []
+    with open(path, "wb") as f:                             # an empty save, there from the start
+        f.write(b"\xff" * 0x10000)
     h = p.start()
     tried = lambda: h.log().count("could not replace")      # noqa: E731
     time.sleep(1.5)                                         # what loading the savestate had to write

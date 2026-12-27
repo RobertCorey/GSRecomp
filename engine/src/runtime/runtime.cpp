@@ -1575,6 +1575,33 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         gba::FileWriteRef cartridge, extension; // null: that file is not part of it
         bool cartridge_again = false, extension_again = false;
     } saving;
+    // Not there at the start, and not written since: one found there later, on
+    // a drive that was connected meanwhile, is a save this game never read.
+    struct SaveFile { std::string path; bool absent; };
+    SaveFile cartridge_file{args.save_path, false}, extension_file{gba::save_extension_path(args.save_path), false};
+    for (SaveFile* file : {&cartridge_file, &extension_file}) {
+        std::error_code ec;
+        file->absent = !std::filesystem::exists(file->path, ec);
+    }
+    // Keeps a copy of it before it is replaced. False when that fails.
+    const auto keep_found = [&](SaveFile& file) {
+        std::error_code ec;
+        if (!file.absent || !std::filesystem::exists(file.path, ec)) return true;
+        std::string kept = file.path + ".found.bak", error;
+        for (unsigned n = 1; std::filesystem::exists(kept, ec) && !ec; ++n)
+            kept = file.path + ".found-" + std::to_string(n) + ".bak";
+        std::vector<uint8_t> bytes;
+        if (ec || !read_file(file.path, &bytes, &error) ||
+            !gba::replace_file(kept, bytes.data(), bytes.size(), &error)) {
+            std::fprintf(stderr, "[gbarecomp:runtime] save: %s was not there at the start and cannot be copied, so it is not replaced: %s\n",
+                         file.path.c_str(), ec ? ec.message().c_str() : error.c_str());
+            return false;
+        }
+        std::fprintf(stderr, "[gbarecomp:runtime] save: %s was not there at the start; it is kept as %s\n",
+                     file.path.c_str(), kept.c_str());
+        file.absent = false;
+        return true;
+    };
     const auto unsaved = [&] {
         return bus.save().dirty() || bus.save().extension_dirty() ||
                saving.cartridge_again || saving.extension_again;
@@ -1596,11 +1623,11 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         };
         bool all_ok = true;
         if (saving.cartridge) {
-            if (arrived(saving.cartridge, "save")) save_keeper.cartridge_done(*saving.step);
+            if (arrived(saving.cartridge, "save")) save_keeper.cartridge_done(*saving.step), cartridge_file.absent = false;
             else { saving.cartridge_again = true; all_ok = false; }
         }
         if (saving.extension) {
-            if (arrived(saving.extension, "save_extension")) save_keeper.extension_done(*saving.step);
+            if (arrived(saving.extension, "save_extension")) save_keeper.extension_done(*saving.step), extension_file.absent = false;
             else { saving.extension_again = true; all_ok = false; }
         }
         saving.step.reset();
@@ -1623,6 +1650,10 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         const bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again);
         const bool extension = bus.save().extension_dirty() || saving.extension_again;
         if (!cartridge && !extension) return true;
+        if (!keep_found(cartridge_file) || !keep_found(extension_file)) {
+            g_save_write_failing.store(true);
+            return false;
+        }
         SaveKeeper::Step step = save_keeper.next(save_image(), how == Flush::Playing);
         // What the game writes from here on belongs to the next step.
         if (cartridge) {
