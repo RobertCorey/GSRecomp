@@ -68,9 +68,10 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Savestates
 - Label: stable
 - Rule: Loading one puts everything back as it was, also in a newly started game, with a menu or a question open, and after the view size
-  changed. A damaged one is refused and the game goes on.
-- Shown by: `game: savestate`, `game: savestate * x4`, `game: damaged savestate *`, `game: speed sign after load *`,
-  `tbs full: states: * x24`
+  changed. A damaged one is refused and the game goes on. The save files on the disk stay as they are until the player saves in the
+  game, and then only the file that is saved changes, as with the Autosave; a save that was under way never leaves half a file.
+- Shown by: `game: savestate`, `game: savestate * x4`, `game: savestate keeps files *`, `engine: save_merge`, `game: damaged savestate *`,
+  `game: speed sign after load *`, `tbs full: states: * x24`
 
 ### Sound
 - Label: stable
