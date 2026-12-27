@@ -529,6 +529,36 @@ def paused_save(p):
     return wrong
 
 
+def refused(p):
+    """A game that does not start tells the player why, and leaves the save as it is."""
+    wrong, save = [], p.dir + "/game.sav"
+
+    def tries(name, rom, says):
+        open(p.dir + "/log.txt", "w").close()
+        p.h = hands.play(p.which, game.EXE[p.which], rom, p.dir)
+        code, log = p.h.ended(20), p.h.log()
+        box = log[log.find("[box]"):] if "[box]" in log else ""
+        if code != 1 or not all(s in box for s in says):
+            wrong.append(f"{name}: exit code {code}, the player is told: {box[:300]!r}")
+        p.close()
+    os.symlink(p.dir + "/drive/far.sav", save)
+    tries("the save is a link to a drive that is not there", game.ROM[p.which], ("cannot start", "not there", save))
+    if not os.path.islink(save) or os.path.exists(p.dir + "/drive"):
+        wrong.append("the link to the save is replaced, or its folder made up")
+    os.remove(save)
+    with open(save, "wb") as f:
+        f.write(b"\xff" * 0x100000)
+    tries("a save that is too large", game.ROM[p.which], ("cannot start", "too large", save))
+    if os.path.getsize(save) != 0x100000:
+        wrong.append("the save that is too large is changed")
+    os.remove(save)
+    with open(game.ROM[p.which], "rb") as f, open(p.dir + "/half.gba", "wb") as half:
+        half.write(f.read(0x100000))
+    tries("half a ROM", p.dir + "/half.gba", ("cannot start", "ROM"))
+    os.remove(p.dir + "/half.gba")
+    return wrong
+
+
 def views(p):
     h, wrong, was, shapes = p.start(), [], 0, []
     for n in (1, 2, 0, 2, 1, 0):
@@ -967,7 +997,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, paused_save, views, menu, settings, save_editor, music_mod, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, paused_save, refused, views, menu, settings, save_editor, music_mod, pauses, quitting, steady)
 
 
 def one(case):

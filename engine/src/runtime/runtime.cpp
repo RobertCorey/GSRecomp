@@ -78,6 +78,7 @@ extern "C" unsigned long long g_cost_irq_handler_calls;
 #include <condition_variable>
 #include <functional>
 #include <cstdint>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -512,6 +513,22 @@ bool write_png(const std::string& path, const uint8_t* rgb,
 }
 
 namespace {
+
+// Why the game does not start: in the log, and before the player when they
+// expect a window. Otherwise it looks like a game that is broken.
+#if defined(__GNUC__)
+__attribute__((format(printf, 2, 3)))
+#endif
+void refuse_start(bool window, const char* format, ...) {
+    char text[4096];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    std::fprintf(stderr, "[gbarecomp:runtime] %s", text);
+    std::fflush(stderr);
+    if (window) HostWindow::tell_player("The game cannot start", text);
+}
 
 bool apply_toml_file(const std::filesystem::path& path, Args* args,
                      std::string* default_region, std::string* err) {
@@ -1108,8 +1125,10 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         spec.expected_crc32 = args.rom_crc32;
         auto r = resolve_asset(args.rom, spec, argv[0]);
         if (!r.ok) {
-            std::fprintf(stderr,
-                         "[gbarecomp:runtime] ROM resolution failed: %s\n",
+            // The window is decided on only below.
+            refuse_start(args.window || (!args.window_set && !args.steps_set && !args.frames_set &&
+                                         args.tcp_port <= 0 && HostWindow::is_available()),
+                         "ROM resolution failed: %s\n",
                          r.error.c_str());
             return 1;
         }
@@ -1140,33 +1159,36 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     gba::GbaBios bios;
     if (!args.no_bios &&
         !bios.load_from_file(args.bios, args.bios_sha1, &err)) {
-        std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+        refuse_start(args.window, "%s\n", err.c_str());
         return 1;
     }
 
     std::vector<uint8_t> rom;
     if (!read_file(args.rom, &rom, &err)) {
-        std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+        refuse_start(args.window, "%s\n", err.c_str());
         return 1;
     }
     if (rom.size() < 0xC0 || rom.size() > gba::kRomMaxSize) {
-        std::fprintf(stderr,
-                     "[gbarecomp:runtime] invalid ROM size: %zu bytes\n",
+        refuse_start(args.window,
+                     "invalid ROM size: %zu bytes\n",
                      rom.size());
         return 1;
     }
     std::string rom_sha1 = lower_ascii(gba::sha1(rom.data(), rom.size()).hex());
     if (rom_sha1 != lower_ascii(args.rom_sha1)) {
+        if (!any_rom_allowed()) {
+            refuse_start(args.window, "ROM SHA-1 mismatch: got %s expected %s\n",
+                         rom_sha1.c_str(), args.rom_sha1.c_str());
+            return 1;
+        }
         std::fprintf(stderr,
-                     "[gbarecomp:runtime] ROM SHA-1 mismatch: got %s expected %s%s\n",
-                     rom_sha1.c_str(), args.rom_sha1.c_str(),
-                     any_rom_allowed() ? " (ROM check off in the launcher: going on)" : "");
-        if (!any_rom_allowed()) return 1;
+                     "[gbarecomp:runtime] ROM SHA-1 mismatch: got %s expected %s (ROM check off in the launcher: going on)\n",
+                     rom_sha1.c_str(), args.rom_sha1.c_str());
     }
 
     gba::RomHeader header = gba::parse_rom(rom.data(), rom.size());
     if (!header.ok) {
-        std::fprintf(stderr, "[gbarecomp:runtime] invalid ROM header: %s\n",
+        refuse_start(args.window, "invalid ROM header: %s\n",
                      header.error.c_str());
         return 1;
     }
@@ -1386,7 +1408,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     }
     try { if (opts.rom_patch) opts.rom_patch(&rom); }
     catch (const std::exception& error) {
-        std::fprintf(stderr,"[gbarecomp:runtime] ROM data patch rejected: %s\n",error.what());
+        refuse_start(args.window,"ROM data patch rejected: %s\n",error.what());
         gbarecomp::overlay_loader_shutdown();
         runtime_shutdown();
         return 1;
@@ -1408,12 +1430,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             std::filesystem::exists(args.save_path, ec)) {
             std::vector<uint8_t> save_bytes;
             if (!read_file(args.save_path, &save_bytes, &err)) {
-                std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+                refuse_start(args.window, "%s\n", err.c_str());
                 return 1;
             }
             if (save_bytes.size() > bus.save().sram_size()) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] save file too large: %s "
+                refuse_start(args.window,
+                             "save file too large: %s "
                              "(%zu bytes, SRAM is %zu bytes)\n",
                              args.save_path.c_str(), save_bytes.size(),
                              bus.save().sram_size());
@@ -1421,8 +1443,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
             if (!bus.save().load_sram_bytes(save_bytes.data(),
                                             save_bytes.size())) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] failed to load SRAM save %s\n",
+                refuse_start(args.window,
+                             "failed to load SRAM save %s\n",
                              args.save_path.c_str());
                 return 1;
             }
@@ -1448,12 +1470,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             std::filesystem::exists(args.save_path, ec)) {
             std::vector<uint8_t> save_bytes;
             if (!read_file(args.save_path, &save_bytes, &err)) {
-                std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+                refuse_start(args.window, "%s\n", err.c_str());
                 return 1;
             }
             if (save_bytes.size() > bus.save().eeprom_size()) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] save file too large: %s "
+                refuse_start(args.window,
+                             "save file too large: %s "
                              "(%zu bytes, EEPROM is %zu bytes)\n",
                              args.save_path.c_str(), save_bytes.size(),
                              bus.save().eeprom_size());
@@ -1461,8 +1483,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
             if (!bus.save().load_eeprom_bytes(save_bytes.data(),
                                               save_bytes.size())) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] failed to load EEPROM save "
+                refuse_start(args.window,
+                             "failed to load EEPROM save "
                              "%s\n", args.save_path.c_str());
                 return 1;
             }
@@ -1495,12 +1517,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             std::filesystem::exists(args.save_path, ec)) {
             std::vector<uint8_t> save_bytes;
             if (!read_file(args.save_path, &save_bytes, &err)) {
-                std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+                refuse_start(args.window, "%s\n", err.c_str());
                 return 1;
             }
             if (save_bytes.size() > bus.save().flash_size()) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] save file too large: %s "
+                refuse_start(args.window,
+                             "save file too large: %s "
                              "(%zu bytes, flash is %zu bytes)\n",
                              args.save_path.c_str(), save_bytes.size(),
                              bus.save().flash_size());
@@ -1508,8 +1530,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
             if (!bus.save().load_flash_bytes(save_bytes.data(),
                                              save_bytes.size())) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] failed to load flash save "
+                refuse_start(args.window,
+                             "failed to load flash save "
                              "%s\n", args.save_path.c_str());
                 return 1;
             }
@@ -1529,12 +1551,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (std::filesystem::exists(ext_path, ext_ec)) {
             std::vector<uint8_t> ext_bytes;
             if (!read_file(ext_path, &ext_bytes, &err)) {
-                std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+                refuse_start(args.window, "%s\n", err.c_str());
                 return 1;
             }
             if (ext_bytes.size() > bus.save().extension_size()) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] save extension too large: %s "
+                refuse_start(args.window,
+                             "save extension too large: %s "
                              "(%zu bytes, limit is %zu bytes)\n",
                              ext_path.c_str(), ext_bytes.size(),
                              bus.save().extension_size());
@@ -1542,8 +1564,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
             if (!bus.save().load_extension_bytes(ext_bytes.data(),
                                                  ext_bytes.size())) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] failed to load save "
+                refuse_start(args.window,
+                             "failed to load save "
                              "extension %s\n", ext_path.c_str());
                 return 1;
             }
@@ -1557,7 +1579,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     // Playing without it would replace it by a new one once it is back.
     for (const std::string& path : {args.save_path, gba::save_extension_path(args.save_path)}) {
         if (args.save_path.empty() || !gba::out_of_reach(path)) continue;
-        std::fprintf(stderr, "[gbarecomp:runtime] the save %s is on a drive or in a folder that is not there\n", path.c_str());
+        refuse_start(args.window, "The save is on a drive or in a folder that is not there:\n%s\n"
+                     "Connect the drive or put the folder back, then start the game again.\n", path.c_str());
         return 1;
     }
     bus.io().set_ppu(&ppu);
@@ -3117,6 +3140,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                       args.screen.empty() ? nullptr : args.screen.c_str(),
                       args.linear_filter, resize_view_enabled,
                       bus.audio().stereo_audio_requested())) {
+            refuse_start(true, "The game's window could not be opened.\n");
             gbarecomp::overlay_loader_shutdown();
             runtime_shutdown();
             return 1;

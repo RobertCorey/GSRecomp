@@ -33,6 +33,7 @@
 #pragma weak SDL_JoystickSetVirtualButton
 #pragma weak SDL_NumJoysticks
 #pragma weak SDL_OpenAudioDevice
+#pragma weak SDL_ShowSimpleMessageBox
 #pragma weak SDL_RenderGetLogicalSize
 #pragma weak SDL_RenderGetScale
 #pragma weak SDL_RenderGetViewport
@@ -116,6 +117,14 @@ static SDL_AudioDeviceID open_audio(const char* device, int capture, const SDL_A
     return id;
 }
 SWAP(open_audio, SDL_OpenAudioDevice)
+
+// A message box would wait for the person at this Mac: a game's goes to its log (HANDS_BOX=log), as if closed at once.
+static int message_box(Uint32 flags, const char* title, const char* text, SDL_Window* above) {
+    if (!getenv("HANDS_BOX")) return SDL_ShowSimpleMessageBox(flags, title, text, above);
+    fprintf(stderr, "[box] %s: %s\n", title, text);
+    return 0;
+}
+SWAP(message_box, SDL_ShowSimpleMessageBox)
 
 // A slow disk: a new file takes this many ms to get into its place.
 static std::atomic<int> slow{0};

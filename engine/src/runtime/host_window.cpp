@@ -1109,6 +1109,10 @@ HostWindow::~HostWindow() {
 }
 
 bool HostWindow::is_available() { return true; }
+void HostWindow::tell_player(const char* title, const char* text) {
+    if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, nullptr) != 0)
+        std::fprintf(stderr, "host_window: no message box: %s\n", SDL_GetError());
+}
 
 // The Nvidia Shield's remote services (virtual-search, IPControl_UPnP_
 // RemoteService, shield-ask-remote) list themselves as game controllers ahead
@@ -4559,6 +4563,7 @@ void set_screen_veil(bool, bool) {}
 bool screen_veil_covered() { return true; }
 
 bool HostWindow::is_available() { return false; }
+void HostWindow::tell_player(const char*, const char*) {}
 
 bool HostWindow::open(int /*scale*/, int /*base_w*/, int /*base_h*/,
                       const char* /*title*/, const char* /*screen*/,
