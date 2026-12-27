@@ -3674,6 +3674,9 @@ HostWindow::Events HostWindow::pump() {
     uint32_t pump_event_max_type = 0;
     uint32_t pump_event_max_subtype = 0;
     SDL_Event e;
+#ifdef __ANDROID__
+    bool closing = false;
+#endif
     for (;;) {
         const uint64_t poll_start = pump_timing ? host_pump_now_ns() : 0;
         int has_event = 0;
@@ -3755,6 +3758,12 @@ HostWindow::Events HostWindow::pump() {
             reset_audio();
             if (!background) SDL_PauseAudioDevice(b->audio_dev, 0);
         }
+#ifdef __ANDROID__
+        // The game stands still in the background, and Android may end it there.
+        if (e.type == SDL_APP_WILLENTERBACKGROUND) runtime_write_save();
+        // Here, before the open menu or the quit question takes the event.
+        if (e.type == SDL_QUIT) ev.quit = closing = true;
+#endif
 
         // L2/R2 arrive as SDL_CONTROLLERAXISMOTION, never as a button event,
         // so turn a threshold crossing into a synthetic button press here,
@@ -3983,6 +3992,12 @@ HostWindow::Events HostWindow::pump() {
         ev.quit = true;
         b->cfg.request_quit = false;
     }
+#ifdef __ANDROID__
+    // Android is closing the window (SDLActivity.onDestroy) and waits for the
+    // game to end; nobody can see or answer the question.
+    if (closing) b->cfg.quit_confirmation = Confirmation::Closed;
+    else
+#endif
     if (ev.quit && game_option_get(kOptionConfirmQuit, 1) != 0) {
         if (b->cfg_ready) {
             // Quit from the Dock or taskbar while minimized or hidden: the
