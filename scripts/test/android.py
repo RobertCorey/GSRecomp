@@ -1,6 +1,6 @@
 """The same tests on Android, on an emulator or a phone on a cable: the code the app ships, built for it here.
 
-  run.py android game | play | prove | original ...     as without `android`; the game runs on Android, the test here
+  run.py android engine | game | play | prove ...       as without `android`; the engine and the game run on Android, the test here
   run.py android doctor                       what this computer has and still needs for it
   run.py android setup                        gets the build tools, the system image, SDL's source and the phone's compiler, and makes the emulator
   run.py android stop                         turns the emulator off
@@ -65,10 +65,14 @@ def sdl():
     return os.environ.get("GSR_ANDROID_SDL2_DIR") or os.path.join(FOLDER, SDL)
 
 
+def adb_program():
+    path = os.path.join(sdk(), "platform-tools", "adb")
+    return path if os.path.exists(path) else "adb"
+
+
 def adb(*args, **more):
     """Any adb command for the device in use. Raises when it fails."""
-    program = os.path.join(sdk(), "platform-tools", "adb")
-    r = subprocess.run([program if os.path.exists(program) else "adb", *args], capture_output=True, **more)
+    r = subprocess.run([adb_program(), *args], capture_output=True, **more)
     if r.returncode:
         raise build.Failed(f"adb {' '.join(args)[:120]}: {(r.stderr or r.stdout).decode(errors='replace').strip()[-400:]}")
     return r.stdout
@@ -141,7 +145,7 @@ def setup():
         if r.returncode:
             raise build.Unable("the emulator could not be made: " + r.stderr.decode(errors="replace")[-600:])
         path = os.path.expanduser(f"~/.android/avd/{NAME}.avd/config.ini")
-        own = {"hw.ramSize": "4096M", "hw.cpu.ncore": "6", "disk.dataPartition.size": "3G", "sdcard.size": "16M"}
+        own = {"hw.cpu.ncore": "6", "disk.dataPartition.size": "3G", "sdcard.size": "16M"}
         with open(path) as f:
             lines = [l for l in f if l.split("=")[0].strip() not in own]
         with open(path, "w") as f:
@@ -166,7 +170,7 @@ def up():
         os.makedirs(FOLDER, exist_ok=True)
         with open(os.path.join(FOLDER, "emulator.log"), "w") as log:
             subprocess.Popen([os.path.join(sdk(), "emulator", "emulator"), "-avd", NAME, "-port", str(PORT), "-no-window", "-no-audio",
-                              "-no-boot-anim", "-no-snapshot", "-gpu", "host" if build.MAC else "auto"],
+                              "-no-boot-anim", "-no-snapshot", "-memory", "4096", "-gpu", "host" if build.MAC else "auto"],
                              stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     end = time.time() + 240
     while time.time() < end:
@@ -195,6 +199,46 @@ def send(path, there):
     return there
 
 
+def compiler_there(include):
+    """What the game compiles with while it plays: the compiler, and this checkout's headers, as in the app."""
+    if not os.path.exists(TOOLCHAIN):
+        raise build.Unable("the phone's compiler is not there: run.py android setup")
+    old = shell(f"cat {THERE}/toolchain.tar.sha1 2>/dev/null; true")
+    send(TOOLCHAIN, f"{THERE}/toolchain.tar")
+    if shell(f"cat {THERE}/toolchain.tar.sha1") != old:
+        shell(f"cd {THERE} && rm -rf toolchain && tar xf toolchain.tar && : > toolchain.tar")
+    sys.path.insert(0, os.path.join(build.ROOT, "scripts"))
+    from stage_release_headers import HEADERS
+    shell(f"mkdir -p {include}")
+    adb("push", *(os.path.join(build.ROOT, "engine", h) for hs in HEADERS.values() for h in hs), include + "/")
+
+
+def engine():
+    """Builds the engine and its tests for Android. ctest then starts each through android_test.py. Returns the build folder."""
+    folder, makers = os.path.join(build.OUT, "tools-android"), ("gba_recompile", "gen_codegen_tests")
+    build.configure_tools()
+    build.tools("makers", *makers)
+    build.step("engine-android-configure", [
+        "cmake", "-S", build.GAME, "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DGSR_BUILD_LOCAL_RUNNER=OFF",
+        "-DGSR_BUILD_DESKTOP_TOOLS=ON", "-DGSR_ENABLE_LTO=OFF", *options(),
+        # The code for phones that shows the picture names functions that only a game's own library has. No test draws.
+        "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--unresolved-symbols=ignore-all",
+        f"-DCMAKE_CROSSCOMPILING_EMULATOR={sys.executable};{build.HERE}/android_test.py"])
+    # Two of its programs write code for the tests and cannot run here: this computer's take their place, and write the same.
+    build.step("makers-android", ["cmake", "--build", folder, "--parallel", build.JOBS, "--target", *makers])
+    for name in makers:
+        path = os.path.join(folder, "gbarecomp_build", name)
+        when = os.stat(path)
+        shutil.copy(os.path.join(build.TOOLS, "gbarecomp_build", name), path)
+        os.utime(path, ns=(when.st_atime_ns, when.st_mtime_ns))     # with another time, Ninja would make it again
+    shell(f"rm -rf {THERE}/engine; mkdir -p {THERE}/engine")
+    compiler_there(f"{THERE}/engine/include")
+    build.step("sdl-android", ["cmake", "--build", folder, "--parallel", build.JOBS, "--target", "SDL2"])
+    adb("push", glob.glob(ndk() + "/toolchains/llvm/prebuilt/*/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so")[0],
+        os.path.join(folder, "gbarecomp_build", "sdl2_build", "libSDL2.so"), f"{THERE}/engine/")
+    return folder
+
+
 def program(which, folder, rom):
     """Puts a built game on the device, and makes the program here that stands for it (android_game.py)."""
     exe, library, engine, base = (("GoldenSunRecomp", "libGoldenSunGame.so", "libgs_engine.so", "gbarecomp_build") if which == "tbs"
@@ -212,17 +256,7 @@ def program(which, folder, rom):
         subprocess.run([strip, "--strip-unneeded", "-o", small, path], check=True)
         send(small, f"{there}/{os.path.basename(path)}")
     shell(f"chmod 755 {there}/gsr_run")
-    # What the game compiles with while it plays: the compiler, and this checkout's headers, as in the app.
-    if not os.path.exists(TOOLCHAIN):
-        raise build.Unable("the phone's compiler is not there: run.py android setup")
-    old = shell(f"cat {THERE}/toolchain.tar.sha1 2>/dev/null; true")
-    send(TOOLCHAIN, f"{THERE}/toolchain.tar")
-    if shell(f"cat {THERE}/toolchain.tar.sha1") != old:
-        shell(f"cd {THERE} && rm -rf toolchain && tar xf toolchain.tar && : > toolchain.tar")
-    sys.path.insert(0, os.path.join(build.ROOT, "scripts"))
-    from stage_release_headers import HEADERS
-    shell(f"mkdir -p {there}/include")
-    adb("push", *(os.path.join(build.ROOT, "engine", h) for hs in HEADERS.values() for h in hs), f"{there}/include/")
+    compiler_there(f"{there}/include")
     with open(rom, "rb") as f:
         rom_there = send(rom, f"{THERE}/roms/{hashlib.sha1(f.read()).hexdigest()}.gba")
     path = os.path.join(folder, exe)
@@ -257,7 +291,7 @@ def doctor():
 
 def main(argv):
     import run
-    if not argv or argv[0] not in ("game", "full", "play", "prove", "diverge", "hunt", "fuzz", "original", "doctor", "setup", "stop", "clean"):
+    if not argv or argv[0] not in ("engine", "game", "full", "play", "prove", "diverge", "hunt", "fuzz", "original", "doctor", "setup", "stop", "clean"):
         print(__doc__)
         return 0 if argv and argv[0] in ("-h", "--help") else 3
     if build.WINDOWS:

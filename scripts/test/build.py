@@ -80,8 +80,8 @@ def configure_tools():
                              "-DGSR_BUILD_LOCAL_RUNNER=OFF", "-DGSR_BUILD_DESKTOP_TOOLS=ON", "-DGSR_ENABLE_LTO=OFF"])
 
 
-def tools(name, *targets):
-    step(name, ["cmake", "--build", TOOLS, "--parallel", JOBS, "--target", *targets])
+def tools(name, *targets, folder=TOOLS):
+    step(name, ["cmake", "--build", folder, "--parallel", JOBS, "--target", *targets])
 
 
 def fingerprint(first, *paths):

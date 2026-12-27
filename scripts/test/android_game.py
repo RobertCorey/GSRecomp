@@ -89,8 +89,7 @@ def play(serial, programs, library, rom, rom_there):
     words = [f"LD_LIBRARY_PATH={programs}", f"HOME={there}", f"TMPDIR={there}", *healing, *(f"{k}={away(v)}" for k, v in settings.items()),
              f"{programs}/gsr_run", f"{programs}/{library}", *map(away, args)]
     # Its standard input stays open as long as this program lives, however it ends; the game ends with it.
-    adb = os.path.join(android.sdk(), "platform-tools", "adb")
-    p = subprocess.Popen([adb if os.path.exists(adb) else "adb", "shell", "-T", f"cd {there} && exec env " + " ".join(map(shlex.quote, words))],
+    p = subprocess.Popen([android.adb_program(), "shell", "-T", f"cd {there} && exec env " + " ".join(map(shlex.quote, words))],
                          stdin=subprocess.PIPE)
     forwarded = None
     try:
