@@ -7,8 +7,9 @@
 // byte for byte (measured). Other emulators may write it differently:
 //   - A larger file (a 128 KiB chip, with data after it): the first 64 KiB is
 //     kept when nothing after it is a Golden Sun record.
-//   - A shorter file: it is padded with erased flash (0xFF), as the engine
-//     itself loads one (gba_save.cpp load_flash_bytes).
+//   - A shorter file: none of them writes one, so it was cut off, by a full
+//     disk or a broken copy. It is refused: what is left would come in
+//     without the files that are missing.
 //
 // The game a save belongs to comes from its own records:
 //   - The Broken Seal checksums each 0x1000-byte sector
@@ -48,8 +49,11 @@ inline int lost_age_records(const std::uint8_t* image) {
 // 1 The Lost Age, -1 (with `error`) when it is not a usable Golden Sun save.
 inline int flash_image(const std::vector<std::uint8_t>& file, std::vector<std::uint8_t>& image,
                        std::string& error) {
-    image.assign(kFlashBytes, 0xFF);
-    std::copy_n(file.begin(), std::min(file.size(), kFlashBytes), image.begin());
+    if (file.size() < kFlashBytes) {
+        error = "This file is too small for a Golden Sun save (64 KB). It may be cut off, or belong to another game.";
+        return -1;
+    }
+    image.assign(file.begin(), file.begin() + kFlashBytes);
     for (std::size_t at = kFlashBytes; at + 7 <= file.size(); at += 0x1000)
         if (gsr::save_files::present(file.data() + at)) {
             error = "This save holds more than one Golden Sun save area, so it is not clear which one to use.";
