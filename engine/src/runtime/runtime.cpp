@@ -925,6 +925,9 @@ std::atomic<int> g_requested_exit_code{-1};
 std::function<bool(bool extension, const std::vector<std::uint8_t>&,
                    const std::vector<std::uint8_t>&, std::string&)> g_update_save;
 std::atomic<bool> g_save_write_failing{false};
+#ifdef __ANDROID__
+std::function<void()> g_write_save;
+#endif
 bool update_save(bool extension, const std::vector<std::uint8_t>& expected,
                  const std::vector<std::uint8_t>& replacement, std::string& error) {
     if (g_update_save) return g_update_save(extension, expected, replacement, error);
@@ -959,6 +962,9 @@ bool update_extension_save(const std::vector<std::uint8_t>& expected,
     return update_save(true, expected, replacement, error);
 }
 bool save_write_failing() { return g_save_write_failing.load(); }
+#ifdef __ANDROID__
+void runtime_write_save() { if (g_write_save) g_write_save(); }
+#endif
 
 int run_game(int argc, char** argv, const RunOptions& opts) {
     // Game runners install this before entering run_game(). Clear it on every
@@ -1670,6 +1676,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     struct SaveEditorScope {
         ~SaveEditorScope() { g_update_save = {}; }
     } save_editor_scope;
+#ifdef __ANDROID__
+    g_write_save = [&] { flush_save(); };
+    struct WriteSaveScope {
+        ~WriteSaveScope() { g_write_save = {}; }
+    } write_save_scope;
+#endif
 
     set_active_bus(&bus);
     set_active_ppu(&ppu);
