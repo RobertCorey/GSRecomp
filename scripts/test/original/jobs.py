@@ -29,7 +29,7 @@ OWN = {"tla": {312}, "tbs": {190}}                         # the battle arenas: 
 GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
 FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "saves": 0, "sound": 300, "ship": 2500, "story": 2000, "recorded": 0}
 # A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
-SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189), ("saves", 6), ("sound", 2), ("sound", 1040)],
+SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189), ("saves", 6), ("sound", 2), ("sound", 81), ("sound", 1040)],
          "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400), ("saves", 44), ("ship", 9), ("sound", 2), ("sound", 1069)]}
 
 
@@ -334,15 +334,37 @@ def listen(pair, what, keys):
         return
     if abs(len(a) - len(b)) > 8:
         pair.found.append((pair.frames, f"{what}, samples of sound", [(1, 1, len(a), len(b))]))
-    # Mostly .99 and more. A beep of the square channels makes it less: the wave starts at another point of its period. So does
-    # noise, one long pattern that the recompiled game has upside down and 14 steps on. Neither can be heard: the pitches tell.
-    for at in range(0, min(len(a), len(b)) - 8192, 32768):
-        like, loud = alike(a[at:at + 8192], b[at:at + 8192])
-        if like < .6 and same_pitches(a[at:at + 8192], b[at:at + 8192]) > .9:
-            like = 1                                        # two runs of the original come out like this too
-        if like < .6 or not .85 < loud < 1.18:
-            pair.found.append((pair.frames, f"{what}, sound {at / 65536:.1f} s in, thousandths alike and loud",
-                               [(1, 1, round(1000 * like), 1000), (2, 2, round(1000 * loud), 1000)]))
+    if pair.broken:                                         # --broken: each of these must be noticed
+        missed = [name for name, change in FAULTS.items() if not unlike(change(a), b)]
+        if missed:
+            raise RuntimeError("did not notice a sound that is " + ", ".join(missed))
+        a = FAULTS["louder"](a)
+    for at, like, loud in unlike(a, b):
+        pair.found.append((pair.frames, f"{what}, sound {at / 65536:.1f} s in, thousandths alike and loud",
+                           [(1, 1, round(1000 * like), 1000), (2, 2, round(1000 * loud), 1000)]))
+
+
+def unlike(a, b):
+    """[(sample, how alike, how loud)] where a does not sound like b, looked at twice a second.
+    The waves are mostly .99 alike and more. A beep of the square channels makes it less: the wave starts at another point of its
+    period. So does noise, one long pattern that the recompiled game has upside down and 14 steps on. Neither can be heard, and the
+    pitches tell. They are coarse, so the waves must be alike at some moment at least: they never are in a sound a semitone too high.
+    The loudness counts always."""
+    rows = [(at, *alike(a[at:at + 8192], b[at:at + 8192])) for at in range(0, min(len(a), len(b)) - 8192, 32768)]
+    waves = any(like >= .6 for _, like, _ in rows)
+    return [(at, like, loud) for at, like, loud in rows if not .85 < loud < 1.18
+            or like < .6 and not (waves and same_pitches(a[at:at + 8192], b[at:at + 8192]) > .9)]
+
+
+def faster(v, by):
+    return array.array("h", (v[int(i * by) % len(v)] for i in range(len(v))))
+
+
+FAULTS = {"louder": lambda v: array.array("h", (max(-32768, min(32767, int(x * 1.3))) for x in v)),
+          "quieter": lambda v: array.array("h", (int(x * .75) for x in v)),
+          "silent": lambda v: array.array("h", bytes(2 * len(v))),
+          "a semitone too high": lambda v: faster(v, 2 ** (1 / 12)),
+          "at half speed": lambda v: faster(v, .5)}
 
 
 def story(pair, name, rng, frames):

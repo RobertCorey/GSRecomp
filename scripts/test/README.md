@@ -126,7 +126,8 @@ positions, random numbers. Without more words it is a short set of about two min
 goes through every room, everybody in it and every group of enemies, which takes hours. The original always starts from a savestate
 of the recompiled game, and does so again wherever one of them needs a refresh longer, so what the recompiled game does on
 purpose has to be left out: nine save files, its battle speed, its Hard Mode, the walking party leader. `--broken` shows that it
-notices: it takes one HP from somebody in the original.
+notices: it takes one HP from somebody in the original, changes the coins, and makes the sound too loud, too quiet, silent, too high
+and too slow.
 
 ## Why tests can be shared though ROMs cannot
 
