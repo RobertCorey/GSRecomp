@@ -375,6 +375,8 @@ def many(a, found):
     def worker():
         while time.time() < end - 60:
             with lock:
+                if sum(w.startswith("tool: ") for w in bad) > 20:      # nothing starts, or this file is wrong: do not go on for hours
+                    return
                 seed = next(seeds)
             which = sorted(found)[seed % len(found)]
             folder = f"{a.out}/{which}-{seed}{'-safe' if a.safe else ''}"
