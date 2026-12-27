@@ -233,7 +233,8 @@ def saves(pair, room, rng, frames):
         return
     if not all(files):
         raise RuntimeError("only one of them has saved")
-    # The yardstick is the original with its own file. What a place counts by itself goes on while a game continues.
+    # The yardstick is the original with its own file. What a place counts by itself goes on while a game continues: the words that
+    # move in the original. What moves in the recompiled game alone is a difference.
     size, read = KEPT[1] - KEPT[0], {}
     for program in (Original if tbs else OriginalLostAge, type(g)):
         for x in (o, g):
@@ -244,13 +245,14 @@ def saves(pair, room, rng, frames):
                 again.run(10)
                 later = again.read(KEPT[0], size)
             read[program, x] = have, {i for i in range(0, size, 4) if have[i:i + 4] != later[i:i + 4]} | {PLAY_TIME - KEPT[0]}
-    want, counts = next(iter(read.values()))
+    want = next(iter(read.values()))[0]
+    counts = set().union(*(moving for (program, _), (_, moving) in read.items() if program is not type(g)))
     coins = want[g.COINS - KEPT[0]:g.COINS - KEPT[0] + 4]
     if coins not in used.values() and not pair.broken:
         raise RuntimeError("the original's file has none of the coins that were saved")
-    for (program, x), (have, moving) in read.items():
+    for (program, x), (have, _) in read.items():
         d = [(KEPT[0] + i, KEPT[0] + i, *struct.unpack("<I", have[i:i + 4]), *struct.unpack("<I", want[i:i + 4]))
-             for i in range(0, size, 4) if have[i:i + 4] != want[i:i + 4] and i not in moving | counts]
+             for i in range(0, size, 4) if have[i:i + 4] != want[i:i + 4] and i not in counts]
         if d:
             pair.found.append((pair.frames, f"{room}, {program.__name__} from the file of {type(x).__name__}", d))
 
