@@ -182,7 +182,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Music mods
 - Label: beta
 - Rule: A recording plays where its song would and loops where it loops; without one the original's music plays.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `window: music mod`
 
 ### Other languages and romhacks
 - Label: beta

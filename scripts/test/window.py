@@ -5,11 +5,13 @@ there to the game is the real way. Windows open on your screen; leave them alone
 Bluetooth, very short controller taps, and how it sounds. --exe tests programs you have; else they are built."""
 import argparse
 import json
+import math
 import os
 import shutil
 import struct
 import sys
 import time
+import wave
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
@@ -669,7 +671,9 @@ def save_editor(p):
     def nut():
         h.click(500, 290)
         for k in "NUT":
-            h.key(k, after=0.1)
+            h.key(k, after=0.15)
+        h.do("move 74 374")
+        time.sleep(0.5)                                     # the list has become short
         h.click(74, 374)
     old, new, a, b = change("Give item", nut, (107, 340))
     given = list(set(bag(b)) - set(bag(a)))
@@ -698,6 +702,93 @@ def save_editor(p):
     h.key("LEFT", hold=0.6)
     if hero(h) == spot:
         wrong.append("the hero cannot walk afterwards")
+    return wrong
+
+
+def music_mod(p):
+    """Recordings (three tones, one after the other) in place of every song: heard alone, looping where loops.txt says, once where it says once,
+    at the music volume, standing still while the game is paused. Without a recording, or with the option off, the game's own music plays."""
+    tones, rate, wrong = (500, 700, 900), 44100, []         # each makes a whole number of waves in 0.1 s
+
+    def tone(f, seconds):
+        wave_ = [int(9000 * math.sin(2 * math.pi * f * i / rate)) for i in range(rate // 10)]
+        return struct.pack(f"<{len(wave_)}h", *wave_) * int(seconds * 10)
+
+    def folder(name, tracks, loops):
+        at = os.path.join(p.dir, name)
+        os.makedirs(at)
+        for t in tracks:
+            with wave.open(f"{at}/1-{t:02d} tones.wav", "wb") as w:
+                w.setparams((1, 2, rate, 0, "NONE", ""))
+                w.writeframes(b"".join(tone(f, 2) for f in tones))
+        with open(at + "/loops.txt", "w") as f:
+            f.write("".join(f"{t} {loops}\n" for t in tracks))
+        return at
+
+    def heard(h, seconds, begin):
+        """For each 0.1 s: the tone that makes up nearly all of the sound, else 0; and how loud it is."""
+        h.do("sound 1")
+        begin()
+        time.sleep(seconds)
+        freq = int(h.do(f"sound {p.dir}/sound"))
+        with open(p.dir + "/sound", "rb") as f:
+            data = f.read()
+        v, n, out = struct.unpack(f"<{len(data) // 2}h", data), freq // 10, []
+        for at in range(0, len(v) - n, n):
+            part, all_, best = v[at:at + n:4], 0, (0, 0)
+            all_ = sum(x * x for x in part) / len(part)
+            for f in tones:
+                k = 2 * math.pi * f * 4 / freq
+                a = sum(x * math.cos(k * i) for i, x in enumerate(part)) * 2 / len(part)
+                b = sum(x * math.sin(k * i) for i, x in enumerate(part)) * 2 / len(part)
+                best = max(best, ((a * a + b * b) / 2, f))
+            out.append((best[1] if all_ > 100 and best[0] > 0.9 * all_ else 0, math.sqrt(all_)))
+        return out
+
+    def runs(sound):
+        """[tone, tenths of a second], one for each stretch."""
+        out = []
+        for f, _ in sound:
+            if out and out[-1][0] == f:
+                out[-1][1] += 1
+            else:
+                out.append([f, 1])
+        return out
+
+    def begin(options, at):
+        p.close()
+        p.file("game_options.ini", "ConfirmQuit=0\n" + options)
+        return p.start(GBARECOMP_MUSIC_DIR=at)
+    everything = range(1, 55)
+    looping = folder("Looping", everything, f"{4 * rate} {2 * rate}")
+    h = begin("MusicMod=1\n", looping)
+    again = lambda: h.key("F2", after=0)                    # noqa: E731  loading starts the song anew
+    full = heard(h, 9, again)
+    got = [r for r in runs(full) if r[1] > 1]
+    print("  ", p.which, "looping:", got)
+    if len(got) < 2 or [f for f, _ in got[-2:]] != [500, 700] or not 18 <= got[-2][1] <= 21 or got[-1][1] < 55:
+        wrong.append(f"looping: should be 500 for 2 s and then 700 without a gap: {got}")
+    paused = heard(h, 2, lambda: h.key("P", mods=("SHIFT",), after=0))
+    if any(f for f, _ in paused[-10:]):
+        wrong.append("the recording goes on while the game is paused")
+    h.key("P", mods=("SHIFT",), after=0.5)
+    if {f for f, _ in heard(h, 1.5, lambda: None)} != {700}:
+        wrong.append("the recording does not go on after the pause")
+    h = begin("MusicMod=1\nMusicVolume=50\n", looping)
+    half = heard(h, 4, again)
+    loud = [max(v for f, v in x if f) if any(f for f, _ in x) else 0 for x in (full, half)]
+    if not 0.4 < loud[1] / (loud[0] or 1) < 0.6:
+        wrong.append(f"music volume 50: loudness {loud[1]:.0f}, at 100 it was {loud[0]:.0f}")
+    h = begin("MusicMod=1\n", folder("Once", everything, "once"))
+    got = [r for r in runs(heard(h, 9, again)) if r[1] > 1]
+    print("  ", p.which, "once:", got)
+    if [f for f, _ in got[-4:]] != [500, 700, 900, 0]:
+        wrong.append(f"once: should be 500, 700, 900 and then nothing: {got}")
+    for name, options, at in (("option off", "MusicMod=0\n", looping), ("no recording of this song", "MusicMod=1\n", folder("Other", [54], "once"))):
+        h = begin(options, at)
+        own = heard(h, 4, again)
+        if any(f for f, _ in own[10:]) or max(v for _, v in own[10:]) < 100:
+            wrong.append(f"{name}: the game's own music does not play")
     return wrong
 
 
@@ -842,7 +933,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, views, menu, settings, save_editor, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, views, menu, settings, save_editor, music_mod, pauses, quitting, steady)
 
 
 def one(case):
