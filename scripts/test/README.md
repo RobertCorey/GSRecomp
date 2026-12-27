@@ -29,6 +29,8 @@ different `--work` folders. It is still without a window, and `--jobs` should le
 **The other shortcuts.** `run.py shortcuts` (Linux) plays the same presses without the debug connection, in a window at normal speed, with
 a sound device, and with code compiled while playing, and compares the game's whole memory at the end; and it compares warping with
 walking in, and a fight with raised numbers with the same fight without. `--minutes 30 --seed 2` plays longer and otherwise.
+`window exact` gives every press at the very cycle it had over the debug connection: a press that comes a few lines of the picture sooner
+or later can lead a fight's menu elsewhere, and that is no fault.
 
 Times are from an 18-core Mac. `full` needs `--checkpoints DIR`, a folder of savestates and recorded presses. They hold game data and
 are not in this repository.

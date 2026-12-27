@@ -6,8 +6,12 @@ The tests play without a window, without sound, faster than a player and over a 
 out. From one savestate this plays: `debug` as the tests do; `plain` the same presses by the game's own replay, without the connection;
 then as a player has it, in a window at normal speed: `window`, `window sound` with a sound device that takes its time, and
 `window compile` and `window compiled`, which translate code while playing, with an empty folder for it and with a full one.
-At the end each has written its memory: with and without a window it must be the same, byte for byte. The debug connection stops
-some 68 lines of the picture earlier in the frame than the game's own replay writes its memory, so between those two only what the
+At the end each has written its memory: with and without a window it must be the same, byte for byte.
+
+The debug connection changes the buttons some 68 lines of the picture earlier in the frame than that replay. Where the game is slow
+it may read them in between, and then sees a press one of its frames earlier: a cursor stands elsewhere, and the play goes another
+way, as it would for a player who presses that much sooner. So `debug` is compared with `window exact`, a window in which every press
+comes at the very cycle it came at over the debug connection. The memory is written those lines later still, so there only what the
 game would save is compared: party, bags, coins, flags, the room and where the party stands.
 
 Two shortcuts change the game on purpose, so there the outcome is compared: `warp` against walking in through the door, and `strong`,
@@ -65,13 +69,15 @@ def split(dump):
 
 
 def debug(which, state, plan, view):
-    """As the tests play. Returns (memory, frame number at the start, frames, what happened on the way)."""
+    """As the tests play. Returns (memory, frame number at the start, frames, what happened on the way, complaints, and the steps
+    done before the start with the processor cycle of every change of buttons)."""
     seen = dict(rooms=set(), fights=0)
     with CLASSES[which](view) as g:
         g.load(state)
         first = g.c(cmd="frame")["frame"]
-        was = False
+        was, steps, at = False, g.c(cmd="counters")["steps"], []
         for n, keys in plan:
+            at.append(g.c(cmd="counters")["cycles_elapsed"])
             g.run(n, keys)
             now = g.battle()
             seen["fights"] += now and not was
@@ -80,11 +86,12 @@ def debug(which, state, plan, view):
         last = g.c(cmd="frame")["frame"]
         memory = {"work RAM": g.read(0x02000000, 0x40000), "fast RAM": g.read(0x03000000, 0x8000), "colours": g.read(0x05000000, 0x400),
                   "picture memory": g.read(0x06000000, 0x18000), "sprites": g.read(0x07000000, 0x400)}
-        return memory, first, last - first, f"{len(seen['rooms'])} rooms, {seen['fights']} fights", g.complaints()
+        return memory, first, last - first, f"{len(seen['rooms'])} rooms, {seen['fights']} fights", g.complaints(), (steps, at)
 
 
-def replay(which, state, plan, view, name, first, frames, window, heal=None, sound=False):
-    """The same presses by the game's own replay, without the debug connection."""
+def replay(which, state, plan, view, name, first, frames, window, heal=None, sound=False, exact=None):
+    """The same presses by the game's own replay, without the debug connection. With `exact`, what debug() returned last, each at
+    the same processor cycle; the game does that only in a window."""
     folder = os.path.join(WORK, f"{which} {name}")
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
@@ -93,8 +100,13 @@ def replay(which, state, plan, view, name, first, frames, window, heal=None, sou
     for n, keys in plan:
         rows.append(f"{at},0x{mask(keys):04X}\n")
         at += n
+    head, start = ["# gbarecomp-keyinput-v1\n"], ["--load-state", state]
+    if exact:                                               # the format of the game's bug reports, which brings its own savestate
+        shutil.copy(state, folder + "/start.st")
+        head = ["# gbarecomp-cycle-keyinput-v2\n", "# state=start.st\n", f"# start_dispatch={exact[0]}\n", f"# end_dispatch={1 << 62}\n"]
+        rows, start = ["0,0x03FF,0\n"] + [f"{at},0x{mask(keys):04X},0\n" for at, (_, keys) in zip(exact[1], plan)], []
     with open(folder + "/keys.txt", "w") as f:
-        f.writelines(["# gbarecomp-keyinput-v1\n", *rows])
+        f.writelines(head + rows)
     e = {k: v for k, v in os.environ.items() if not k.startswith(("GBARECOMP_", "GSR_"))}
     e.update(PLAYER, GBARECOMP_INPUT_REPLAY=folder + "/keys.txt", GBARECOMP_MEM_DUMP=f"{first + frames + 1}:{folder}/memory", GBARECOMP_LOG_DIR=folder,
              GBARECOMP_CONTROLS_DIR=folder, GBARECOMP_STATE_BASE=folder + "/state", GBARECOMP_HEAL_CACHE=heal or folder + "/heal")
@@ -104,10 +116,10 @@ def replay(which, state, plan, view, name, first, frames, window, heal=None, sou
         e.update(SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE=os.devnull)
     w, h = view.split("x")
     exe = game.EXE[which]
-    start = time.time()
+    began = time.time()
     with open(folder + "/log.txt", "w") as log:
         p = subprocess.Popen([os.path.join(folder, os.path.basename(exe)), "--window" if window else "--no-window", "--rom", game.ROM[which],
-                              "--save-path", folder + "/game.sav", "--load-state", state, "--view-width", w, "--view-height", h, "--frames", str(frames + 5)],
+                              "--save-path", folder + "/game.sav", *start, "--view-width", w, "--view-height", h, "--frames", str(frames + 5)],
                              cwd=folder, env=e, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, executable=exe)
         game.running.add(p)
         try:
@@ -117,7 +129,7 @@ def replay(which, state, plan, view, name, first, frames, window, heal=None, sou
             p.wait()
             code = "it did not end"
         game.running.discard(p)
-    seconds = time.time() - start
+    seconds = time.time() - began
     with open(folder + "/log.txt", errors="replace") as f:
         log = f.read()
     if code != 0 or not os.path.exists(folder + "/memory"):
@@ -142,7 +154,7 @@ def differs(a, b):
     return out
 
 
-VARIANTS = (("plain", dict(window=False)), ("window", dict(window=True)), ("window sound", dict(window=True, sound=True)),
+VARIANTS = (("plain", dict(window=False)), ("window exact", dict(window=True, exact=True)), ("window", dict(window=True)), ("window sound", dict(window=True, sound=True)),
             ("window compile", dict(window=True, heal=True)), ("window compiled", dict(window=True, heal=True)))
 
 
@@ -154,7 +166,7 @@ def one(which, view, seed, minutes, only):
         g.run(60)
         g.store(state)
     plan = presses(seed, int(minutes * 60 / game.FRAME))
-    base, first, frames, seen, wrong = debug(which, state, plan, view)
+    base, first, frames, seen, wrong, exact = debug(which, state, plan, view)
     print(f"{title}: {frames} frames, {frames * game.FRAME / 60:.1f} minutes of play at {view}, seed {seed}: {seen}", flush=True)
     rows.append(dict(name="debug", wrong=wrong, frames=frames))
     again = debug(which, state, plan, view)[0]
@@ -164,12 +176,14 @@ def one(which, view, seed, minutes, only):
     shutil.rmtree(heal, ignore_errors=True)
     def go(variant, against):
         name, how = variant
-        how = dict(how, **({"heal": heal} if how.get("heal") else {}))
+        how = dict(how, **{k: v for k, v in (("heal", heal), ("exact", exact)) if how.get(k)})
         memory = None
         try:
             memory, seconds, log = replay(which, state, plan, view, name, first, frames, **how)
-            row = dict(name=name, wrong=differs(against, memory) if against else differs(kept(base), kept(memory)), frames=frames,
+            row = dict(name=name, wrong=differs(kept(base), kept(memory)) if how.get("exact") else differs(against, memory) if against else [], frames=frames,
                        seconds=seconds, a_second=frames / seconds)
+            if not against and not how.get("exact"):
+                row["reference"] = True                     # what the windows are compared with; by itself it shows nothing
             row["compiled files"] = sum(len(f) for _, _, f in os.walk(heal)) if how.get("heal") else 0
         except RuntimeError as e:
             row = dict(name=name, wrong=[str(e)], frames=0)
@@ -251,7 +265,7 @@ def say(row):
     more = f", {row['a_second']:.1f} frames a second" if row.get("a_second") else ""
     more += f", {row['pixels']} pixels differ" if row.get("pixels") else ""
     more += f", {row['compiled files']} compiled files" if row.get("compiled files") else ""
-    print(f"{'DIFFER' if row['wrong'] else 'same  '} {row['name']}{more}" + "".join(f"\n       {w}" for w in row["wrong"][:6]), flush=True)
+    print(f"{'DIFFER' if row['wrong'] else 'played' if row.get('reference') else 'same  '} {row['name']}{more}" + "".join(f"\n       {w}" for w in row["wrong"][:6]), flush=True)
 
 
 def main(argv):
@@ -291,6 +305,6 @@ def main(argv):
     report = os.path.join(WORK, f"shortcuts-{a.view}-{a.seed}-{a.minutes:g}.json")
     with open(report, "w") as f:
         json.dump(dict(run.about(found), minutes=a.minutes, rows=rows), f, indent=1)
-    bad = [r for r in rows if r["wrong"]]
+    bad, rows = [r for r in rows if r["wrong"]], [r for r in rows if r["wrong"] or not r.get("reference")]
     print(f"{len(rows) - len(bad)} of {len(rows)} the same" + (f", {len(bad)} differ" if bad else "") + f". Report: {report}")
     return int(bool(bad))
