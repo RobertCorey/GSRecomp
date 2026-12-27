@@ -5,11 +5,13 @@ there to the game is the real way. Windows open on your screen; leave them alone
 Bluetooth, very short controller taps, and how it sounds. --exe tests programs you have; else they are built."""
 import argparse
 import json
+import math
 import os
 import shutil
 import struct
 import sys
 import time
+import wave
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
@@ -266,7 +268,7 @@ def changed_keys(p):
 def odd_keys(p):
     """Keys that are easily lost: one that also stands for a savestate, one without a name, and # which begins a comment in the files."""
     p.file("keybinds.ini", "[player1]\na=F5\nb=Key 100\nselect=Key 240\nl=Keypad #\n")
-    p.file("config.ini", "[KeyMap]\nPause=#\nVolumeUp=Shift+#\nVolumeDown=K  # quieter\nWindowSmaller=J #\n")
+    p.file("config.ini", "[KeyMap]\nPause=#\nVolumeUp=Shift+#\nVolumeDown=K  # quieter\nWindowSmaller=J #\nRewind=Shift+Key 240\n")
     shutil.copy(p.dir + "/state.state1", p.dir + "/state.state4")
     h, wrong = p.start(), []
     h.key("LEFT", hold=0.6)
@@ -288,7 +290,7 @@ def odd_keys(p):
     h.key("F1", after=0.8)
     wrong += key(h, "UP", 0, "UP without a key")
     for name, want in (("keybinds.ini", ("a=F5", "select=Key 240", "l=Keypad #", "up=None", "down=Down")),
-                       ("config.ini", ("Pause=#", "VolumeUp=Shift+#", "VolumeDown=K", "WindowSmaller=J", "WindowBigger=None"))):
+                       ("config.ini", ("Pause=#", "VolumeUp=Shift+#", "VolumeDown=K", "WindowSmaller=J", "Rewind=Shift+Key 240", "WindowBigger=None"))):
         with open(os.path.join(p.dir, name)) as f:
             have = f.read().split("[player1_pad]")[0].split("[KeyMap.Pad]")[0].splitlines()
         wrong += [f"{name} no longer says {line}: {[x for x in have if x.startswith(line.split('=')[0] + '=')]}" for line in want if line not in have]
@@ -372,6 +374,54 @@ def sizes(p):
     return wrong + key(h, "C", 512, "a key after resizing") + pace(h)
 
 
+def slow_disk(p):
+    """Every file takes 1.5 s to be written: picture and sound go on meanwhile, the newest savestate and setting count, and quitting waits for them."""
+    p.file("game_options.ini", "ConfirmQuit=0\n")
+    p.file("config.ini", "[KeyMap]\nVolumeDown=K\n")
+    h, wrong, slot = p.start(), [], os.path.join(p.dir, "state.state4")
+    h.do("slow 1500")
+
+    def save(walk):
+        h.key(walk, hold=0.5, after=0.3)
+        spot = hero(h)
+        h.frames()
+        h.key("F5", mods=("SHIFT",), after=0.7)
+        gap = h.frames()[2] * 1000
+        if gap > 120:
+            wrong.append(f"the picture stands still for {gap:.0f} ms while a savestate is written")
+        return spot
+    first = save("LEFT")
+    if os.path.exists(slot):
+        wrong.append("the disk is not slow, so this shows nothing")
+    second = save("RIGHT")
+    if first == second:
+        wrong.append("the hero did not move between the two savestates")
+    h.key("LEFT", hold=0.5)
+    h.key("F5", after=4)
+    if hero(h) != second:
+        wrong.append(f"loading at once brings the hero to {hero(h)}, not to {second}")
+    h.frames()
+    for _ in range(3):
+        h.key("K", after=0.3)           # volume: settings, one after the other
+    gap = h.frames()[2] * 1000
+    if gap > 120:
+        wrong.append(f"the picture stands still for {gap:.0f} ms while settings are written")
+    third = save("LEFT")
+    h.do("quit")
+    if h.ended(20) != 0:
+        wrong.append(f"quitting gives exit code {h.ended(0)}")
+    p.close()
+    with open(p.dir + "/config.ini") as f:
+        text = f.read()
+    if "Volume=" not in text:
+        wrong.append("the volume chosen is not in config.ini: " + text[:200])
+    h = p.start()
+    h.key("F5", after=1)
+    if hero(h) != third:
+        wrong.append(f"the savestate made just before quitting has the hero at {hero(h)}, not at {third}")
+    return wrong
+
+
 def next_start(p):
     """The size and the full screen chosen are there again at the next start; a size that no screen has room for does no harm."""
     wrong = []
@@ -417,7 +467,7 @@ def next_start(p):
         w = h.window()
         p.look()
         print("  ", p.which, "WindowScale=" + bad, w)
-        if not w["shown"] or w["w"] < 240 or w["h"] < 160:
+        if not w["shown"] or w["w"] < 240 or w["h"] < 160 or w["x"] < 0:  # x: wider than the screen
             wrong.append(f"WindowScale={bad}: the window is {w['w']}x{w['h']}")
         wrong += key(h, "C", 512, f"a key with WindowScale={bad}")
         p.close()
@@ -443,6 +493,70 @@ def choose_view(p, h, n, was):
         h.key("DOWN" if n > was else "UP", after=0.15)
     h.key("RETURN", after=0.6)
     h.key("F1", after=0.8)
+
+
+def paused_save(p):
+    """The save cannot be written and the player pauses: it is tried again meanwhile, and is on the disk before the game goes on."""
+    path, wrong = p.dir + "/game.sav", []
+    with open(path, "wb") as f:                             # an empty save, there from the start
+        f.write(b"\xff" * 0x10000)
+    h = p.start()
+    tried = lambda: h.log().count("could not replace")      # noqa: E731
+    time.sleep(1.5)                                         # what loading the savestate had to write
+    if os.path.exists(path):
+        os.remove(path)
+    os.makedirs(path + "/in the way")
+    for k in ("RETURN", "X"):                               # Save, the first empty file
+        h.key(k, after=1.2)
+    h.key("X", after=4)
+    if not h.until(tried, 5):
+        return ["it does not say that it cannot save, so this shows nothing"]
+    h.key("P", mods=("SHIFT",), after=0.5)
+    c, n = h.cycles(), tried()
+    if not h.until(lambda: tried() >= n + 2, 6):
+        wrong.append("a save that failed is not tried again while the game is paused")
+    shutil.rmtree(path)
+    if not h.until(lambda: os.path.isfile(path), 4):
+        wrong.append("the save can be written again, but is not while the game is paused")
+    if h.cycles() != c:
+        wrong.append("the game is not paused, so this shows nothing")
+    time.sleep(0.5)
+    if os.path.exists(path + ".tmp"):
+        wrong.append("the recovery copy stays after the save is written")
+    h.key("P", mods=("SHIFT",), after=0.5)
+    if h.cycles() == c:
+        wrong.append("the game does not go on")
+    return wrong
+
+
+def refused(p):
+    """A game that does not start tells the player why, and leaves the save as it is."""
+    wrong, save = [], p.dir + "/game.sav"
+
+    def tries(name, rom, says):
+        open(p.dir + "/log.txt", "w").close()
+        p.h = hands.play(p.which, game.EXE[p.which], rom, p.dir)
+        code, log = p.h.ended(20), p.h.log()
+        box = log[log.find("[box]"):] if "[box]" in log else ""
+        if code != 1 or not all(s in box for s in says):
+            wrong.append(f"{name}: exit code {code}, the player is told: {box[:300]!r}")
+        p.close()
+    os.symlink(p.dir + "/drive/far.sav", save)
+    tries("the save is a link to a drive that is not there", game.ROM[p.which], ("cannot start", "not there", save))
+    if not os.path.islink(save) or os.path.exists(p.dir + "/drive"):
+        wrong.append("the link to the save is replaced, or its folder made up")
+    os.remove(save)
+    with open(save, "wb") as f:
+        f.write(b"\xff" * 0x100000)
+    tries("a save that is too large", game.ROM[p.which], ("cannot start", "too large", save))
+    if os.path.getsize(save) != 0x100000:
+        wrong.append("the save that is too large is changed")
+    os.remove(save)
+    with open(game.ROM[p.which], "rb") as f, open(p.dir + "/half.gba", "wb") as half:
+        half.write(f.read(0x100000))
+    tries("half a ROM", p.dir + "/half.gba", ("cannot start", "ROM"))
+    os.remove(p.dir + "/half.gba")
+    return wrong
 
 
 def views(p):
@@ -559,6 +673,186 @@ def settings(p):
     for name, tabs, down, _ in PAGES:
         if page(h, tabs, down) != chosen[name]:
             wrong.append(f"{name}: not the same after a restart, see picture {p.n}")
+    return wrong
+
+
+def save_editor(p):
+    """F1 > Cheats > Save editor: coins, a level, items and a Djinni. Each button changes what it names, and no other hero, coin or story flag."""
+    at = FACTS[p.which]
+    size, records = 0x14C, at.UNITS
+
+    def now():
+        return dict(coins=h.u32(0x02000250), flags=h.read(0x02000040, 0x200), heroes=[h.read(records + i * size, size) for i in range(8)])
+
+    def bag(r):
+        return [w for w in struct.unpack("<15H", r[0xD8:0xD8 + 30]) if w]
+
+    def djinn(r):
+        return [r[0xF8 + 4 * e:0xFC + 4 * e] for e in range(4)], list(r[0x118:0x11C])
+
+    def page(down):
+        h.do("move 700 540")
+        h.do("wheel 40")
+        time.sleep(0.2)
+        h.do(f"wheel {-down}")
+        time.sleep(0.4)
+
+    def change(what, *clicks, may=()):
+        """The hero's record before and after, once nothing but `may` and the hero has changed."""
+        old = now()
+        for c in clicks:
+            c() if callable(c) else h.click(*c)
+        time.sleep(0.4)
+        new = now()
+        p.look()
+        for part in ("coins", "flags"):
+            if part not in may and new[part] != old[part]:
+                wrong.append(f"{what} also changes the {part}")
+        if new["heroes"][:me] + new["heroes"][me + 1:] != old["heroes"][:me] + old["heroes"][me + 1:]:
+            wrong.append(f"{what} also changes another hero")
+        if new == old:
+            wrong.append(f"{what}: nothing changes")
+        return old, new, old["heroes"][me], new["heroes"][me]
+
+    def first():
+        h.key("DOWN")
+        h.key("UP")
+        h.key("RETURN", after=0.4)
+    h, wrong, me = p.start(), [], 0 if p.which == "tbs" else 4         # Isaac, Felix
+    h.do("size 1080 720")
+    time.sleep(0.4)
+    h.key("F1", after=0.8)
+    h.click(912, 130)
+    page(6)
+    old, new, a, b = change("Set coins", (855, 215), (945, 215), may=("coins",))
+    if new["coins"] != old["coins"] + 100 or a != b:
+        wrong.append(f"Set coins: {old['coins']} became {new['coins']}")
+    old, new, a, b = change("Raise level", (838, 363), (936, 363))
+    if b[15] != a[15] + 1 or bag(a) != bag(b) or djinn(a) != djinn(b) or a[:15] != b[:15] or b[0x124:0x128][::-1] <= a[0x124:0x128][::-1]:
+        wrong.append(f"Raise level: level {a[15]} became {b[15]}; changed in the hero's record: {[hex(i) for i in range(size) if a[i] != b[i]]}")
+    page(40)
+
+    def nut():
+        h.click(500, 290)
+        for k in "NUT":
+            h.key(k, after=0.15)
+        h.do("move 74 374")
+        time.sleep(0.5)                                     # the list has become short
+        h.click(74, 374)
+    old, new, a, b = change("Give item", nut, (107, 340))
+    given = list(set(bag(b)) - set(bag(a)))
+    if len(given) != 1 or [w for w in bag(b) if w not in given] != bag(a) or djinn(a) != djinn(b):
+        wrong.append(f"Give item: the bag was {bag(a)} and is {bag(b)}")
+    page(40)                                                # its row is the last one now
+    old, new, a, b = change("Remove item", (95, 233))
+    if bag(b) != [w for w in bag(a) if w not in given]:
+        wrong.append(f"Remove item: the bag was {bag(a)} and is {bag(b)}")
+    page(40)
+    old, new, whole, b = change("Remove Djinni", (95, 429), may=("flags",))
+    if sum(djinn(b)[1]) != sum(djinn(whole)[1]) - 1 or bag(b) != bag(whole):
+        wrong.append(f"Remove Djinni: {djinn(whole)} became {djinn(b)}")
+    flags, bits = old["flags"], lambda f: int.from_bytes(f, "little")
+    if (bits(flags) ^ bits(new["flags"])).bit_count() != 1 or bits(new["flags"]) > bits(flags):
+        wrong.append("Remove Djinni: the Djinni cannot be found again, or another story flag changes")
+    page(40)
+    old, new, a, b = change("Give Djinni", (500, 470), first, (114, 520), may=("flags",))
+    if sum(djinn(b)[1]) != sum(djinn(whole)[1]):
+        wrong.append(f"Give Djinni: {djinn(a)} became {djinn(b)}")
+    if p.which == "tbs" and (new["flags"] != flags or djinn(b) != djinn(whole)):   # the first in the list is the one taken away
+        diff = [(i * 8 + b, x >> b & 1) for i, (x, y) in enumerate(zip(flags, new["flags"])) for b in range(8) if (x ^ y) >> b & 1]
+        wrong.append(f"A Djinni taken away and given back is not as before: {djinn(whole)}, now {djinn(b)}; story flags {diff}")
+    h.key("F1", after=0.8)
+    spot = hero(h)
+    h.key("LEFT", hold=0.6)
+    if hero(h) == spot:
+        wrong.append("the hero cannot walk afterwards")
+    return wrong
+
+
+def music_mod(p):
+    """Recordings (three tones, one after the other) in place of every song: heard alone, looping where loops.txt says, once where it says once,
+    at the music volume, standing still while the game is paused. Without a recording, or with the option off, the game's own music plays."""
+    tones, rate, wrong = (500, 700, 900), 44100, []         # each makes a whole number of waves in 0.1 s
+
+    def tone(f, seconds):
+        wave_ = [int(9000 * math.sin(2 * math.pi * f * i / rate)) for i in range(rate // 10)]
+        return struct.pack(f"<{len(wave_)}h", *wave_) * int(seconds * 10)
+
+    def folder(name, tracks, loops):
+        at = os.path.join(p.dir, name)
+        os.makedirs(at)
+        for t in tracks:
+            with wave.open(f"{at}/1-{t:02d} tones.wav", "wb") as w:
+                w.setparams((1, 2, rate, 0, "NONE", ""))
+                w.writeframes(b"".join(tone(f, 2) for f in tones))
+        with open(at + "/loops.txt", "w") as f:
+            f.write("".join(f"{t} {loops}\n" for t in tracks))
+        return at
+
+    def heard(h, seconds, begin):
+        """For each 0.1 s: the tone that makes up nearly all of the sound, else 0; and how loud it is."""
+        h.do("sound 1")
+        begin()
+        time.sleep(seconds)
+        freq = int(h.do(f"sound {p.dir}/sound"))
+        with open(p.dir + "/sound", "rb") as f:
+            data = f.read()
+        v, n, out = struct.unpack(f"<{len(data) // 2}h", data), freq // 10, []
+        for at in range(0, len(v) - n, n):
+            part, all_, best = v[at:at + n:4], 0, (0, 0)
+            all_ = sum(x * x for x in part) / len(part)
+            for f in tones:
+                k = 2 * math.pi * f * 4 / freq
+                a = sum(x * math.cos(k * i) for i, x in enumerate(part)) * 2 / len(part)
+                b = sum(x * math.sin(k * i) for i, x in enumerate(part)) * 2 / len(part)
+                best = max(best, ((a * a + b * b) / 2, f))
+            out.append((best[1] if all_ > 100 and best[0] > 0.9 * all_ else 0, math.sqrt(all_)))
+        return out
+
+    def runs(sound):
+        """[tone, tenths of a second], one for each stretch."""
+        out = []
+        for f, _ in sound:
+            if out and out[-1][0] == f:
+                out[-1][1] += 1
+            else:
+                out.append([f, 1])
+        return out
+
+    def begin(options, at):
+        p.close()
+        p.file("game_options.ini", "ConfirmQuit=0\n" + options)
+        return p.start(GBARECOMP_MUSIC_DIR=at)
+    everything = range(1, 55)
+    looping = folder("Looping", everything, f"{4 * rate} {2 * rate}")
+    h = begin("MusicMod=1\n", looping)
+    again = lambda: h.key("F2", after=0)                    # noqa: E731  loading starts the song anew
+    full = heard(h, 9, again)
+    got = [r for r in runs(full) if r[1] > 1]
+    print("  ", p.which, "looping:", got)
+    if len(got) < 2 or [f for f, _ in got[-2:]] != [500, 700] or not 18 <= got[-2][1] <= 21 or got[-1][1] < 55:
+        wrong.append(f"looping: should be 500 for 2 s and then 700 without a gap: {got}")
+    paused = heard(h, 2, lambda: h.key("P", mods=("SHIFT",), after=0))
+    if any(f for f, _ in paused[-10:]):
+        wrong.append("the recording goes on while the game is paused")
+    h.key("P", mods=("SHIFT",), after=0.5)
+    if {f for f, _ in heard(h, 1.5, lambda: None)} != {700}:
+        wrong.append("the recording does not go on after the pause")
+    h = begin("MusicMod=1\nMusicVolume=50\n", looping)
+    half = heard(h, 4, again)
+    loud = [max(v for f, v in x if f) if any(f for f, _ in x) else 0 for x in (full, half)]
+    if not 0.4 < loud[1] / (loud[0] or 1) < 0.6:
+        wrong.append(f"music volume 50: loudness {loud[1]:.0f}, at 100 it was {loud[0]:.0f}")
+    h = begin("MusicMod=1\n", folder("Once", everything, "once"))
+    got = [r for r in runs(heard(h, 9, again)) if r[1] > 1]
+    print("  ", p.which, "once:", got)
+    if [f for f, _ in got[-4:]] != [500, 700, 900, 0]:
+        wrong.append(f"once: should be 500, 700, 900 and then nothing: {got}")
+    for name, options, at in (("option off", "MusicMod=0\n", looping), ("no recording of this song", "MusicMod=1\n", folder("Other", [54], "once"))):
+        h = begin(options, at)
+        own = heard(h, 4, again)
+        if any(f for f, _ in own[10:]) or max(v for _, v in own[10:]) < 100:
+            wrong.append(f"{name}: the game's own music does not play")
     return wrong
 
 
@@ -703,7 +997,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, views, menu, settings, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, paused_save, refused, views, menu, settings, save_editor, music_mod, pauses, quitting, steady)
 
 
 def one(case):

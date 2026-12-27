@@ -5,6 +5,7 @@ import subprocess
 import threading
 import time
 
+import build
 import game
 
 
@@ -32,6 +33,8 @@ class Alone:
                  GBARECOMP_STATE_BASE=os.path.join(folder, "state"), GBARECOMP_HEAL_CACHE=os.path.join(folder, "heal"),
                  GBARECOMP_HANG_WATCHDOG="0", SDL_AUDIODRIVER="dummy", SDL_MAC_BACKGROUND_APP="1")
         e.update(env or {})
+        if limit and build.ON == "android":
+            e["GSR_TEST_FILE_LIMIT"], limit = str(limit), None     # there, not for the program here that stands for the game
 
         def small_disk():                                   # no file may grow beyond this: a write fails in the middle, as on a full disk
             import resource

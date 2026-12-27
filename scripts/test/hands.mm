@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -31,6 +32,8 @@
 #pragma weak SDL_JoystickSetVirtualAxis
 #pragma weak SDL_JoystickSetVirtualButton
 #pragma weak SDL_NumJoysticks
+#pragma weak SDL_OpenAudioDevice
+#pragma weak SDL_ShowSimpleMessageBox
 #pragma weak SDL_RenderGetLogicalSize
 #pragma weak SDL_RenderGetScale
 #pragma weak SDL_RenderGetViewport
@@ -97,6 +100,36 @@ static Uint32 mouse_state(int* x, int* y) {
     return buttons;
 }
 SWAP(mouse_state, SDL_GetGlobalMouseState)
+// What it plays: the left side of the last minute at most, since "sound 1".
+static std::mutex heard_lock; static std::vector<int16_t> heard; static bool listening; static SDL_AudioSpec sound; static SDL_AudioCallback sound_from;
+static void sound_out(void* user, Uint8* out, int n) {
+    sound_from(user, out, n);
+    std::lock_guard<std::mutex> hold(heard_lock);
+    if (!listening || heard.size() > size_t(sound.freq) * 60) return;
+    const int16_t* v = reinterpret_cast<int16_t*>(out);
+    for (int i = 0; i < n / 2; i += sound.channels) heard.push_back(v[i]);
+}
+static SDL_AudioDeviceID open_audio(const char* device, int capture, const SDL_AudioSpec* want, SDL_AudioSpec* got, int changes) {
+    if (capture || !want->callback || want->format != AUDIO_S16SYS || !got) return SDL_OpenAudioDevice(device, capture, want, got, changes);
+    SDL_AudioSpec mine = *want; sound_from = want->callback; mine.callback = sound_out;
+    const SDL_AudioDeviceID id = SDL_OpenAudioDevice(device, capture, &mine, got, changes);
+    sound = *got; got->callback = want->callback;
+    return id;
+}
+SWAP(open_audio, SDL_OpenAudioDevice)
+
+// A message box would wait for the person at this Mac: a game's goes to its log (HANDS_BOX=log), as if closed at once.
+static int message_box(Uint32 flags, const char* title, const char* text, SDL_Window* above) {
+    if (!getenv("HANDS_BOX")) return SDL_ShowSimpleMessageBox(flags, title, text, above);
+    fprintf(stderr, "[box] %s: %s\n", title, text);
+    return 0;
+}
+SWAP(message_box, SDL_ShowSimpleMessageBox)
+
+// A slow disk: a new file takes this many ms to get into its place.
+static std::atomic<int> slow{0};
+static int slow_rename(const char* from, const char* to) { if (slow) usleep(slow * 1000); return rename(from, to); }
+SWAP(slow_rename, rename)
 
 // ---- commands ---------------------------------------------------------------
 static SDL_Joystick* pad; static std::vector<SDL_Joystick*> pads;
@@ -222,6 +255,15 @@ static std::string act(const std::string& line) {
     if (w == "close") { [win performClose:nil]; return "ok"; }
     if (w == "quit") { [NSApp terminate:nil]; return "ok"; }  // Command-Q and the Dock's Quit
     if (w == "stall") { [NSThread sleepForTimeInterval:a]; return "ok"; }
+    if (w == "sound") {                                     // 1: listen from now on; a file: what was heard goes there; answers samples a second
+        std::lock_guard<std::mutex> hold(heard_lock);
+        std::string to = line.substr(6); to.erase(to.find_last_not_of("\r\n") + 1);
+        listening = to == "1";
+        if (!listening) { FILE* o = fopen(to.c_str(), "wb"); if (!o) return "error file"; fwrite(heard.data(), 2, heard.size(), o); fclose(o); }
+        heard.clear();
+        return f("ok %d", sound.freq);
+    }
+    if (w == "slow") { slow = int(a); return "ok"; }
     return "error unknown";
 }
 

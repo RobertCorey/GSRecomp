@@ -71,6 +71,9 @@ public:
     // backend. When false, open() always fails.
     static bool is_available();
 
+    // A message box, before there is a window; waits until it is closed.
+    static void tell_player(const char* title, const char* text);
+
     // Open a window. Returns false on failure, and also when is_available()
     // is false.
     //   - `scale` is the integer scale factor applied to the logical surface.

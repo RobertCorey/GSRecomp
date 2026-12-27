@@ -64,7 +64,8 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Rule: What was saved comes back: place, party, items, coins, flags. The original can load it, and this can load the original's. A power
   cut while saving leaves the old save or the new one, never neither. A saves folder that is missing is made; while nothing can be
   written, or the disk is full, the old save stays, the game says so, and it writes the new one as soon as it can.
-- Shown by: `game: save`, `game: save twice *`, `game: save disk *`, `original: saves * x190`, `tbs full: saves: * x600`,
+  A slow disk holds up neither picture nor sound, and quitting waits for it.
+- Shown by: `game: save`, `game: save twice *`, `game: save disk *`, `engine: file_replace`, `engine: file_writer`, `window: slow disk`, `original: saves * x190`, `tbs full: saves: * x600`,
   `tbs full: ownsave: * x15`
 
 ### Savestates
@@ -156,7 +157,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Cheats and save editor
 - Label: beta
 - Rule: They change what they name and nothing else, and off is off.
-- Shown by: `nothing yet`, `game: option rewards`
+- Shown by: `nothing yet`, `game: option rewards`, `window: save editor`
 
 ### Custom Battle
 - Label: beta
@@ -181,7 +182,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Music mods
 - Label: beta
 - Rule: A recording plays where its song would and loops where it loops; without one the original's music plays.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `window: music mod`
 
 ### Other languages and romhacks
 - Label: beta

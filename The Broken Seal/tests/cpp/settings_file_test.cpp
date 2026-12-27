@@ -78,17 +78,13 @@ void run(const fs::path& root) {
         const std::string what = c.what;
         check(c.save() && c.right(), what + ": not there again, in a new folder");
         std::ofstream(c.file, std::ios::binary | std::ios::trunc) << c.before;
-        const auto refused = [&](const std::string& why) {
-            const bool said = !c.save();
-            const std::string after = read(c.file);
-            return [=] {
-                check(said, what + ", " + why + ": it says that it is saved");
-                check(after == c.before, what + ", " + why + ": the old file now says '" + after + "'");
-            };
-        };
-        fs::create_directories(c.file.string() + ".tmp");       // the new file cannot be made
-        refused("blocked")();
-        fs::remove(c.file.string() + ".tmp");
+        const fs::path folder = c.file.parent_path(), away = root / "away";
+        fs::rename(folder, away);                               // a file stands where its folder was: nothing can be written
+        std::ofstream(folder) << "";
+        check(!c.save(), what + ", blocked: it says that it is saved");
+        fs::remove(folder);
+        fs::rename(away, folder);
+        check(read(c.file) == c.before, what + ", blocked: the old file now says '" + read(c.file) + "'");
 #ifndef _WIN32
         if (!c.before.empty() && geteuid() != 0) {              // there, but not to be read: what it says must not be lost
             fs::permissions(c.file, fs::perms::none);
@@ -101,10 +97,13 @@ void run(const fs::path& root) {
         getrlimit(RLIMIT_FSIZE, &was);
         const rlimit full{5, was.rlim_max};
         setrlimit(RLIMIT_FSIZE, &full);                         // no file grows beyond 5 bytes, as when the disk is full
-        const auto tell = refused("full disk");
+        const bool said_full = !c.save();
+        const std::string after = read(c.file);
         setrlimit(RLIMIT_FSIZE, &was);
-        tell();
-        check(!fs::exists(c.file.string() + ".tmp"), what + ", full disk: half a file is left behind");
+        check(said_full, what + ", full disk: it says that it is saved");
+        check(after == c.before, what + ", full disk: the old file now says '" + after + "'");
+        for (const auto& entry : fs::directory_iterator(folder))
+            check(entry.path().extension() != ".tmp", what + ", full disk: half a file is left behind");
 #endif
         check(c.save() && c.right(), what + ": not there again");
         check(read(c.file).find(c.before) != std::string::npos, what + ": other lines are lost: " + read(c.file));
