@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -56,6 +57,10 @@ struct Copies {
         }
     }
 };
+#ifdef __ANDROID__
+constexpr std::uintmax_t kRoomLeft = 1024 * 1024;
+#endif
+
 Copies& copies = *new Copies;  // never destroyed: files are written while the program ends
 
 // What a link leads to, there or not; any other path as it is.
@@ -92,6 +97,18 @@ bool replace_file(const fs::path& name, const void* data, std::size_t len,
             return false;
         }
     }
+
+#ifdef __ANDROID__
+    // With a few KB left Android takes a file, fsync included, that is cut off
+    // after a restart (seen with 4 to 68 KB). Only there: elsewhere a full disk
+    // says so, and some network drives name no free space at all.
+    const fs::path folder = path.has_parent_path() ? path.parent_path() : fs::path(".");
+    if (const fs::space_info room = fs::space(folder, ec); !ec && room.available < len + kRoomLeft) {
+        if (err) *err = "could not write " + path.string() + ": only " +
+                        std::to_string(room.available / 1024) + " KB are free";
+        return false;
+    }
+#endif
 
     // A name of its own: two writers of one file, in one program or two, must
     // not write into each other's new copy.
