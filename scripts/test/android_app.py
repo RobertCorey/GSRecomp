@@ -72,7 +72,7 @@ def home(app):
 
 def main(argv):
     app = App(argv[0] if argv else "io.github.robertcorey.gsrecomp")
-    if not shell(f"pm list packages {app.package}"):
+    if f"package:{app.package}" not in shell("pm list packages").split():
         raise build.Unable(f"{app.package} is not installed on the device")
     failed = 0
 

@@ -591,13 +591,13 @@ public abstract class GsrActivity extends SDLActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (restored) {  // Soft Reset and the handover go on from the collection window
+            if (request == REQUEST_CHILD && data != null) setExitCode(data.getIntExtra("exit", KILLED));
+            return;
+        }
         if (request == REQUEST_CHILD) {
             final int code = data != null ? data.getIntExtra("exit", KILLED) : KILLED;
             final int pid = data != null ? data.getIntExtra("pid", 0) : 0;
-            if (restored) {  // Soft Reset and the handover go on from the collection window
-                if (data != null) setExitCode(code);
-                return;
-            }
             new Thread(new Runnable() {
                 public void run() {
                     if (pid != 0) endChildProcess(pid);
@@ -609,7 +609,8 @@ public abstract class GsrActivity extends SDLActivity {
             final String destination = pickDestination;
             new Thread(new Runnable() {
                 public void run() {
-                    nativeFilePicked(uri != null && copy(uri, destination) ? destination : "");
+                    // No destination: Android ended the app while the chooser was open.
+                    nativeFilePicked(uri != null && destination != null && copy(uri, destination) ? destination : "");
                 }
             }).start();
         } else if (request == REQUEST_PICK_SYNC) {
