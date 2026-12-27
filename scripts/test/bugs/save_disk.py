@@ -72,6 +72,8 @@ def check(G, view, mark):
     # Nothing can be written for a while: by any user, on every system, a file stands where the saves folder was.
     path, a = begin("blocked", once, REST)
     saves = os.path.dirname(path)
+    if not a.until(lambda: "save_loaded" in a.text):        # else it starts without file 1
+        wrong.append("blocked: it does not read the save: " + a.text[-300:])
     os.rename(saves, saves + " away")
     with open(saves, "w"):
         pass
