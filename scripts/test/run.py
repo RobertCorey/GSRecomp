@@ -264,11 +264,11 @@ def about(found):
 
 
 def main(argv):
-    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "shortcuts", "android", "windows", "board"):
+    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "soak", "xwindow", "original", "window", "shortcuts", "android", "windows", "board"):
         import importlib
         return importlib.import_module(argv[0]).main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "shortcuts", "android", "windows", "board"), metavar="what")
+    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "soak", "xwindow", "original", "window", "shortcuts", "android", "windows", "board"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
     ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order; with --only, one for each game it leaves will do")

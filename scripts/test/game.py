@@ -121,9 +121,11 @@ class Game:
         self.dir = tempfile.mkdtemp(dir=os.path.join(WORK, "run"))
         self.save_path = os.path.join(self.dir, "game.sav")
         if save:
-            shutil.copy(save, self.save_path)
-            if os.path.exists(save + "4-9"):                # files 4 to 9 and the Autosave
-                shutil.copy(save + "4-9", self.save_path + "4-9")
+            ends = [e for e in ("", "4-9") if os.path.exists(save + e)]     # files 1 to 3; files 4 to 9 and the Autosave
+            if not ends:
+                raise FileNotFoundError(save)
+            for e in ends:                                  # who only saved in file 4 has no first one
+                shutil.copy(save + e, self.save_path + e)
         if options:                                         # {name: number}, as the game's own menus write them
             with open(os.path.join(self.dir, "game_options.ini"), "w") as f:
                 f.writelines(f"{k}={v}\n" for k, v in options.items())

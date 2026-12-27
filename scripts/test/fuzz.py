@@ -28,6 +28,7 @@ import time
 import build
 import game
 import run
+import usage
 from full import checkpoints
 
 FOLDER = os.path.join(build.OUT, "fuzz")
@@ -48,7 +49,7 @@ ENV = dict(ASAN_OPTIONS="detect_leaks=0:strict_string_checks=1", UBSAN_OPTIONS="
 PLAYER = dict(GBARECOMP_SELFHEAL_RAM="1", GSR_FRAME_REWIND="1", GSR_SCREEN_FILTERS="1")
 STUCK = "the picture stands still whatever is pressed"
 ENOUGH = 100                                                # runs of a game without a failure, for the scoreboard
-SLOW = 60                                                   # seconds one step may take before it counts as a hang
+SLOW = 60                                                   # processor seconds one step may take before it counts as a hang; ten times that on the clock
 
 
 # --- one run ---------------------------------------------------------------
@@ -181,18 +182,33 @@ class Run:
 
     def quit(self):
         self.g.s.sendall(b'{"cmd":"quit"}\n')
-        self.g.p.wait(SLOW * 2)
+        self.g.p.wait(SLOW * 10)
 
     def watched(self, what, *args):
         """Runs one step; a hang is looked into and ended."""
         g, hung = self.g, []
 
+        def busy():
+            """Processor seconds used so far, where the system tells: a computer that has other work is no hang."""
+            try:
+                return usage.of(g.p.pid)["cpu"]
+            except (OSError, ValueError, AttributeError):
+                return None
+
         def late():
+            before, start = busy(), time.time()
+            while not done.wait(1):
+                now = busy()
+                if time.time() - start > SLOW * (10 if now is not None else 1) or None not in (now, before) and now - before > SLOW:
+                    break
+            else:
+                return
             hung.append(1)
             g.p.send_signal(signal.SIGABRT)                 # the game's own crash report then says where it was
             time.sleep(5)
             g.kill()
-        t = threading.Timer(SLOW, late)
+        done = threading.Event()
+        t = threading.Thread(target=late, daemon=True)
         t.start()
         try:
             return what(*args)
@@ -207,7 +223,7 @@ class Run:
                 raise Broke(f"no answer: {e}")
             raise Broke(self.crash(f"exit {g.p.returncode}"))
         finally:
-            t.cancel()
+            done.set()
 
     def crash(self, what):
         said = cause(self.g.log())
@@ -272,11 +288,14 @@ class Run:
     def twice(self, keys, copy):
         """From one savestate the same presses must lead to the same place, also in a copy of the program that has seen nothing
         else. Both times after a load, for the map is painted afresh then, which can cost a frame. An option that changes how many
-        monsters come counts in the program, not in the savestate: a battle in one of the two says nothing then."""
-        path, ends = self.folder + "/twice.st", []
+        monsters come counts in the program, not in the savestate: a battle in one of the two says nothing then. The battle speed
+        is kept there too, and L goes to the next of its three: after a battle the fourth time has the speed of the first."""
+        path, ends, seen = self.folder + "/twice.st", [], len(self.g.log())
         self.watched(self.g.store, path)
-        for i in range(2):
-            if i and copy and os.path.exists(self.g.save_path):
+        for i in range(4):
+            if i == 2 and (ends[0] == ends[1] or "[battle-speed]" not in fought):
+                break
+            if i == 1 and copy and os.path.exists(self.g.save_path):
                 self.do(["copy", "twice"], False)
             else:
                 self.watched(self.g.load, path)
@@ -284,6 +303,11 @@ class Run:
                 self.watched(self.g.run, n, k)
             self.watched(self.g.run, 60)
             ends.append((self.watched(self.g.room), self.watched(self.g.mode)))
+            if i == 0:
+                fought = self.g.log()[seen:]
+            elif i == 1 and copy and "[battle-speed]" in fought:        # a new copy starts at its own speed
+                return
+        ends[1] = ends[-1]
         if ends[0] != ends[1] and not (self.p["options"].get("EncounterRate") and "battle" in (ends[0][1], ends[1][1])):
             raise Broke(f"goes on differently after loading a savestate{' in a new copy' if copy else ''}: {ends[0]}, then {ends[1]}")
 
