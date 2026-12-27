@@ -184,6 +184,16 @@ void linked(const fs::path& path) {
     check(gba::out_of_reach(link) && !gba::out_of_reach(path) && !gba::out_of_reach(path.parent_path() / "nothing"),
           "out of reach is not told from missing");
     fs::remove(link);
+    // The folder itself is the link, as on Android.
+    const fs::path far = path.parent_path() / "not connected";
+    fs::create_directory_symlink(far, link);
+    check(gba::out_of_reach(link / "far.sav") && gba::out_of_reach(link / "more" / "far.sav"), "a file in a linked folder that is not there is called missing");
+    check(!put(link / "far.sav", 'm') && !fs::exists(far) && fs::is_symlink(link), "a linked folder that is not there is made up");
+    fs::create_directory(far);
+    check(!gba::out_of_reach(link / "far.sav") && !gba::out_of_reach(link / "more" / "far.sav"), "a file missing in a linked folder is called out of reach");
+    check(put(link / "far.sav", 'm') && wrong(read(far / "far.sav"), "m").empty(), "a file in a linked folder is not written");
+    fs::remove_all(far);
+    fs::remove(link);
     fs::create_symlink("new.sav", link);
     check(put(link, 'n') && fs::is_symlink(link) && wrong(read(path.parent_path() / "new.sav"), "n").empty(),
           "a link to a file that is not there yet does not lead to one");

@@ -24,8 +24,9 @@ bool replace_file(const std::filesystem::path& path, const void* data,
                   std::size_t len, std::string* err);
 
 // A link into a folder that is not there, such as a drive that is not
-// connected. Its file is out of reach, which is not the same as missing:
-// starting anew would replace it once the drive is back.
+// connected, or a file in such a folder: on Android the whole Saves folder is a
+// link. The file is out of reach, which is not the same as missing: starting
+// anew would replace it once the drive is back.
 bool out_of_reach(const std::filesystem::path& path);
 
 }  // namespace gba
