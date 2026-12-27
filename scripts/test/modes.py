@@ -1,5 +1,6 @@
 """The program's own modes and options, a few basic checks each: it starts, saves and loads, a fight can be fought, and it does what its
 name says. That a mode which is off changes nothing is shown by all other scenes, which play with everything off, and by `original`."""
+import random
 import struct
 
 from game import WORLD, Game, LostAge
@@ -8,16 +9,18 @@ from game import WORLD, Game, LostAge
 CHALLENGE, RUN = 0x02000028, 0x02000030                    # Challenge Mode's four, then the random run and shuffled equipment, 16
 
 
-def begin(g, difficulty=0, random=False, solo=False):
-    """New Game with these answers, the opening skipped. `difficulty` counts down from Normal; random: everything there is to tick, and
-    every question it leads to answered with its first row."""
+def begin(g, difficulty=0, everything_random=False, heroes=0):
+    """New Game with these answers, the opening skipped. `difficulty` counts down from Normal; everything_random: all
+    there is to tick, and every question it leads to answered with its first row; heroes: a challenge with the first so many of the list."""
     g.run(700)
     names = "ST A D A" if g.which == "tbs" else "ST A D A R A A"
-    ticks = "A D A D A D A D A D D A ST" if random else "ST"    # Weapons, Armor, Items, Coins, Psynergy, (Enemy Skills,) Djinn
-    follow = "A A U A A" if random else ""                  # stats: Off, prices: Normal, Fair Play: Continue, Play this seed
-    heroes = "D A A" if solo else "A"                       # Solo, the first hero; or the whole party
+    ticks = "A D A D A D A D A D D A ST" if everything_random else "ST"    # Weapons, Armor, Items, Coins, Psynergy, (Enemy Skills,) Djinn
+    follow = "A A U A A" if everything_random else ""                  # stats: Off, prices: Normal, Fair Play: Continue, Play this seed
+    # Solo, Duo or Triple, then the heroes from the top of the list; or the whole party.
+    chosen = "D " * heroes + "A " + "A D " * heroes if heroes else "A"
+    chosen = chosen.strip().removesuffix(" D")
     last = "D A ST" if g.which == "tbs" else "A ST"         # skip the opening
-    for k in " ".join((names, "D " * difficulty + "A", ticks, follow, heroes, last, "A")).split():
+    for k in " ".join((names, "D " * difficulty + "A", ticks, follow, chosen, last, "A")).split():
         g.tap(k, 60, 6)
     g.run(500)
 
@@ -96,7 +99,7 @@ def randomizer(view, mark, G):
         usual = psynergy(g)
     with G(view) as g:
         g.marked = False
-        begin(g, random=True)
+        begin(g, everything_random=True)
         run, party = g.read(RUN, 16), g.party()
         if run[4:5] != b"R" or g.room() != 2:
             g.shot("randomizer")
@@ -117,29 +120,38 @@ def randomizer(view, mark, G):
 
 
 def challenge(view, mark, G):
-    """Challenge Mode, Solo: only the chosen hero stands, also after a save, Continue and a fight."""
-    def alone(g, when):
-        hp = [u["hp"] for u in g.party()]
-        return [] if hp[0] > 0 and not any(hp[1:]) and len(hp) > 1 else [f"{when} the party's HP are {hp}"]
+    """Challenge Mode with one, two and three heroes: only those chosen stand, also after a save, Continue and a fight."""
     with G(view) as g:
         begin(g)
         if any(g.read(CHALLENGE, 4)) or not all(u["hp"] for u in g.party()):
             return ["a game without a challenge has one"]
-    with G(view) as g:
-        begin(g, solo=True)
-        wrong = alone(g, "at the start")
-        rule = g.read(CHALLENGE, 4)
-        g = save_and_continue(g, view)
-        with g:
-            wrong += alone(g, "after Continue")
-            if g.read(CHALLENGE, 4) != rule or rule[0] != 0xC1:
-                wrong.append(f"the challenge was {rule.hex()}, is {g.read(CHALLENGE, 4).hex()}")
-            # Alone at level 1 he can lose, and enemies run from him: one blow has to do.
-            b = g.UNITS + 332 * g.members()[0]
-            g.poke([(b + o, struct.pack("<H", v)) for o, v in ((16, 3000), (24, 600), (26, 600), (28, 600), (52, 3000), (56, 3000))])
-            meet(g)
-            fought(g, wrong, "challenge-fight")
-            return wrong + alone(g, "after a fight") + g.complaints()
+    wrong = []
+    for size in (1, 2, 3):
+        def standing(g, when):
+            """The heroes who have joined and are among those chosen, and nobody else."""
+            up, chosen = [i for i in g.members() if g.unit(i)["hp"]], [i for i in g.members() if i in picks]
+            return [] if up == chosen and up else [f"{size} chosen: {when} heroes {up} stand of {g.members()}, not {chosen}"]
+        with G(view) as g:
+            begin(g, heroes=size)
+            rule = g.read(CHALLENGE, 4)
+            picks = [rule[1] >> 4, rule[1] & 15, rule[2] >> 4][:size]           # challenge_format.h
+            if rule[0] != 0xC0 | size or len({p for p in picks if p < 8}) != size:
+                g.shot(f"challenge-{size}")
+                wrong.append(f"{size} chosen: the save says {rule.hex()}")
+                continue
+            wrong += standing(g, "at the start")
+            g = save_and_continue(g, view)
+            with g:
+                wrong += standing(g, "after Continue")
+                if g.read(CHALLENGE, 4) != rule:
+                    wrong.append(f"the challenge was {rule.hex()}, is {g.read(CHALLENGE, 4).hex()}")
+                # Alone at level 1 he can lose, and enemies run from him: one blow has to do.
+                b = g.UNITS + 332 * next(i for i in g.members() if i in picks)
+                g.poke([(b + o, struct.pack("<H", v)) for o, v in ((16, 3000), (24, 600), (26, 600), (28, 600), (52, 3000), (56, 3000))])
+                meet(g)
+                fought(g, wrong, f"challenge-{size}-fight")
+                wrong += standing(g, "after a fight") + g.complaints()
+    return wrong
 
 
 HALL = {"tbs": 190, "tla": 312}                             # the Battle Arena's hall, entered by the game's own scene code
@@ -200,33 +212,51 @@ def custom_battle(view, mark, G):
         return wrong + g.complaints()
 
 
+def long_fight(g):
+    """The fight they are in, made long: everybody can take many blows. The game counts the numbers it fights with from these."""
+    hp, foes = struct.pack("<H", 900), struct.pack("<H", 240)
+    at = g.u32(g.FOES)
+    g.poke([(g.UNITS + 332 * i + o, hp) for i in g.members() for o in (0x10, 0x34, 0x38)]
+           + [(at + 332 * i + o, foes) for i in range(len(g.foes())) for o in (0x10, 0x34, 0x38)])
+
+
 def blows(g):
-    """Plain attacks until the fight is over: every change of anybody's HP in order, and the frames it took."""
-    out, frames = [], 0
-    while g.battle() and frames < 20000:
-        for held in ("A", "", "", ""):
-            g.run(6, held)
-            frames += 6
-            if g.battle():
-                now = [u["hp"] for u in g.party()], [f[0] for f in g.foes()]
-                if not out or out[-1] != now:
-                    out.append(now)
-    return out, frames
+    """Plain attacks until the fight is over: every change of anybody's HP in order, looked at after each picture, and the pictures it
+    took. At 4x a picture is four frames of the fight; two blows are much further apart."""
+    out, pictures = [], 0
+    while g.battle() and pictures < 30000:
+        g.run(1, "A" if pictures % 12 < 3 else "")
+        pictures += 1
+        if g.battle():
+            now = [u["hp"] for u in g.party()], [f[0] for f in g.foes()]
+            if not out or out[-1] != now:
+                out.append(now)
+    return out, pictures
 
 
 def battle_speed(view, mark, G):
-    """Battle Speed: the same fight at 1x, 2x and 4x takes less time each, and ends with the same HP, experience and coins."""
-    ends, times = [], []
+    """Battle Speed: at 2x and 4x the same fight goes the same way as at 1x, blow by blow, takes less time, and pays the same."""
+    seen = []
     for speed in (0, 1, 2):
         with G(view, options={"BattleSpeed": speed}) as g:
             begin(g)
             meet(g)
-            _, frames = blows(g)
+            long_fight(g)
+            g.run(30)                                       # the game has counted everybody's numbers anew
+            went, pictures = blows(g)
             g.until(lambda: g.mode() == "free", 3000, 60, "B")
-            ends.append([(u["hp"], u["exp"]) for u in g.party()] + [g.coins()])
-            times.append(frames)
-    wrong = [] if ends[0] == ends[1] == ends[2] else [f"HP and experience, coins after the fight: {ends}"]
-    return wrong + ([] if times[0] > times[1] > times[2] else [f"the fight took {times} frames"])
+            seen.append((went, [(u["hp"], u["exp"]) for u in g.party()] + [g.coins()], pictures))
+    wrong = []
+    if len(seen[0][0]) < 15:
+        wrong.append(f"only {len(seen[0][0])} blows: this shows little")
+    for name, (went, end, _) in zip(("2x", "4x"), seen[1:]):
+        if went != seen[0][0]:
+            n = next((i for i, (a, b) in enumerate(zip(went, seen[0][0])) if a != b), min(len(went), len(seen[0][0])))
+            wrong.append(f"at {name} blow {n} of {len(seen[0][0])} is another: HP {went[n:n + 2]}, at 1x {seen[0][0][n:n + 2]}")
+        if end != seen[0][1]:
+            wrong.append(f"at {name} HP, experience and coins afterwards are {end}, at 1x {seen[0][1]}")
+    times = [s[2] for s in seen]
+    return wrong + ([] if times[0] > times[1] > times[2] else [f"the fight took {times} pictures"])
 
 
 def rewards(view, mark, G):
@@ -243,27 +273,96 @@ def rewards(view, mark, G):
     return [] if all(a > 0 and 2 * a == b for a, b in zip(*paid)) else [f"experience and coins won: {paid[0]}, at 2x {paid[1]}"]
 
 
+def set_walking_speed(g, right):
+    """Pause, Quality of Life, its first row: 1 is 1.5x, 2 is 2x, 3 is 3x."""
+    g.keys("ST*4 .*60 D .*30 A .*60" + " R .*20" * right + " B .*60 B .*60 B .*60")
+
+
+def trail(g, keys, n, every):
+    """Where the hero is while the keys are held: [(room, (x, y, height, layer))]."""
+    out = []
+    for _ in range(0, n, every):
+        g.run(every, keys)
+        out.append((g.room(), g.hero()))
+    return out
+
+
+def beside(a, b):
+    return a[0] == b[0] and a[1] and b[1] and max(abs(a[1][0] - b[1][0]), abs(a[1][1] - b[1][1])) <= 8 and abs(a[1][2] - b[1][2]) <= 8
+
+
 def walking_speed(view, mark, G):
-    """Walking speed, set in Pause, Quality of Life: at 2x the hero gets twice as far."""
-    far = []
-    for right in (0, 2):                                    # Normal, 1.5x, 2x
-        with G(view) as g:
+    """Walking speed: at 1.5x, 2x and 3x the hero gets so much farther, and nowhere he does not get on Normal. Two games stand at the same
+    spot, one holds a button at the higher speed, the other holds it longer; every spot of the first must be on the way of the second, and
+    whoever leaves the room must come to the same one. Rooms and ways are chosen by chance, always the same."""
+    wrong, rooms = [], {"tbs": ((5, 1), (6, 1), (30, 1), (60, 1), (2, 1)), "tla": ((44, 1), (45, 2), (20, 1), (14, 1), (102, 1))}[G.which]
+    for right, factor in (1, 1.5), (2, 2), (3, 3):
+        chance, farther, tried, ratios = random.Random(right), 0, 0, []
+        with G(view) as slow, G(view) as fast:
+            begin(slow)
+            begin(fast)
+            set_walking_speed(fast, right)
+            here, home = fast.dir + "/here.st", fast.dir + "/home.st"
+            for room, entrance in rooms:
+                fast.warp(room, entrance)
+                fast.run(300)
+                if fast.room() != room or not fast.hero():
+                    wrong.append(f"room {room} is not there")
+                    fast.load(home)
+                    continue
+                fast.store(home)
+                for _ in range(12):
+                    keys, n = chance.choice("UDLR") + chance.choice(("", "", "+B")), chance.choice((12, 24, 48))
+                    fast.store(here)
+                    start = fast.hero()
+                    ran = trail(fast, keys, n, 4) + trail(fast, "", 12, 12)
+                    slow.load(here)
+                    went = trail(slow, keys, int(n * factor) + 40, 2)
+                    away = [p[0] for p in ran + went if p[0] != room]
+                    if fast.battle() or slow.battle() or away or not fast.hero():
+                        if ran[-1][0] != room and not fast.battle() and not slow.battle():
+                            slow.run(200)
+                            fast.run(200)
+                            if slow.room() != fast.room():
+                                wrong.append(f"{factor}x: {keys} for {n} frames from {start} in room {room} leads to room {fast.room()}, on Normal to {slow.room()}")
+                        fast.load(home)
+                        fast.run(chance.randint(1, 40))
+                        continue
+                    off = [p for p in ran if not any(beside(p, q) for q in went)]
+                    if off:
+                        wrong.append(f"{factor}x: {keys} for {n} frames from {start} in room {room} leads to {off[0][1]}, Normal does not come by")
+                    # How far in the same time, where nothing is in the way.
+                    a, b = (abs(p[1][0] - start[0]) + abs(p[1][1] - start[1]) for p in (ran[n // 4 - 1], went[n // 2 - 1]))
+                    free = abs(went[int(n * factor) // 2][1][0] - start[0]) + abs(went[int(n * factor) // 2][1][1] - start[1])
+                    if b > n * 0.9 and free > b * factor * 0.9:
+                        tried += 1
+                        ratios.append(round(a / b, 2))
+                        farther += abs(a / b - factor) < 0.25 * factor
+        if tried < 4 or farther < tried * 0.8:
+            wrong.append(f"{factor}x: so much farther in {farther} of {tried} ways that are free: {ratios}")
+    return wrong
+
+
+COUNTER = {"tbs": 0x02000478, "tla": 0x02000498}            # grows with each step; the next fight comes at a limit
+
+
+def encounters(view, mark, G):
+    """Encounters: on the same way the first fight comes twice as late at Half, twice as early at Double, and at Off not at all."""
+    took, most = [], 7200
+    for rate in (0, 1, 3, 2):                               # Normal, Half, Double, Off
+        with G(view, options={"EncounterRate": rate}) as g:
             begin(g)
-            g.keys("ST*4 .*60 D .*30 A .*60" + " R .*20" * right)
-            g.shot(f"walking-speed-{g.which}-{right}")
-            g.keys("B .*60 B .*60 B .*60")
-            g.warp({"tbs": 5, "tla": 44}[g.which], 1)
-            g.run(300)
-            best = 0
-            for k in "ULRU":                                # not down: there is the way out
-                a = g.hero()
-                g.run(24, k)
-                b = g.hero()
-                dots = abs(a[0] - b[0]) + abs(a[1] - b[1]) if a and b else 0
-                best = max(best, dots if dots < 150 else 0)    # more is a door
-                g.run(10)
-            far.append(best)
-    return [] if 0 < far[0] < 100 and 1.7 <= far[1] / far[0] <= 2.3 else [f"24 frames of walking: {far[0]} dots, at 2x {far[1]}"]
+            g.poke([(COUNTER[g.which], bytes(4))])
+            n = 0
+            while n < most and not g.battle():
+                g.run(10, ("LR" if g.which == "tbs" else "UD")[n // 60 % 2])
+                n += 10
+            took.append(n)
+    normal, half, double, off = took
+    wrong = [] if off == most else [f"at Off a fight came after {off} frames"]
+    if not normal < most or not 1.7 <= half / normal <= 2.3 or not 1.7 <= normal / double <= 2.3:
+        wrong.append(f"the first fight came after {normal} frames, at Half after {half}, at Double after {double}")
+    return wrong
 
 
 def autosave(view, mark, G):
@@ -339,4 +438,4 @@ def cases(which):
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
-          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, autosave, enemy_hp_bar)]
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, encounters, autosave, enemy_hp_bar)]

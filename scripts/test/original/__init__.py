@@ -103,7 +103,7 @@ def one(which, kind, what, program, exe, rom, work, checkpoints, frames, picture
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="run.py original", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, events, menus, battles, saves, ship, sound, story, recorded")
+    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, events, menus, battles, saves, ship, sound, story, recorded, transfer")
     ap.add_argument("--only", help="only this room, group of enemies or checkpoint")
     ap.add_argument("--every", type=int, default=1, metavar="N", help="only each Nth")
     ap.add_argument("--frames", type=int, default=0, help="how long to play each, or to talk to each person")
@@ -124,14 +124,18 @@ def main(argv):
         from full import checkpoints
         a.checkpoints = checkpoints.CHECKPOINTS = os.path.abspath(os.path.expanduser(a.checkpoints))
     held, start = build.lock(), time.time()                 # noqa: F841
-    found = {w: rom for w, rom in run.roms(a.rom).items() if w in games}
+    found = run.roms(a.rom)
+    if "tbs" in found and run.sha1(found["tbs"]) == run.TESTED["tbs"]:
+        os.environ[jobs.transfer.CABLE_ROM] = found["tbs"]
+    found = {w: rom for w, rom in found.items() if w in games}
     for which in [w for w in found if run.sha1(found[w]) != run.TESTED[w]]:
         print(f"{run.NAMES[which]}: only the USA/Europe ROM can be compared, this one is another.")
         del found[which]
     todo = []
     for which in found:
-        chosen = [j for j in jobs.names(which, kinds) if a.only in (None, str(j[1]))][::a.every] if kinds else jobs.SHORT[which]
-        todo += [(which, *j) for j in chosen if not a.broken or j[0] in ("battles", "saves", "recorded")]
+        chosen = [j for j in jobs.names(which, kinds) if a.only in (None, str(j[1]))][::a.every] if kinds else \
+            [j for j in jobs.SHORT[which] if j[0] != "transfer" or os.environ.get(jobs.transfer.CABLE_ROM)]
+        todo += [(which, *j) for j in chosen if not a.broken or j[0] in ("battles", "saves", "recorded", "transfer")]
     if not todo:
         raise build.Unable("nothing to play: no such ROM here, or no such room, group or checkpoint")
     work = os.path.join(FOLDER, "work")

@@ -2,6 +2,8 @@
  * that game.py can play either. Only for tests: built by __init__.py, never part of the game.
  *
  *   console PORT ROM SAVE        SAVE is read and written like a cartridge's
+ *   console PORT ROM SAVE ROM2 SAVE2     two consoles with a cable between them: "who":1 asks the second one, and
+ *                                "keyinput2" are its buttons, as frames run on both
  *
  * One JSON object a line, as game.py writes it (no spaces). Numbers are decimal. */
 #include <mgba/core/config.h>
@@ -11,6 +13,7 @@
 #include <mgba/internal/gba/gba.h>
 #include <mgba/internal/gba/io.h>
 #include <mgba/internal/gba/serialize.h>
+#include <mgba/internal/gba/sio/lockstep.h>
 #include <mgba-util/vfs.h>
 
 #include <arpa/inet.h>
@@ -49,6 +52,53 @@ static long number(const char* line, const char* key, long otherwise) {
 	snprintf(name, sizeof(name), "\"%s\":", key);
 	const char* at = strstr(line, name);
 	return at ? strtol(at + strlen(name), 0, 10) : otherwise;
+}
+
+/* Two consoles on one cable. The emulator says which of them has to wait for the other; the one that need not goes on, a few
+ * instructions at a time, in this one thread. */
+static struct Side {
+	struct mLockstepUser user;
+	struct GBASIOLockstepDriver driver;
+	struct mCore* core;
+	mColor* video;
+	int asleep;
+} sides[2];
+static struct GBASIOLockstepCoordinator cable;
+static int linked;
+
+static void fall_asleep(struct mLockstepUser* user) {
+	((struct Side*) user)->asleep = 1;
+}
+
+static void wake_up(struct mLockstepUser* user) {
+	((struct Side*) user)->asleep = 0;
+}
+
+static int wanted_place(struct mLockstepUser* user) {
+	return (struct Side*) user - sides;
+}
+
+/* Until both have drawn n more pictures. False when each waits for the other. */
+static int frames_together(long n) {
+	uint32_t end[2] = { sides[0].core->frameCounter(sides[0].core) + n, sides[1].core->frameCounter(sides[1].core) + n };
+	for (;;) {
+		int open = 0, moved = 0;
+		for (int i = 0; i < 2; ++i) {
+			struct mCore* c = sides[i].core;
+			open |= (int32_t) (end[i] - c->frameCounter(c)) > 0;
+		}
+		if (!open) {
+			return 1;
+		}
+		for (int i = 0; i < 2; ++i) {
+			for (int k = 0; k < 64 && !sides[i].asleep; ++k, moved = 1) {
+				sides[i].core->step(sides[i].core);
+			}
+		}
+		if (!moved) {
+			return 0;
+		}
+	}
 }
 
 static int text(const char* line, const char* key, char* out, size_t room) {
@@ -235,6 +285,11 @@ static const char* adopt(const char* path) {
 }
 
 static void answer(FILE* f, const char* line) {
+	if (linked) {
+		struct Side* side = &sides[number(line, "who", 0) == 1];
+		core = side->core;
+		video = side->video;
+	}
 	struct GBA* gba = core->board;
 	struct { const char* name; const uint8_t* at; size_t size; } areas[] = {
 		{ "read_ewram", (uint8_t*) gba->memory.wram, 0x40000 },
@@ -245,7 +300,11 @@ static void answer(FILE* f, const char* line) {
 	};
 	char cmd[40] = "", path[4096];
 	text(line, "cmd", cmd, sizeof(cmd));
-	if (!strcmp(cmd, "run_frames")) {
+	if (linked && !strcmp(cmd, "run_frames")) {
+		sides[0].core->setKeys(sides[0].core, 0x3FF & ~number(line, "keyinput", 0x3FF));
+		sides[1].core->setKeys(sides[1].core, 0x3FF & ~number(line, "keyinput2", 0x3FF));
+		fputs(frames_together(number(line, "n", 1)) ? "{\"ok\":true}\n" : "{\"ok\":false,\"error\":\"both wait\"}\n", f);
+	} else if (!strcmp(cmd, "run_frames")) {
 		long n = number(line, "n", 1);
 		core->setKeys(core, 0x3FF & ~number(line, "keyinput", 0x3FF));
 		while (n-- > 0) {
@@ -305,7 +364,9 @@ static void answer(FILE* f, const char* line) {
 	} else if (!strcmp(cmd, "quit")) {
 		fputs("{\"ok\":true}\n", f);
 		fflush(f);
-		core->deinit(core);                             /* writes the save */
+		if (!linked) {
+			core->deinit(core);                     /* writes the save */
+		}
 		exit(0);
 	} else {
 		for (int i = 0; i < 5; ++i) {
@@ -324,26 +385,51 @@ static void answer(FILE* f, const char* line) {
 	}
 }
 
-int main(int argc, char** argv) {
-	if (argc != 4) {
-		return 2;
-	}
-	mLogSetDefaultLogger(&logger);
-	core = mCoreFind(argv[2]);
+/* A console with this game in it, not yet switched on. */
+static int insert(const char* rom, const char* save) {
+	core = mCoreFind(rom);
 	if (!core || !core->init(core)) {
-		fprintf(stderr, "no game in %s\n", argv[2]);
-		return 1;
+		fprintf(stderr, "no game in %s\n", rom);
+		return 0;
 	}
 	mCoreInitConfig(core, NULL);
 	core->baseVideoSize(core, &width, &height);
 	video = calloc(width * height, sizeof(*video));
 	core->setVideoBuffer(core, video, width);
 	core->setAudioBufferSize(core, 8192);
-	if (!mCoreLoadFile(core, argv[2]) || !mCoreLoadSaveFile(core, argv[3], false)) {
+	if (!mCoreLoadFile(core, rom) || !mCoreLoadSaveFile(core, save, false)) {
 		fprintf(stderr, "cannot load the game or its save\n");
-		return 1;
+		return 0;
 	}
-	core->reset(core);
+	return 1;
+}
+
+int main(int argc, char** argv) {
+	if (argc != 4 && argc != 6) {
+		return 2;
+	}
+	mLogSetDefaultLogger(&logger);
+	linked = argc == 6;
+	if (linked) {
+		GBASIOLockstepCoordinatorInit(&cable);
+	}
+	for (int i = 0; i <= linked; ++i) {
+		if (!insert(argv[2 + 2 * i], argv[3 + 2 * i])) {
+			return 1;
+		}
+		struct Side* side = &sides[i];
+		side->core = core;
+		side->video = video;
+		if (linked) {
+			side->user = (struct mLockstepUser) { .sleep = fall_asleep, .wake = wake_up, .requestedId = wanted_place };
+			GBASIOLockstepDriverCreate(&side->driver, &side->user);
+			GBASIOLockstepCoordinatorAttach(&cable, &side->driver);
+			core->setPeripheral(core, mPERIPH_GBA_LINK_PORT, &side->driver.d);
+		}
+	}
+	for (int i = 0; i <= linked; ++i) {
+		sides[i].core->reset(sides[i].core);
+	}
 
 	int one = 1, door = socket(AF_INET, SOCK_STREAM, 0);
 	setsockopt(door, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
@@ -361,6 +447,8 @@ int main(int argc, char** argv) {
 		answer(out, line);
 		fflush(out);
 	}
-	core->deinit(core);
+	if (!linked) {
+		core->deinit(core);
+	}
 	return 0;
 }

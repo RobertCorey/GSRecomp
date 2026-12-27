@@ -94,7 +94,7 @@ def lost_age(view, clear_data, file, **more):
 KEPT_COINS = 0x020004CC                                     # The Lost Age keeps The Broken Seal's coins here until the two parties meet
 
 
-def made_up(path, heroes, coins, file=1):
+def made_up(path, heroes, coins, file=1, fill=None):
     """Clear Data nobody has played for: a save with nothing in it but four heroes, in the layout that gs_save.cpp reads."""
     first, second = bytearray(0xFF0), bytearray(0xFF0)
     first[0:5], first[0xC], first[0x21] = b"Maker", heroes[0]["level"], 1    # the file's name, its level, "is Clear Data"
@@ -106,6 +106,8 @@ def made_up(path, heroes, coins, file=1):
         struct.pack_into("<4I", r, 0xF8, *h["djinn"])
         struct.pack_into("<15H", r, 0xD8, *h["bag"])
         first[0x500 + 332 * i:0x500 + 332 * i + 332] = r
+    if fill:                                                # more into its two blocks, whose first byte is that of 0x02000000 and 0x02001000
+        fill(first, second)
     out = bytearray(b"\xff" * 0x10000)
     for at, number, body in ((0, file - 1, first), (0x1000, file + 2, second)):
         out[at:at + 0x1000] = struct.pack("<7sBHH4x", b"CAMELOT", number, sum(body[:0xFE8]) & 0xFFFF, 1) + body
