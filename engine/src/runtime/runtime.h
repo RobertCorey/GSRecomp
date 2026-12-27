@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "save_keeper.h"
+
 namespace gbarecomp {
 
 // Per-game built-in defaults baked into a game runner at compile time.
@@ -37,6 +39,10 @@ struct RunOptions {
     // bytes (Golden Sun files 4-9). 0 = none. Persisted next to the .sav and
     // carried in save states; see gba/save_extension.h.
     std::size_t save_extension_bytes = 0;
+
+    // Tells the game's files apart, so that the save files only take the ones
+    // it saves. nullptr: they are written as the game sees them, all at once.
+    MergeSaves merge_saves = nullptr;
 
     // Optional read-only game observer for exact, hash-gated function-entry
     // research. Installed only when the loaded ROM SHA-1 equals

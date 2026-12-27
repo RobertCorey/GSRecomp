@@ -98,6 +98,10 @@ add_test(NAME effect_sources COMMAND gsr_effect_sources_test)
 add_executable(gsr_new_game_flow_test tests/cpp/new_game_flow_test.cpp)
 add_test(NAME new_game_flow COMMAND gsr_new_game_flow_test)
 
+# What goes to the save files after a savestate was loaded, for both games.
+add_executable(gsr_save_merge_test tests/cpp/save_merge_test.cpp)
+add_test(NAME save_merge COMMAND gsr_save_merge_test)
+
 find_package(Python3 3.10 COMPONENTS Interpreter REQUIRED)
 # The public checkout has no Python tests; unittest calls finding none a failure.
 file(GLOB_RECURSE gsr_python_tests CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/test_*.py")
