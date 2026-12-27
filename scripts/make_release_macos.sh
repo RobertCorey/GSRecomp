@@ -170,14 +170,12 @@ dr_flac (public domain or MIT No Attribution, https://github.com/mackron/dr_libs
 SDL2 is included (zlib license, https://www.libsdl.org/).
 TXT
 
-# The icon: the launcher's logo on a plain square, which macOS rounds.
+# The icon: a plain square, which macOS rounds.
 iconset="$work/AppIcon.iconset"
 mkdir "$iconset"
-sips -Z 860 "$root/assets/launcher_logo.png" --out "$work/logo.png" >/dev/null
-sips --padToHeightWidth 1024 1024 --padColor 3B2C74 "$work/logo.png" --out "$work/icon.png" >/dev/null 2>&1
 for size in 16 32 128 256 512; do
-    sips -z $size $size "$work/icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
-    sips -z $((size * 2)) $((size * 2)) "$work/icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    sips -z $size $size "$root/assets/app_icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) "$root/assets/app_icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 

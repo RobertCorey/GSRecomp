@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Draw the launcher's logo (assets/launcher_logo.png) and its two cartridges (assets/cartridge_*.png). Needs Pillow.
+"""Draw the launcher's logo (assets/launcher_logo.png), its two cartridges (assets/cartridge_*.png) and the app
+icon (assets/app_icon.png). Needs Pillow.
 
 Our own drawing, so the pictures can be in the repository and in the downloads:
 plain lettering, not the games' logo, and a plain grey cartridge with a flat
@@ -70,6 +71,20 @@ def logo(name: str) -> None:
     image.resize((round(image.width / fine), round(image.height / fine)), Image.LANCZOS).save(ASSETS / name, optimize=True)
 
 
+def app_icon(name: str) -> None:
+    """The Mac and Android app icon: the initials over the logo's line. The logo's words cannot be read at an icon's size.
+    Everything stays inside a circle, because many phones cut the square to one."""
+    size, fine = 1024, 2
+    image = Image.new("RGB", (size * fine, size * fine), "#0a1620")
+    draw = ImageDraw.Draw(image)
+    draw.text((512 * fine, 610 * fine), "GS", "#fff6dc", ImageFont.load_default(500 * fine), "ms",
+              stroke_width=16 * fine, stroke_fill="#fff6dc")
+    for x0, x1, color in ((182, 512, "#c8553d"), (512, 842, "#3d7ec8")):
+        draw.rectangle([v * fine for v in (x0, 706, x1 - 1, 766)], fill=color)
+    image.resize((size, size), Image.LANCZOS).save(ASSETS / name, optimize=True)
+
+
 logo("launcher_logo.png")
+app_icon("app_icon.png")
 cartridge("cartridge_broken_seal.png", "#c8553d", "#7d2b2b", ["The", "Broken Seal"])
 cartridge("cartridge_lost_age.png", "#3d7ec8", "#234a7d", ["The", "Lost Age"])
