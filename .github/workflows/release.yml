@@ -1,0 +1,20 @@
+# GitHub shows a "Run workflow" button only for a workflow that is on the main branch.
+# This file is that button and builds nothing. The real one is the file of the same name on
+# the release branch: Actions > Release > Run workflow > choose that branch.
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as v1.0.0 (becomes the release's tag)
+        required: true
+      upload:
+        description: Put the downloads in a draft release (off = only try the builds)
+        type: boolean
+        default: false
+permissions: {}
+jobs:
+  wrong-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "::error::Choose the release branch under Use workflow from, not main."; exit 1
