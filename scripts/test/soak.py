@@ -238,9 +238,13 @@ class Long(fuzz.Run):
         w(g.store, here)
         view = g.view
         got = []
-        for _ in range(1 if self.first else 2):
+        for turn in range(4 if self.first else 2):          # the walking speed lives in the program: random presses may have changed it
             w(g.resize, "360x240")
             w(g.load, home)
+            if turn and self.first:
+                for k in ("ST", "D", "A", "R", "B", "B", "B", "B"):     # Quality of Life > Walking speed, one step on
+                    w(g.tap, k, 40, 5)
+                w(g.load, home)
             t = sample(g)["cpu"]
             for k in "DLUR":
                 w(g.run, 60, k)
@@ -250,6 +254,8 @@ class Long(fuzz.Run):
             s = w(g.state)
             got.append((s, w(g.picture), cost))
             w(g.store, self.folder + "/bench-end.st" if not self.first else self.folder + "/now.st")
+            if self.first and all(s[k] == self.first["state"][k] for k in s if k != "cycles"):
+                break
         state, pic, cost = got[-1]
         if not self.first:
             self.first = dict(state=state, pic=pic, same=got[0][0] == state, cost=[])
