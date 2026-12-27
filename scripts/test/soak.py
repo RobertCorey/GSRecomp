@@ -15,6 +15,7 @@ import argparse
 import glob
 import gzip
 import json
+import operator
 import os
 import random
 import shutil
@@ -57,6 +58,18 @@ def sample(g):
     out = usage.of(g.p.pid)
     out["log"] = os.path.getsize(g.log_path)
     return out
+
+
+def kept(g):
+    """The facts a save must bring back. Heroes raised by `strong` are above what the game allows and are counted anew by it."""
+    out = facts(g)
+    out["party"] = [tuple(kv for kv in u if dict(u)["hpmax"] <= 1999 or kv[0] not in ("hpmax", "ppmax", "hp", "pp")) for u in out["party"]]
+    return out
+
+
+def same(a, b):
+    """Two parties, by what both tell."""
+    return len(a) == len(b) and all(dict(x)[k] == dict(y)[k] for x, y in zip(a, b) for k in dict(x).keys() & dict(y).keys())
 
 
 def resume(g, row):
@@ -153,7 +166,7 @@ class Long(fuzz.Run):
         w(g.run, 60)
         if w(g.mode) != "free":
             return
-        before, want = self.written(), w(facts, g)
+        before, want = self.written(), w(kept, g)
         w(g.tap, "ST", 70, 6)
         for k, n in ("A", 70), ("A", 70), ("L", 40), ("A", 240):
             w(g.tap, k, n, 6)
@@ -184,11 +197,11 @@ class Long(fuzz.Run):
                 self.restart()
                 g = self.g
             up = w(resume, g, row)
-            have = w(facts, g) if up else None
+            have = w(kept, g) if up else None
             if sav:
                 g.close()
             # Going into a room again may start its scene; what a save must bring back is the party and what it owns.
-            wrong = [k for k in ("room", "coins", "party", "bags") if have[k] != want[k]] if up else ["no Continue"]
+            wrong = [k for k in ("room", "coins", "party", "bags") if not (same if k == "party" else operator.eq)(have[k], want[k])] if up else ["no Continue"]
             if not wrong:
                 return
             first = first if row else (wrong, have)
