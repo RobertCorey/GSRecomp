@@ -133,12 +133,15 @@ def play(what, broken, name):
     path = os.path.join(game.WORK, "run", name + ".sav")
     file = save_for(what, path)
     states, kept = by_cable(path, file, name)
-    if broken:                                              # one HP more or less for Isaac, as the other kinds do it
+    if broken:                                              # one HP more or less for Isaac on arrival, and one story flag kept
         states = [b[:0x558] + bytes([b[0x558] ^ 1]) + b[0x559:] for b in states]
+        kept = kept[:0x100] + bytes([kept[0x100] ^ 1]) + kept[0x101:]
     g, ours, ours_kept = by_seamless(path, file, name)
     out = types.SimpleNamespace(g=g, frames=1, late=[], after=[], unlike=[], slower=[], found=[])
     arrived = min((differences(ARRIVED, ours, b, WORN) for b in states), key=len)
     for d in arrived, differences(KEPT[0], ours_kept, kept, DICE):
         if d:
             out.found.append((0, g.room(), d))
+    if broken and len(out.found) != 2:
+        raise RuntimeError("only one of the two comparisons noticed")
     return out

@@ -9,16 +9,18 @@ from game import WORLD, Game, LostAge
 CHALLENGE, RUN = 0x02000028, 0x02000030                    # Challenge Mode's four, then the random run and shuffled equipment, 16
 
 
-def begin(g, difficulty=0, everything_random=False, heroes=0):
+def begin(g, difficulty=0, everything_random=False, heroes=()):
     """New Game with these answers, the opening skipped. `difficulty` counts down from Normal; everything_random: all
-    there is to tick, and every question it leads to answered with its first row; heroes: a challenge with the first so many of the list."""
+    there is to tick, and every question it leads to answered with its first row; heroes: a challenge with these
+    of the list, counted from 0."""
     g.run(700)
     names = "ST A D A" if g.which == "tbs" else "ST A D A R A A"
     ticks = "A D A D A D A D A D D A ST" if everything_random else "ST"    # Weapons, Armor, Items, Coins, Psynergy, (Enemy Skills,) Djinn
     follow = "A A U A A" if everything_random else ""                  # stats: Off, prices: Normal, Fair Play: Continue, Play this seed
-    # Solo, Duo or Triple, then the heroes from the top of the list; or the whole party.
-    chosen = "D " * heroes + "A " + "A D " * heroes if heroes else "A"
-    chosen = chosen.strip().removesuffix(" D")
+    chosen, row = "D " * len(heroes) + "A", 0               # the whole party; Solo, Duo or Triple, and then who
+    for n in heroes:
+        chosen += (" D" if n > row else " U") * abs(n - row) + " A"
+        row = n
     last = "D A ST" if g.which == "tbs" else "A ST"         # skip the opening
     for k in " ".join((names, "D " * difficulty + "A", ticks, follow, chosen, last, "A")).split():
         g.tap(k, 60, 6)
@@ -119,25 +121,40 @@ def randomizer(view, mark, G):
             return wrong + ([f"the run was {run.hex()}"] if wrong else [])
 
 
+# Who is chosen, by row of the list; somebody who is there from the start is always left out. The lists are Isaac, Garet, Ivan, Mia, and
+# Felix, Jenna, Sheba, Piers, Isaac, Garet, Ivan, Mia; the last choice there, No 2nd party, has four.
+CHOICES = {"tbs": ((1,), (3, 1), (1, 3, 2)), "tla": ((1,), (3, 1), (2, 3, 5), (1, 3, 4, 7))}
+WHO = {"tbs": (0, 1, 2, 3), "tla": (4, 5, 6, 7, 0, 1, 2, 3)}           # hero by row
+
+
+def everybody(g):
+    """All who have joined, in the party's order; Game.members() names only the four in front."""
+    flags = g.u8(g.FLAGS)
+    return list(g.read(g.PARTY, bin(flags).count("1")))
+
+
 def challenge(view, mark, G):
-    """Challenge Mode with one, two and three heroes: only those chosen stand, also after a save, Continue and a fight."""
+    """Challenge Mode with one, two and three heroes, in The Lost Age also four: only those chosen stand, and not whoever is there anyway:
+    at the start, after a save, Continue and a fight, and when somebody joins who was not chosen. That nothing revives them is not tried."""
     with G(view) as g:
         begin(g)
         if any(g.read(CHALLENGE, 4)) or not all(u["hp"] for u in g.party()):
             return ["a game without a challenge has one"]
     wrong = []
-    for size in (1, 2, 3):
+    for rows in CHOICES[G.which]:
+        picks, size = [WHO[G.which][n] for n in rows], len(rows)
+
         def standing(g, when):
-            """The heroes who have joined and are among those chosen, and nobody else."""
-            up, chosen = [i for i in g.members() if g.unit(i)["hp"]], [i for i in g.members() if i in picks]
-            return [] if up == chosen and up else [f"{size} chosen: {when} heroes {up} stand of {g.members()}, not {chosen}"]
+            """Heroes who have joined stand when they are among those chosen, and nobody else; both kinds must be there."""
+            there = everybody(g)
+            up, chosen = [i for i in there if g.unit(i)["hp"]], [i for i in there if i in picks]
+            return [] if up == chosen and up and up != there else [f"{picks} chosen: {when} heroes {up} stand of {there}"]
         with G(view) as g:
-            begin(g, heroes=size)
+            begin(g, heroes=rows)
             rule = g.read(CHALLENGE, 4)
-            picks = [rule[1] >> 4, rule[1] & 15, rule[2] >> 4][:size]           # challenge_format.h
-            if rule[0] != 0xC0 | size or len({p for p in picks if p < 8}) != size:
-                g.shot(f"challenge-{size}")
-                wrong.append(f"{size} chosen: the save says {rule.hex()}")
+            if rule[0] != 0xC0 | size or [rule[1] >> 4, rule[1] & 15, rule[2] >> 4, rule[2] & 15][:size] != picks:   # challenge_format.h
+                g.shot(f"challenge-{g.which}-{size}")
+                wrong.append(f"{picks} chosen: the save says {rule.hex()}")
                 continue
             wrong += standing(g, "at the start")
             g = save_and_continue(g, view)
@@ -146,11 +163,22 @@ def challenge(view, mark, G):
                 if g.read(CHALLENGE, 4) != rule:
                     wrong.append(f"the challenge was {rule.hex()}, is {g.read(CHALLENGE, 4).hex()}")
                 # Alone at level 1 he can lose, and enemies run from him: one blow has to do.
-                b = g.UNITS + 332 * next(i for i in g.members() if i in picks)
+                b = g.UNITS + 332 * next(i for i in everybody(g) if i in picks)
                 g.poke([(b + o, struct.pack("<H", v)) for o, v in ((16, 3000), (24, 600), (26, 600), (28, 600), (52, 3000), (56, 3000))])
                 meet(g)
-                fought(g, wrong, f"challenge-{size}-fight")
-                wrong += standing(g, "after a fight") + g.complaints()
+                fought(g, wrong, f"challenge-{g.which}-{size}-fight")
+                wrong += standing(g, "after a fight")
+                # Somebody joins as the story does it: the flag, and a place at the end of the order.
+                new = next((i for i in range(4 if g.which == "tbs" else 8) if i not in everybody(g) and i not in picks), None)
+                if new is not None:
+                    order = everybody(g) + [new]
+                    g.poke([(g.FLAGS, (0xFF, 1 << new)), (g.PARTY, bytes(order))]
+                           + [(g.UNITS + 332 * new + o, struct.pack("<H", 100)) for o in (0x34, 0x38)])
+                    g.run(120)
+                    if new not in everybody(g):
+                        wrong.append(f"hero {new} did not join: this shows nothing")
+                    wrong += standing(g, f"after hero {new} joined")
+                wrong += g.complaints()
     return wrong
 
 
@@ -213,50 +241,117 @@ def custom_battle(view, mark, G):
 
 
 def long_fight(g):
-    """The fight they are in, made long: everybody can take many blows. The game counts the numbers it fights with from these."""
-    hp, foes = struct.pack("<H", 900), struct.pack("<H", 240)
+    """The fight they are in, made long: everybody can take many blows, and the party has taken half of them, so that something can be
+    healed. The game counts the numbers it fights with from these."""
+    base, foes, half = struct.pack("<H", 900), struct.pack("<H", 500), struct.pack("<H", 450)
     at = g.u32(g.FOES)
-    g.poke([(g.UNITS + 332 * i + o, hp) for i in g.members() for o in (0x10, 0x34, 0x38)]
+    g.poke([(g.UNITS + 332 * i + o, v) for i in g.members() for o, v in ((0x10, base), (0x34, base), (0x38, half), (0x14, struct.pack("<H", 0x2000)))]
            + [(at + 332 * i + o, foes) for i in range(len(g.foes())) for o in (0x10, 0x34, 0x38)])
 
 
-def blows(g):
-    """Plain attacks until the fight is over: every change of anybody's HP in order, looked at after each picture, and the pictures it
-    took. At 4x a picture is four frames of the fight; two blows are much further apart."""
-    out, pictures = [], 0
-    while g.battle() and pictures < 30000:
-        g.run(1, "A" if pictures % 12 < 3 else "")
-        pictures += 1
-        if g.battle():
-            now = [u["hp"] for u in g.party()], [f[0] for f in g.foes()]
-            if not out or out[-1] != now:
-                out.append(now)
-    return out, pictures
+# The menus of a fight: pointer to the fight's screen data; in it number of icons, cursor and icons; and what says that it is open.
+COMMANDS = {"tbs": (0x03001F34, 0x2B0, 0x2E4, 0x03001E50, 0x03007DD8), "tla": (0x030000E4, 0x2C8, 0x2FC, 0x03000000, 0x03007E0C)}
+ATTACK, PSYNERGY, ITEM, FIGHT, DJINN, SUMMON = 0, 1, 2, 14, 15, 16                          # icons
+
+
+def commands(g):
+    """(icons, the one the cursor is on, whose turn it is to choose), or None when no menu waits."""
+    screen, at, top, topmost, who = COMMANDS[g.which]
+    a = g.u32(screen)
+    if not 0x02000000 <= a < 0x02040000 or g.u32(topmost) != a + top:
+        return None
+    w = struct.unpack("<24i", g.read(a + at, 96))
+    return (w[7:7 + w[1]], w[5], g.u32(who)) if 1 <= w[1] <= 7 and 0 <= w[5] < w[1] else None
+
+
+def fight_state(g):
+    """HP and PP, Djinn that are set, and bags of the party; HP of the enemies."""
+    units, foes, members = g.read(g.UNITS, 8 * 332), g.read(g.u32(g.FOES), 5 * 332), g.members()
+    heroes = [units[332 * i:332 * i + 332] for i in members]
+    return [(*struct.unpack_from("<hh", r, 0x38), struct.unpack_from("<4I", r, 0x108), r[0xD8:0xF6].hex().rstrip("0")) for r in heroes], \
+        [struct.unpack_from("<h", foes, 332 * i + 0x38)[0] for i in range(5) if struct.unpack_from("<h", foes, 332 * i + 0x34)[0] > 0]
+
+
+def full_fight(g):
+    """A fight with all there is: summon, Psynergy, items, Djinn and attacks, chosen in the menus by what is there at that moment, so that
+    the choices do not depend on how fast the fight runs. Every change of fight_state() from the first menu on, which kinds were used, and
+    the pictures it took. Presses last one picture, at 4x four frames."""
+    out, used, count, turn, refused = [], set(), [0], 0, set()
+
+    def run(n, keys=""):
+        for _ in range(n):
+            g.run(1, keys)
+            count[0] += 1
+            keys = ""
+            if started and g.battle():
+                now = fight_state(g)
+                if not out or out[-1] != now:
+                    out.append(now)
+
+    started, waited, asked = False, 0, False
+    while g.battle() and count[0] < 40000:
+        menu = commands(g)
+        if not menu:
+            waited += 1
+            if waited % 60:
+                run(5, "A")
+                continue
+            for _ in range(3):                              # a list that takes nothing: out of it, and something else
+                run(20, "B")
+            refused |= {(turn, w, k) for w in range(8) for k in (SUMMON, DJINN, ITEM, PSYNERGY)}
+            continue
+        waited = 0
+        icons, cursor, who = menu
+        started = True
+        if icons[0] == FIGHT:
+            run(12, "A" if cursor == 0 else "L")
+            asked = True
+            continue
+        if asked:                                           # not counted at the press: how long the menu takes to go depends on the speed
+            turn, asked = turn + 1, False
+        heroes, _ = fight_state(g)
+        hero = heroes[who] if who < len(heroes) else heroes[0]
+        standby = any(g.unit(i)["held"][e] & ~g.unit(i)["set"][e] for i in g.members() for e in range(4))
+        wish = [k for k, can in ((SUMMON, standby and who == 0), (DJINN, any(hero[2])), (ITEM, (turn + who) % 3 == 1), (PSYNERGY, hero[1] > 8))
+                if can and k in icons and (turn, who, k) not in refused] + [ATTACK]
+        kind = wish[0]
+        if icons[cursor] != kind:
+            run(6, "R")
+            continue
+        run(30, "A")                                        # the list, then its first line, then the first target
+        if kind != ATTACK:
+            run(30, "A")
+        run(30, "A")
+        after = commands(g)
+        if after and after[2] == who and after[0] == icons:    # the game does not take it
+            refused.add((turn, who, kind))
+        else:
+            used.add(kind)
+    return out, used, count[0]
 
 
 def battle_speed(view, mark, G):
-    """Battle Speed: at 2x and 4x the same fight goes the same way as at 1x, blow by blow, takes less time, and pays the same."""
+    """Battle Speed: at 2x and 4x the same fight goes the same way as at 1x, blow by blow, takes less time, and pays the same. The fight has
+    attacks, Psynergy, items, a Djinni unleashed and one summoned."""
     seen = []
     for speed in (0, 1, 2):
         with G(view, options={"BattleSpeed": speed}) as g:
             begin(g)
             meet(g)
             long_fight(g)
-            went, pictures = blows(g)
-            # Before the first blow the game counts everybody's numbers anew, one after another or in one picture.
-            while len(went) > 1 and went[0][1] == went[1][1]:
-                del went[0]
+            went, used, pictures = full_fight(g)
             g.until(lambda: g.mode() == "free", 3000, 60, "B")
-            seen.append((went, [(u["hp"], u["exp"]) for u in g.party()] + [g.coins()], pictures))
+            seen.append((went, [(u["hp"], u["pp"], u["exp"]) for u in g.party()] + [g.coins()], pictures, used))
     wrong = []
-    if len(seen[0][0]) < 15:
-        wrong.append(f"only {len(seen[0][0])} blows: this shows little")
-    for name, (went, end, _) in zip(("2x", "4x"), seen[1:]):
+    lacks = {ATTACK: "attack", PSYNERGY: "Psynergy", ITEM: "item", DJINN: "Djinni", SUMMON: "summon"}
+    if len(seen[0][0]) < 15 or set(lacks) - seen[0][3]:
+        wrong.append(f"this shows little: {len(seen[0][0])} changes, without {[lacks[k] for k in set(lacks) - seen[0][3]]}")
+    for name, (went, end, _, _) in zip(("2x", "4x"), seen[1:]):
         if went != seen[0][0]:
             n = next((i for i, (a, b) in enumerate(zip(went, seen[0][0])) if a != b), min(len(went), len(seen[0][0])))
-            wrong.append(f"at {name} blow {n} of {len(seen[0][0])} is another: HP {went[n:n + 2]}, at 1x {seen[0][0][n:n + 2]}")
+            wrong.append(f"at {name} change {n} of {len(seen[0][0])} is another: {went[n:n + 2]}, at 1x {seen[0][0][n:n + 2]}")
         if end != seen[0][1]:
-            wrong.append(f"at {name} HP, experience and coins afterwards are {end}, at 1x {seen[0][1]}")
+            wrong.append(f"at {name} HP, PP, experience and coins afterwards are {end}, at 1x {seen[0][1]}")
     times = [s[2] for s in seen]
     return wrong + ([] if times[0] > times[1] > times[2] else [f"the fight took {times} pictures"])
 

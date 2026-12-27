@@ -105,7 +105,8 @@ def files_of(what, name):
         words = words[3:] if words[1:3] == ["lost", "age"] else words[1:]
         return helpers("bugs/" + "_".join(words[:-1]) + ".py")
     return {"full": (f"full/{name.split(':')[0]}.py", "full/checkpoints.py", "game.py"), "window": ("window.py", "hands.py", "hands.mm", "game.py"),
-            "original": ("original/jobs.py", "original/lockstep.py", "original/console.c", "original/emulator.py", "original/tla-opening.txt", "game.py"),
+            "original": ("original/jobs.py", "original/lockstep.py", "original/console.c", "original/emulator.py", "original/tla-opening.txt", "game.py",
+                         *(("original/transfer.py", "seamless.py") if " transfer " in name else ())),
             "fuzz": ("fuzz.py", "game.py")}[what]
 
 
