@@ -182,14 +182,13 @@ class Long(fuzz.Run):
             w(g.run, 20, k)
         sav = None
         if how == "beside":                                 # this copy plays on; what it saved is loaded by others
-            path = self.folder + "/beside.st"
-            w(g.store, path)
-            maker = self.other(g.view)
-            maker.run(30)
-            maker.load(path)
-            maker.s.sendall(b'{"cmd":"quit"}\n')
-            maker.p.wait(fuzz.SLOW * 10)                    # it writes the save file as it ends, which can take long on a busy computer
-            sav = maker.save_path
+            sav, new = self.folder + "/beside.sav", self.written() - before
+            for _ in range(20):                             # the file follows the save memory after a moment
+                if any(h in b for b in self.files(sav) for h in new):
+                    break
+                w(g.run, 60)
+            else:
+                raise fuzz.Broke("lost save: it never reached the disk")
         for row in range(10):                               # the list may have put the save in another file than the first
             if sav:
                 g = self.other(g.view, sav)
@@ -223,19 +222,28 @@ class Long(fuzz.Run):
         ram = state.find(self.watched(self.g.read, 0x02000000, 0x40000))
         return {state[m.start():m.start() + 16] for m in fuzz.re.finditer(b"CAMELOT", state) if not ram <= m.start() < ram + 0x40000}
 
+    def files(self, to):
+        """Copies the save files as they are on the disk now; what is in them."""
+        found = []
+        for end in ("", "4-9"):
+            if os.path.exists(to + end):
+                os.remove(to + end)
+            if os.path.exists(self.g.save_path + end):
+                shutil.copy(self.g.save_path + end, to + end)
+                with open(to + end, "rb") as f:
+                    found.append(f.read())
+        return found
+
     def restart(self):
         g, sav = self.g, self.folder + "/on.sav"
         view = g.view
         self.watched(self.quit)
-        for end in ("", "4-9"):
-            if os.path.exists(g.save_path + end):
-                shutil.copy(g.save_path + end, sav + end)
-        self.start(save=sav if os.path.exists(sav) else None, view=view)
+        self.start(save=sav if self.files(sav) else None, view=view)
         self.watched(self.g.run, 30)
 
     def power(self):
         self.restart()
-        if os.path.exists(self.folder + "/on.sav"):
+        if os.path.exists(self.g.save_path) or os.path.exists(self.g.save_path + "4-9"):
             self.watched(self.g.resume)
 
     def copy(self, slot):
