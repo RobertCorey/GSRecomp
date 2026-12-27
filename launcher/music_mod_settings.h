@@ -12,6 +12,7 @@
 
 #include "../engine/src/runtime/game_options.h"
 #include "../engine/src/runtime/host_window.h"
+#include "settings_file.h"
 
 namespace gsr_collection {
 
@@ -70,18 +71,10 @@ inline bool set_music_mod(const std::filesystem::path& options_file, bool on,
                           const char* option = gbarecomp::kOptionMusicMod) {
     const std::string key = std::string(option) + "=";
     std::vector<std::string> lines;
-    {
-        std::ifstream input(options_file);
-        std::string line;
-        while (std::getline(input, line))
-            if (line.rfind(key, 0) != 0) lines.push_back(line);
-    }
+    if (!read_settings_file(options_file, lines)) return false;
+    std::erase_if(lines, [&](const std::string& line) { return line.rfind(key, 0) == 0; });
     lines.push_back(key + (on ? "1" : "0"));
-    std::error_code ec;
-    std::filesystem::create_directories(options_file.parent_path(), ec);
-    std::ofstream output(options_file, std::ios::trunc);
-    for (const auto& kept : lines) output << kept << '\n';
-    return static_cast<bool>(output);
+    return write_settings_file(options_file, lines);
 }
 
 }  // namespace gsr_collection

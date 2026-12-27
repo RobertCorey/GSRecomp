@@ -92,20 +92,23 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
   `tla game: places *x* x2`, `game: arena after hit * x2`, `game: backdrop ends *`, `game: door curtain * x2`, `game: map opens * x2`,
   `game: party legs * x2`, `game: reveal circle * x2`, `tbs game: monster breath * x2`, `tbs game: neptune sea * x2`,
   `tbs game: stars beside * x2`, `tbs game: torn away * x2`, `tbs game: lamp light *`, `tbs game: pond drain *`, `tbs game: quake line *`,
-  `tbs game: ship under water *`, `tla game: charon land * x2`, `tla game: daedalus forest * x2`, `tla game: loose light rays *`,
+  `tbs game: ship under water *`, `tbs game: xian dust * x2`, `tla game: charon land * x2`, `tla game: daedalus forest * x2`, `tla game: loose light rays *`,
   `tla game: monster fire * x2`, `tla game: summon wing * x2`, `tla game: twin shear * x2`, `tla game: ulysses circle * x2`
 
 ### Window and controls
 - Label: stable
-- Rule: Every key, button and stick reaches the game once, for as long as it is held. Full screen, window sizes, view sizes, the F1 menu
-  and pauses leave the game as it was. It runs at the console's speed.
-- Shown by: `game: every button *`, `window: keyboard`, `window: controller`, `window: changed keys`, `window: changed buttons`,
-  `window: full screen`, `window: sizes`, `window: views`, `window: menu`, `window: pauses`, `window: steady`
+- Rule: Every key, button and stick reaches the game once, for as long as it is held, and does nothing else. Keys chosen in the F1 menu are
+  still the same after a restart. Full screen, window sizes, view sizes, the F1 menu and pauses leave the game as it was. It runs at the
+  console's speed. Every setting of the F1 menu can be changed, is the same after a restart, and changes only what it says.
+- Shown by: `game: every button *`, `window: keyboard`, `window: controller`, `window: two controllers`, `window: changed keys`, `window: changed buttons`,
+  `window: odd keys`, `window: full screen`, `window: sizes`, `window: next start`, `window: views`, `window: menu`, `window: settings`, `window: pauses`, `window: steady`
 
 ### Starting and quitting
 - Label: stable
-- Rule: It starts from the launcher or says in words why not. It ends when told to, at any moment, without a crash.
-- Shown by: `game: start refused *`, `game: folder as rom *`, `game: closing *`, `engine: the launcher builds`, `window: early load`,
+- Rule: It starts from the launcher or says in words why not. It ends when told to, at any moment, without a crash. The launcher's settings
+  are there again the next time; when they cannot be written, the old ones stay. A ROM that is damaged or of the other game is refused in words and
+  changes nothing that was there.
+- Shown by: `engine: settings_file`, `engine: choose_rom`, `game: damaged rom *`, `game: start refused *`, `game: folder as rom *`, `game: closing *`, `engine: the launcher builds`, `window: early load`,
   `window: quitting`, `window: launcher`
 
 ### No crash or freeze

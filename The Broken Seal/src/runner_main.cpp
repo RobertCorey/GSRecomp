@@ -826,7 +826,6 @@ std::uint64_t g_golden_sun_obj_f0_placed = 0;
 std::uint64_t g_golden_sun_obj_f0_placed_prev_frame = 0;
 
 bool golden_sun_experimental_fixes_enabled();
-bool golden_sun_expanded_obj_view_active();
 
 enum class GoldenSunObjYOutcome : std::uint8_t {
     CoordinateRejected = 0,
@@ -5263,6 +5262,8 @@ void record_golden_sun_obj_y_transition(
     }
 }
 
+}  // namespace
+namespace gsr_runner {
 bool golden_sun_expanded_obj_view_active() {
     return g_ws_active && gsr::widescreen::golden_sun_expanded_view_active(
         gsr::widescreen::kNativeWidth + g_golden_sun_wide_extra_left +
@@ -5272,6 +5273,8 @@ bool golden_sun_expanded_obj_view_active() {
         g_golden_sun_wide_extra_left, g_golden_sun_wide_extra_right,
         g_golden_sun_wide_extra_top, g_golden_sun_wide_extra_bottom);
 }
+}  // namespace gsr_runner
+namespace {
 
 // First-failing-clause bucket for golden_sun_obj_provider_provenance's
 // usable() predicate below. Measurement only: this labels which conjunct of

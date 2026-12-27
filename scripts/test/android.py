@@ -1,6 +1,7 @@
 """The same tests on Android, on an emulator or a phone on a cable: the code the app ships, built for it here.
 
   run.py android engine | game | play | prove ...       as without `android`; the engine and the game run on Android, the test here
+  run.py android app                          leaving the installed app and coming back to it (android_app.py)
   run.py android doctor                       what this computer has and still needs for it
   run.py android setup                        gets the build tools, the system image, SDL's source and the phone's compiler, and makes the emulator
   run.py android stop                         turns the emulator off
@@ -11,7 +12,7 @@ and so is this: the emulator runs on a Mac with an Apple processor or on ARM Lin
 it is the only device there, or named by ANDROID_SERIAL; it needs USB debugging and nothing is installed on it. ROMs, saves and the
 built games are copied to its /data/local/tmp/gsrecomp, which only `adb` can read; `clean` empties that too.
 
-What it does not show: the app itself, its Java half, touch and the building of a game on the phone."""
+What it does not show, but for `app`: the app itself, its Java half, touch and the building of a game on the phone."""
 import glob
 import hashlib
 import io
@@ -291,7 +292,7 @@ def doctor():
 
 def main(argv):
     import run
-    if not argv or argv[0] not in ("engine", "game", "full", "play", "prove", "diverge", "hunt", "fuzz", "original", "doctor", "setup", "stop", "clean"):
+    if not argv or argv[0] not in ("engine", "game", "full", "play", "prove", "diverge", "hunt", "fuzz", "original", "app", "doctor", "setup", "stop", "clean"):
         print(__doc__)
         return 0 if argv and argv[0] in ("-h", "--help") else 3
     if build.WINDOWS:
@@ -319,6 +320,9 @@ def main(argv):
         return 0
     if argv[0] != "play" or argv[1:2] == ["start"]:
         up()
+    if argv[0] == "app":
+        import android_app
+        return android_app.main(argv[1:])
     os.environ["GSR_TEST_ON"] = build.ON = "android"        # also for the runs that prove.py starts
     if "GSR_TEST_LIMIT" not in os.environ:                  # everything takes several times longer in the emulator
         os.environ["GSR_TEST_LIMIT"], run.game.LIMIT = "1200", 1200

@@ -395,6 +395,7 @@ extern std::uint32_t g_golden_sun_func1dc8_last_base;
 extern std::uint64_t g_golden_sun_func1dc8_last_generation;
 extern std::uint32_t g_decoder_text_id;
 extern gsr::TileRingRedraw g_tile_ring_redraw;
+bool golden_sun_expanded_obj_view_active();
 
 // ---- Variables defined in runner_settings.cpp ----
 extern SettingsPageFont g_settings_font;

@@ -90,6 +90,10 @@ inline const char* pad_synth_name(int id) {
     }
 }
 
+// The key's name for the Controls page and keybinds.ini. Some keys have none
+// in SDL, such as the one left of Z on European keyboards: "Key 100".
+const char* scancode_name(int scancode);
+
 // Returns the synthetic id for a name (case-insensitive), or -1 if unknown.
 inline int pad_synth_from_name(const char* name) {
     if (!name) return -1;
