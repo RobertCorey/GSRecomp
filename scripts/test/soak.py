@@ -199,6 +199,7 @@ class Long(fuzz.Run):
             self.refused += 1
             return None
         self.saves += 1
+        self.fresh = {h[:10] for h in self.written() - before if h[7] < 16}     # number and sum of each new record; 16 is a free place
         return want
 
     def flush(self):
@@ -232,8 +233,10 @@ class Long(fuzz.Run):
         own = {9} if self.p["options"].get("Autosave") else set()
         new = {f for f in had.keys() | has.keys() if had.get(f) != has.get(f)}
         self.into.update(new)
-        if "half" in has.values() or len(new - own) > 1 or want and not new or not want and new - own:
-            raise fuzz.Broke(f"files on the disk: {'a save' if want else 'no save'} {down} rows down changed {sorted(new)}: {had} became {has}")
+        # Looked for itself, for the same presses after the same savestate make the same save again.
+        lost = want and not all(any(h in b for b in self.files(self.folder + "/nine.sav")) for h in self.fresh)
+        if "half" in has.values() or len(new - own) > 1 or lost or not want and new - own:
+            raise fuzz.Broke(f"files on the disk: {'a save' if want else 'no save'} {down} rows down{', not there,' if lost else ''} changed {sorted(new)}: {had} became {has}")
         if want and again:
             self.continues(None, want, "power")
 
