@@ -504,7 +504,7 @@ class Game:
         """What the game itself reported going wrong. Code met at an address the translation did not foresee
         ("dispatch-miss") is run by the interpreter and is no fault while it is little; much of it would be slow."""
         out = {l.strip()[:200] for l in self.log().splitlines() if re.search(
-            r"refused \d+ frame|[Ee]rror|FATAL|declined|hang|failed=[1-9]|dispatch-miss\] reason=(?!not-healed)", l)}
+            r"refused \d+ frame|[Ee]rror|FATAL|declined|hang|failed=[1-9]|\[djinn-repair\]|dispatch-miss\] reason=(?!not-healed)", l)}
         out = {l for l in out if "previous run ended" not in l}   # another copy running beside this one
         for n in re.findall(r"interpreted_insns=(\d+)", self.log()):
             if int(n) > 200000:

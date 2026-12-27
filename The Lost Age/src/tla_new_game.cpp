@@ -706,6 +706,8 @@ void apply_levels() {
 // one from an edited save stays for good and gives the wrong class (issue 60).
 // They are counted again here, then the class and stats follow as when a
 // Djinni is set. A record whose owned Djinn do not add up is not a hero's.
+// Only while the player walks about (at_field_poll): a fight, the Djinn menu
+// and a save work on the same records over several frames.
 void repair_set_djinn_counts() {
     gba::GbaBus* b = bus();
     if (!b) return;
@@ -1071,6 +1073,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         std::uint32_t r0 = g_cpu.R[0];
         if (gsr::treasure::tla::on_entry(pc, lr, g_cpu.R[9], &r0)) g_cpu.R[0] = r0;
     }
+    if (gsr::radial_psynergy::at_field_poll(pc)) repair_set_djinn_counts();
     if (pc == TLA_ROM(0x08013560u)) {
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());
@@ -1078,7 +1081,6 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         ch::frame();
         gsr::treasure::tla::frame(rp::current(rp_game()), rw_game());
         gsr::run_sheet::frame();
-        repair_set_djinn_counts();
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
         gsr::companion_screen::frame();
     } else if (pc == TLA_ROM(0x080D2AA4u) && (g_cpu.R[14] == TLA_OVL("title", 0x020086A5u) ||

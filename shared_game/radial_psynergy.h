@@ -169,6 +169,12 @@ inline bool field_ready() {
     const std::uint32_t at = poll_frame.load();
     return at != 0 && frames.load() - at <= 2u;
 }
+// Inside that very poll: the player walks about, and no fight, save, text or
+// change of room is at work on the party's records.
+inline bool at_field_poll(std::uint32_t pc) {
+    return game && !busy && pc == game->poll &&
+           poll_frame.load() == std::max<std::uint32_t>(1u, frames.load());
+}
 inline void request_external_cast(unsigned id) {
     external_at.store(frames.load());
     external_cast.store(id);

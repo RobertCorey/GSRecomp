@@ -1224,8 +1224,8 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
 
         # The launcher's build runner, with this test standing in for the
         # builder: normal and low-resource builds, cancelling and restarting.
-        # Low-resource builds need Windows or systemd 254+.
-        if(NOT ANDROID)
+        # Low-resource builds need Windows or systemd 254+, so not on a Mac.
+        if(NOT ANDROID AND NOT APPLE)
             add_executable(gsr_build_resources_test
                 tests/cpp/build_resources_test.cpp
                 "${GBARECOMP_ROOT}/src/gba/file_replace.cpp"
@@ -1237,7 +1237,9 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
             target_link_libraries(gsr_build_resources_test PRIVATE
                 gbarecomp_imgui Threads::Threads)
             add_test(NAME build_resources COMMAND gsr_build_resources_test)
-
+        endif()
+        if(NOT ANDROID)
+            find_package(Threads REQUIRED)
             # Import from an older version, on made-up folders.
             add_executable(gsr_previous_version_import_test
                 tests/cpp/previous_version_import_test.cpp
