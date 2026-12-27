@@ -683,7 +683,9 @@ def save_editor(p):
     old, new, whole, b = change("Remove Djinni", (95, 429), may=("flags",))
     if sum(djinn(b)[1]) != sum(djinn(whole)[1]) - 1 or bag(b) != bag(whole):
         wrong.append(f"Remove Djinni: {djinn(whole)} became {djinn(b)}")
-    flags = old["flags"]
+    flags, bits = old["flags"], lambda f: int.from_bytes(f, "little")
+    if (bits(flags) ^ bits(new["flags"])).bit_count() != 1 or bits(new["flags"]) > bits(flags):
+        wrong.append("Remove Djinni: the Djinni cannot be found again, or another story flag changes")
     page(40)
     old, new, a, b = change("Give Djinni", (500, 470), first, (114, 520), may=("flags",))
     if sum(djinn(b)[1]) != sum(djinn(whole)[1]):
