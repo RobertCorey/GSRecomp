@@ -85,6 +85,7 @@ class Pair:
         self.parts = [self.stretches(LEFTOVERS[which]), self.stretches(LEFTOVERS[which] + BY_REFRESH[which])]
         self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
         self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
+        self.held = ""                                      # the buttons of the last frame, also from one play() to the next
         self.shut = -99                                     # when the last of those pages was left
         self.slower = []                                    # refreshes the recompiled game needed more, each time they came apart
         self.pc_g = self.pc_o = self.sp_g = 0
@@ -317,16 +318,16 @@ class Pair:
     def play(self, keys):
         """keys: one entry a frame. What differs while both keep the same time goes to .found, what differs after one
         needed longer to .late; then the original goes on from the recompiled game's state."""
-        i, slow, held, wait = 0, 0, "", 0
+        i, slow, wait = 0, 0, 0
         while i < len(keys):
             k, n = keys[i], 1
             if "SE" in k.split("+") and self.g.battle():    # changes the recompiled game's own battle speed
                 i += 1
                 continue
-            if self.early and k != held and wait < 30:      # it stands just before the refresh's routine, which reads the buttons:
-                k, i, wait = held, i - 1, wait + 1          # new ones would count there, but in the original, which is past it,
+            if self.early and k != self.held and wait < 30: # it stands just before the refresh's routine, which reads the buttons:
+                k, i, wait = self.held, i - 1, wait + 1     # new ones would count there, but in the original, which is past it,
             else:                                           # only at the next refresh
-                held, wait = k, 0
+                self.held, wait = k, 0
             while n < 12 and i + n < len(keys) and keys[i + n] == k:
                 n += 1
             if n > 1 and not slow and self.leap(k, n):
