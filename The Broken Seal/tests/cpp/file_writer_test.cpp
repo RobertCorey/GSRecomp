@@ -96,6 +96,19 @@ int main(int argc, char** argv) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1300));
     check(!fs::exists(next), "settings that were given up are written all the same");
 
+    // On a drive that is not connected, and then is: the settings on it stay.
+    const fs::path drive = root / "drive";
+    std::ofstream(drive) << "";
+    gba::write_settings_later(drive / "keys.ini", "defaults\n");
+    gba::wait_for_files();
+    fs::create_directories(root / "real drive");
+    std::ofstream(root / "real drive" / "keys.ini") << "the player's\n";
+    fs::remove(drive);
+    fs::rename(root / "real drive", drive);
+    check(!gba::waiting_text(drive / "keys.ini"), "the next change would not start from what the drive holds");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+    check(read(drive / "keys.ini") == "the player's\n", "settings that failed replace those on a drive that is back");
+
     // A program that ends right after giving a file: this one once more.
     std::string again = "\"" + std::string(argv[0]) + "\" \"" + (root / "last").string() + "\"";
 #ifdef _WIN32

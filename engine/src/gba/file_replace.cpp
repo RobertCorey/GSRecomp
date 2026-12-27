@@ -36,6 +36,7 @@ struct Copies {
         std::lock_guard lock(mutex);
         std::error_code ec;
         fs::path& copy = made[file];
+        const bool before = !copy.empty();
         for (int i = 1; copy.empty() && i < 100; ++i) {
             fs::path name = file;
             name += i == 1 ? ".tmp" : "." + std::to_string(i) + ".tmp";
@@ -45,7 +46,7 @@ struct Copies {
             fs::rename(tmp, copy, ec);
             if (!ec) return copy;
         }
-        made.erase(file);
+        if (!before) made.erase(file);  // else it is still there, to be removed one day
         return {};
     }
     void drop(const fs::path& file) {

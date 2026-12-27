@@ -7,6 +7,8 @@
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <system_error>
@@ -15,11 +17,28 @@
 namespace gba {
 namespace {
 
+// What a settings file held when it could not be written.
+struct Held {
+    bool there = false, read = false;
+    std::string text;
+};
+Held held(const std::filesystem::path& path) {
+    Held h;
+    std::error_code ec;
+    h.there = std::filesystem::exists(path, ec) || ec;
+    if (!h.there || !std::filesystem::is_regular_file(path, ec)) return h;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return h;
+    h.text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    h.read = !in.bad();
+    return h;
+}
+
 struct Writer {
     std::mutex mutex;
     std::condition_variable work, idle;
     std::deque<std::shared_ptr<FileWrite>> queue;   // the first is being written
-    struct Failed { std::shared_ptr<FileWrite> file; int tries; };
+    struct Failed { std::shared_ptr<FileWrite> file; int tries; Held was; };
     std::map<std::filesystem::path, Failed> failed; // settings to be tried again
     std::thread thread;
     bool stop = false;
@@ -34,6 +53,13 @@ void write(FileWrite& file) {
     file.ok = replace_file(file.path, file.bytes.data(), file.bytes.size(), &file.error);
 }
 
+// Somebody else wrote the file since, or it was on a drive that is back: what
+// failed did not start from what it holds now, and must not replace it.
+bool outdated(const Writer::Failed& failed) {
+    const Held now = held(failed.file->path);
+    return failed.was.there ? failed.was.read && now.read && now.text != failed.was.text : now.there;
+}
+
 // With the lock held, after a settings file was written or not. A newer
 // version, waiting or failed, makes this one void.
 void settings_written(Writer& w, const std::shared_ptr<FileWrite>& file) {
@@ -44,7 +70,7 @@ void settings_written(Writer& w, const std::shared_ptr<FileWrite>& file) {
         return;
     }
     if (tries == 1) std::fprintf(stderr, "[settings] %s\n", file->error.c_str());
-    w.failed[file->path] = {file, tries};
+    w.failed[file->path] = {file, tries, old != w.failed.end() ? old->second.was : held(file->path)};
 }
 
 constexpr int kTries = 10;
@@ -63,6 +89,11 @@ void try_failed(Writer& w, std::unique_lock<std::mutex>& lock, bool all) {
     for (const auto& file : again) {
         const auto now = w.failed.find(file->path);
         if (now == w.failed.end() || now->second.file != file) continue;
+        if (outdated(now->second)) {
+            std::fprintf(stderr, "[settings] %s has changed meanwhile and is left as it is\n", file->path.string().c_str());
+            w.failed.erase(now);
+            continue;
+        }
         w.queue.push_front(file);                   // whoever waits for the files waits for this too
         lock.unlock();
         write(*file);
@@ -168,7 +199,7 @@ std::optional<std::string> waiting_text(const std::filesystem::path& path) {
     std::lock_guard lock(w.mutex);
     for (auto it = w.queue.rbegin(); it != w.queue.rend(); ++it)
         if ((*it)->path == path) return std::string((*it)->bytes.begin(), (*it)->bytes.end());
-    if (const auto it = w.failed.find(path); it != w.failed.end())
+    if (const auto it = w.failed.find(path); it != w.failed.end() && !outdated(it->second))
         return std::string(it->second.file->bytes.begin(), it->second.file->bytes.end());
     return std::nullopt;
 }

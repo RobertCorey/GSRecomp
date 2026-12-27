@@ -1392,6 +1392,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         return 1;
     }
     bus.set_rom(rom.data(), rom.size());
+    bool cartridge_read = false, extension_read = false;
     if (header.save_type == gba::SaveType::SRAM) {
         std::size_t sram_bytes = args.save_size ? args.save_size : (32 * 1024);
         bus.save().configure_sram(sram_bytes);
@@ -1425,6 +1426,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                              args.save_path.c_str());
                 return 1;
             }
+            cartridge_read = true;
             if (!args.quiet) {
                 std::printf("save_loaded path=\"%s\" size=%zu/%zu\n",
                             args.save_path.c_str(), save_bytes.size(),
@@ -1464,6 +1466,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                              "%s\n", args.save_path.c_str());
                 return 1;
             }
+            cartridge_read = true;
             if (!args.quiet) {
                 std::printf("save_loaded path=\"%s\" size=%zu/%zu\n",
                             args.save_path.c_str(), save_bytes.size(),
@@ -1510,6 +1513,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                              "%s\n", args.save_path.c_str());
                 return 1;
             }
+            cartridge_read = true;
             if (!args.quiet) {
                 std::printf("save_loaded path=\"%s\" size=%zu/%zu\n",
                             args.save_path.c_str(), save_bytes.size(),
@@ -1543,6 +1547,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                              "extension %s\n", ext_path.c_str());
                 return 1;
             }
+            extension_read = true;
             if (!args.quiet) {
                 std::printf("save_extension_loaded path=\"%s\" size=%zu\n",
                             ext_path.c_str(), ext_bytes.size());
@@ -1575,14 +1580,11 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         gba::FileWriteRef cartridge, extension; // null: that file is not part of it
         bool cartridge_again = false, extension_again = false;
     } saving;
-    // Not there at the start, and not written since: one found there later, on
-    // a drive that was connected meanwhile, is a save this game never read.
+    // Not read at the start, and not written since: one found there later, on
+    // a drive that was connected meanwhile, is a save this game knows nothing of.
     struct SaveFile { std::string path; bool absent; };
-    SaveFile cartridge_file{args.save_path, false}, extension_file{gba::save_extension_path(args.save_path), false};
-    for (SaveFile* file : {&cartridge_file, &extension_file}) {
-        std::error_code ec;
-        file->absent = !std::filesystem::exists(file->path, ec);
-    }
+    SaveFile cartridge_file{args.save_path, !cartridge_read},
+             extension_file{gba::save_extension_path(args.save_path), !extension_read};
     // Keeps a copy of it before it is replaced. False when that fails.
     const auto keep_found = [&](SaveFile& file) {
         std::error_code ec;
@@ -1650,7 +1652,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         const bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again);
         const bool extension = bus.save().extension_dirty() || saving.extension_again;
         if (!cartridge && !extension) return true;
-        if (!keep_found(cartridge_file) || !keep_found(extension_file)) {
+        if ((cartridge && !keep_found(cartridge_file)) || (extension && !keep_found(extension_file))) {
             g_save_write_failing.store(true);
             return false;
         }
