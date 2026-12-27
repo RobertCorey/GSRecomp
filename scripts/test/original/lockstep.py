@@ -15,6 +15,7 @@ from .emulator import Original, OriginalLostAge
 FRAMES = {"tbs": 0x03001E40, "tla": 0x0300122C}
 REFRESHES = {"tbs": 0x03001800, "tla": 0x03001100}         # the game's count of screen refreshes
 REST = {"tbs": 0x08003324, "tla": 0x0801353A}              # here it waits for the next refresh, its frame's work done
+PEOPLE = {"tbs": (66, 0x70), "tla": (80, 0x80)}            # how many the place's list holds, from its sixth word on, and the size of one
 SEED = {"tbs": 0x03001CB4, "tla": 0x030011BC}
 LEFTOVERS = {"tbs": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)], "tla": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)]}
 # What goes by refreshes and not by frames of play: the sound, the counts of refreshes, and how far a frame's work gets.
@@ -155,9 +156,10 @@ class Pair:
         field = word(a, index(self.g.FIELD))
         areas = {"seed": [(SEED[self.which], SEED[self.which] + 4)]}
         if EWRAM <= field < EWRAM + 0x3F000:
-            actors = struct.unpack_from("<128I", a, index(field))   # the party's are listed before the others'
+            count, size = PEOPLE[self.which]
+            actors = struct.unpack_from(f"<{count}I", a, index(field) + 20)     # the party's are listed before the others'
             areas["place"] = [(field, field + 0x200)]
-            areas["people"] = [(x, x + 0x80) for x in actors if EWRAM <= x < EWRAM + 0x3FF00]
+            areas["people"] = [(x, x + size) for x in actors if EWRAM <= x < EWRAM + 0x3FF00]
         d = [x for x in d if not (x[0] == x[1] and {x[2], x[3]} == BIOS_LINES)]
         found = {name: [x for x in d if any(low <= x[1] and x[0] < high for low, high in those)] for name, those in areas.items()}
         return {name: those for name, those in found.items() if those}
