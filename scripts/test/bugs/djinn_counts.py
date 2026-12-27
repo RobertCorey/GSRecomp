@@ -3,31 +3,33 @@ this into the game's memory, also with every extra off). It may do so only then:
 from game import LostAge
 
 GAMES, VIEWS = (LostAge,), ("240x160",)
-COUNT, SET = 0x11C, 0x108                                   # in a hero's record: four numbers of set Djinn; which, a word an element
+# In a hero's record, by element: which Djinn are held and which of them set, a word each; how many of both, a byte each.
+HELD, SET, HOLDS, COUNT = 0xF8, 0x108, 0x118, 0x11C
+SAYS = "[djinn-repair]"
 
 
 def check(G, view, mark):
     with G(view) as g:
         g.new_game()
         g.run(120)
-        hero = next((i for i in g.members() if any(g.unit(i)["set"])), None)
-        if hero is None:
-            return ["nobody has a Djinni set: nothing to look at"]
-        at = g.UNITS + 332 * hero
-        right, record = g.read(at + COUNT, 4), g.read(at, 332)
-        wrong = []
-        if list(right) != [bin(s).count("1") for s in g.unit(hero)["set"]]:
-            wrong.append(f"a new game has the numbers {right.hex()} for {g.unit(hero)['set']}")
-        if "[djinn-repair]" in g.log():
-            wrong.append("a new game is repaired")
-        g.poke([(at + COUNT, bytes(4))])
-        g.run(30)
-        if g.read(at + COUNT, 4) != right:
-            wrong.append(f"numbers of set Djinn after the repair: {g.read(at + COUNT, 4).hex()}, not {right.hex()}")
-        after = g.read(at, 332)
-        other = [hex(o) for o in range(332) if after[o] != record[o]]
+        at, wrong = g.UNITS + 332 * g.members()[0], []
+        # A new game has no Djinni yet: two of Venus and one of Mars, all set, with the right numbers.
+        g.poke([(at + HELD, bytes([3])), (at + SET, bytes([3])), (at + HOLDS, bytes([2])), (at + COUNT, bytes([2])),
+                (at + HELD + 8, bytes([1])), (at + SET + 8, bytes([1])), (at + HOLDS + 2, bytes([1])), (at + COUNT + 2, bytes([1]))])
+        right = bytes([2, 0, 1, 0])
+        g.run(60)
+        if SAYS in g.log() or g.read(at + COUNT, 4) != right:
+            wrong.append("a hero whose numbers agree is repaired")
+        records = []
+        for n in (1, 2):                                    # the first repair also works out his class; the second finds it done
+            g.poke([(at + COUNT, bytes(4))])
+            g.run(30)
+            records.append(g.read(at, 332))
+            if g.read(at + COUNT, 4) != right:
+                wrong.append(f"numbers of set Djinn after repair {n}: {g.read(at + COUNT, 4).hex()}, not {right.hex()}")
+            if g.log().count(SAYS) != n:
+                wrong.append(f"{g.log().count(SAYS)} repairs instead of {n}")
+        other = [hex(o) for o in range(332) if records[0][o] != records[1][o]]
         if other:
-            wrong.append(f"the repaired hero's record differs from before at {other}")
-        if g.log().count("[djinn-repair]") != 1:
-            wrong.append(f"{g.log().count('[djinn-repair]')} repairs instead of one")
+            wrong.append(f"two repairs do not leave the same hero: {other}")
         return wrong + g.complaints()
