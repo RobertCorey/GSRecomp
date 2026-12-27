@@ -64,7 +64,11 @@ int main(int argc, char** argv) {
     check(after->ok && read(root / "after") == "y", "after a failure nothing more is written");
 
     // A program that ends right after giving a file: this one once more.
-    check(std::system(("\"" + std::string(argv[0]) + "\" \"" + (root / "last").string() + "\"").c_str()) == 0, "it does not end well");
+    std::string again = "\"" + std::string(argv[0]) + "\" \"" + (root / "last").string() + "\"";
+#ifdef _WIN32
+    again = "\"" + again + "\"";  // cmd takes the outer ones away
+#endif
+    check(std::system(again.c_str()) == 0, "it does not end well");
     check(read(root / "last") == big, "the program ended before the last file was written");
     fs::remove_all(root);
     if (!g_failed) std::puts("Writing beside the game: ok");
