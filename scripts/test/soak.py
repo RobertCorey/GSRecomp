@@ -12,6 +12,7 @@ first time and take as long, however long the program has been running.
 --one keeps one copy of the program running all the time; without it, it is also closed and started again.
 --from names a folder of save files and savestates (NAME.sav, NAME.st; tla-NAME... for The Lost Age) to start from. All presses are kept, also those of clean runs."""
 import argparse
+import collections
 import glob
 import gzip
 import json
@@ -27,6 +28,7 @@ import fuzz
 import game
 import run
 import usage
+from bugs.savestate_keeps_files import files as on_disk
 from scenes import different, facts
 
 FOLDER = os.path.join(build.OUT, "soak")
@@ -91,6 +93,7 @@ class Long(fuzz.Run):
     def __init__(self, p, exe, folder):
         super().__init__(p, exe, folder)
         self.frames, self.notes, self.first, self.refused, self.saves = 0, [], None, 0, 0
+        self.into = collections.Counter()                   # which of the nine files the saves went to
 
     def tape(self):
         self.done = Tape(self.folder + "/steps.jsonl")
@@ -143,7 +146,7 @@ class Long(fuzz.Run):
 
     def do(self, step, note=True):
         give_way(self.p.get("load", 0), self.p.get("pause"))
-        if step[0] in ("quest", "bench", "alive", "restart", "power", "copy"):
+        if step[0] in ("quest", "bench", "alive", "restart", "power", "copy", "nine"):
             if note:
                 self.done.append(step)
             getattr(self, step[0])(*step[1:])
@@ -166,32 +169,80 @@ class Long(fuzz.Run):
         w(g.run, 60)
         if w(g.mode) != "free":
             return
-        before, want = self.written(), w(kept, g)
-        w(g.tap, "ST", 70, 6)
-        for k, n in ("A", 70), ("A", 70), ("L", 40), ("A", 240):
-            w(g.tap, k, n, 6)
-        for k in "BBBBB":
-            w(g.tap, k, 60)
-        if self.written() == before:                                   # some rooms and moments refuse it, which is the game's own right
-            self.refused += 1
+        want = self.save(0)
+        if not want:
             return
-        self.saves += 1
         if how == "none":
             return
         for k in "DLUR":
             w(g.run, 20, k)
         sav = None
         if how == "beside":                                 # this copy plays on; what it saved is loaded by others
-            sav, new = self.folder + "/beside.sav", self.written() - before
-            for _ in range(20):                             # the file follows the save memory after a moment
-                if any(h in b for b in self.files(sav) for h in new):
-                    break
-                w(g.run, 60)
-            else:
-                raise fuzz.Broke("lost save: it never reached the disk")
+            sav = self.folder + "/beside.sav"
+            self.flush()
+            self.files(sav)
+        self.continues(sav, want, how)
+
+    def save(self, down):
+        """Saves in the game's own menu, so many rows below the one it offers. What the save must bring back; None if refused."""
+        g, w = self.g, self.watched
+        before, want = self.written(), w(kept, g)
+        w(g.tap, "ST", 70, 6)
+        w(g.tap, "A", 70, 6)
+        for _ in range(down):
+            w(g.tap, "D", 40, 5)
+        for k, n in ("A", 70), ("L", 40), ("A", 240):
+            w(g.tap, k, n, 6)
+        for k in "BBBBB":
+            w(g.tap, k, 60)
+        if self.written() == before:                                   # some rooms and moments refuse it, which is the game's own right
+            self.refused += 1
+            return None
+        self.saves += 1
+        return want
+
+    def flush(self):
+        """Loading a savestate first writes what is still on its way to the disk; without a window the program does so only then
+        and as it ends."""
+        path = self.folder + "/flush.st"
+        self.watched(self.g.store, path)
+        self.watched(self.g.load, path)
+
+    def disk(self):
+        return on_disk(type(self.g), self.g.save_path)
+
+    def nine(self, down, slot, again):
+        """An older savestate, then a save in any of the nine files: on the disk that file is new and whole and every other one as
+        before, also after the program is closed. With Autosave, file 9 is the game's own."""
+        g, w = self.g, self.watched
+        self.flush()
+        had = self.disk()
+        if os.path.exists(f"{self.folder}/{slot}.st"):
+            w(g.load, f"{self.folder}/{slot}.st")
+        for _ in range(12):
+            if w(g.mode) == "free":
+                break
+            w(g.tap, "B", 30)
+        w(g.run, 60)
+        if w(g.mode) != "free":
+            return
+        want = self.save(down)
+        self.flush()
+        has = self.disk()
+        own = {9} if self.p["options"].get("Autosave") else set()
+        new = {f for f in had.keys() | has.keys() if had.get(f) != has.get(f)}
+        self.into.update(new)
+        if "half" in has.values() or len(new - own) > 1 or want and not new or not want and new - own:
+            raise fuzz.Broke(f"files on the disk: {'a save' if want else 'no save'} {down} rows down changed {sorted(new)}: {had} became {has}")
+        if want and again:
+            self.continues(None, want, "power")
+
+    def continues(self, sav, want, how):
+        """Some file of the Continue list brings back what was saved: in a copy with the files `sav`, or here after a restart."""
+        w = self.watched
         for row in range(10):                               # the list may have put the save in another file than the first
             if sav:
-                g = self.other(g.view, sav)
+                g = self.other(self.g.view, sav)
             else:
                 self.restart()
                 g = self.g
@@ -237,7 +288,11 @@ class Long(fuzz.Run):
     def restart(self):
         g, sav = self.g, self.folder + "/on.sav"
         view = g.view
+        self.flush()
+        had = self.disk()
         self.watched(self.quit)
+        if self.disk() != had:
+            raise fuzz.Broke(f"files on the disk: closing the program changed {had} to {self.disk()}")
         self.start(save=sav if self.files(sav) else None, view=view)
         self.watched(self.g.run, 30)
 
@@ -334,6 +389,8 @@ class Long(fuzz.Run):
                     step = ["twice", fuzz.presses(r, self.watched(self.g.mode))[:12], False]
                 else:
                     step = ["run", fuzz.presses(r, self.watched(self.g.mode))]
+                if r.random() < 0.03:
+                    self.do(["nine", r.randrange(9), r.choice(sorted(slots) or [0]), not self.p["one"] and r.random() < 0.5])
                 self.do(step)
             if r.random() < 0.5:
                 self.do(["quest", r.choice(("none", "beside") if self.p["one"] else ("none", "beside", "power"))])
@@ -427,7 +484,7 @@ def many(a, found):
 def finish(one, what, folder):
     """A clean run leaves its presses and numbers, a failed one also its last savestates and log."""
     with open(folder + "/result.json", "w") as f:
-        json.dump(dict(broke=what, frames=one.frames, steps=getattr(one.done, "n", 0), saves=one.saves, refused=one.refused,
+        json.dump(dict(broke=what, frames=one.frames, steps=getattr(one.done, "n", 0), saves=one.saves, refused=one.refused, into=dict(sorted(one.into.items())),
                        notes=one.notes, complaints=getattr(one, "missing", [])), f, indent=1)
     if hasattr(one.done, "f"):
         one.done.f.close()
