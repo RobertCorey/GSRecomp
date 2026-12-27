@@ -17,6 +17,7 @@
 
 #include <android/log.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <jni.h>
 #include <unistd.h>
@@ -36,6 +37,16 @@ extern "C" int main(int argc, char** argv);  // collection_main.cpp
 namespace {
 
 namespace fs = std::filesystem;
+
+// What the stream prints goes to the file, after what is there unless `emptied`. Not freopen(): it closes the stream's descriptor before
+// it opens the file. One of Android's threads can be given the number in between, and Android then ends the app (fdsan).
+void write_to(FILE* stream, const std::string& path, bool emptied) {
+    const int file = open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC | O_APPEND | (emptied ? O_TRUNC : 0), 0666);
+    if (file < 0) return;
+    std::fflush(stream);
+    dup2(file, fileno(stream));
+    close(file);
+}
 
 void log_error(const std::string& text) {
     __android_log_print(ANDROID_LOG_ERROR, "GSRecomp", "%s", text.c_str());
@@ -140,8 +151,8 @@ int SDL_main(int argc, char** argv) {
     std::error_code ec;
     fs::create_directories(root / "local", ec);
     if (output.empty()) output = (root / "local" / (part + ".log")).string();
-    std::freopen(output.c_str(), part == "game" ? "a" : "w", stderr);
-    std::freopen(output.c_str(), "a", stdout);
+    write_to(stderr, output, part != "game");
+    write_to(stdout, output, false);
     setvbuf(stdout, nullptr, _IOLBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
 
