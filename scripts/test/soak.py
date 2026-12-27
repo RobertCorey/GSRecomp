@@ -248,7 +248,14 @@ class Long(fuzz.Run):
             if sav:
                 g = self.other(self.g.view, sav)
             else:
-                self.restart()
+                if row:                                     # from the same files each time: the list opens where one was last used
+                    view = self.g.view
+                    w(self.quit)
+                    self.start(save=self.folder + "/first.sav", view=view)
+                    w(self.g.run, 30)
+                else:
+                    self.restart()
+                    self.files(self.folder + "/first.sav")
                 g = self.g
             up = w(resume, g, row)
             have = w(kept, g) if up else None
