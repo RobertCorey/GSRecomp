@@ -81,7 +81,7 @@ def resume(g, row):
         if g.until(lambda: g.hero() is not None and g.room() not in (0, 1), 120):
             g.run(200)
             return True
-        for k in "D" * row if i < 2 else "":                # one of the two is the list; the title's icons know no DOWN
+        for k in "D" * row if i == 1 else "":               # first the title's icons, where DOWN goes to the next one, then the list
             g.tap(k, 30, 6)
         g.tap("A", 60, 6)
     return False
@@ -190,7 +190,7 @@ class Long(fuzz.Run):
             maker.s.sendall(b'{"cmd":"quit"}\n')
             maker.p.wait(fuzz.SLOW * 10)                    # it writes the save file as it ends, which can take long on a busy computer
             sav = maker.save_path
-        for row in range(5):                                # the list may have put the save in another file than the first
+        for row in range(10):                               # the list may have put the save in another file than the first
             if sav:
                 g = self.other(g.view, sav)
             else:
