@@ -220,8 +220,6 @@ def saves(pair, room, rng, frames):
         at = file
         used[file] = coins
         pair.frames += 1000
-    want = bytearray(g.read(KEPT[0], KEPT[1] - KEPT[0]))
-    want[g.COINS - KEPT[0]:g.COINS - KEPT[0] + 4] = used[min(used)]     # resume() takes the first file
     files = []
     for x in (g, o):
         x.close()
@@ -235,16 +233,26 @@ def saves(pair, room, rng, frames):
         return
     if not all(files):
         raise RuntimeError("only one of them has saved")
-    for program in (type(g), Original if tbs else OriginalLostAge):
-        for x in (g, o):
+    # The yardstick is the original with its own file. What a place counts by itself goes on while a game continues.
+    size, read = KEPT[1] - KEPT[0], {}
+    for program in (Original if tbs else OriginalLostAge, type(g)):
+        for x in (o, g):
             with program(save=x.save_path) as again:
                 if not again.resume():
                     raise RuntimeError(f"{program.__name__} does not continue from the file of {type(x).__name__}")
-                have = again.read(KEPT[0], KEPT[1] - KEPT[0])
-            d = [(KEPT[0] + i, KEPT[0] + i, *struct.unpack("<I", have[i:i + 4]), *struct.unpack("<I", want[i:i + 4]))
-                 for i in range(0, len(want), 4) if have[i:i + 4] != want[i:i + 4] and KEPT[0] + i != PLAY_TIME]
-            if d:
-                pair.found.append((pair.frames, f"{room}, {program.__name__} from the file of {type(x).__name__}", d))
+                have = again.read(KEPT[0], size)
+                again.run(10)
+                later = again.read(KEPT[0], size)
+            read[program, x] = have, {i for i in range(0, size, 4) if have[i:i + 4] != later[i:i + 4]} | {PLAY_TIME - KEPT[0]}
+    want, counts = next(iter(read.values()))
+    coins = want[g.COINS - KEPT[0]:g.COINS - KEPT[0] + 4]
+    if coins not in used.values() and not pair.broken:
+        raise RuntimeError("the original's file has none of the coins that were saved")
+    for (program, x), (have, moving) in read.items():
+        d = [(KEPT[0] + i, KEPT[0] + i, *struct.unpack("<I", have[i:i + 4]), *struct.unpack("<I", want[i:i + 4]))
+             for i in range(0, size, 4) if have[i:i + 4] != want[i:i + 4] and i not in moving | counts]
+        if d:
+            pair.found.append((pair.frames, f"{room}, {program.__name__} from the file of {type(x).__name__}", d))
 
 
 def alike(a, b, most=48):
@@ -284,7 +292,7 @@ def sound(pair, what, rng, frames):
 def listen(pair, what, keys):
     """Compares the sound while these keys are played, from 60 frames on: the emulator needs a moment to have every channel going."""
     g, o = pair.g, pair.o
-    heard = array.array("h"), array.array("h")
+    heard, hiss = (array.array("h"), array.array("h")), []
     for i, k in enumerate(keys):
         both = g.listen(1, k), o.listen(1, k)
         pair.frames += 1
@@ -293,6 +301,7 @@ def listen(pair, what, keys):
         if i >= 60:
             for h, new in zip(heard, both):
                 h.frombytes(new)
+            hiss += [pair.hiss] * (len(heard[1]) // 2 - len(hiss))
     a, b = (h[::2] for h in heard)                          # the left side
     if len(a) < 30000:
         pair.frames = 0
@@ -302,6 +311,12 @@ def listen(pair, what, keys):
     # Mostly .99 and more. A beep of the square channels makes it less: the wave starts at another point of its period.
     for at in range(0, min(len(a), len(b)) - 8192, 32768):
         like, loud = alike(a[at:at + 8192], b[at:at + 8192])
+        if like < .6 and .85 < loud < 1.18 and any(hiss[at:at + 8192]):
+            # The console's noise is one long pattern. The recompiled game has it upside down and 14 steps on, which sounds the
+            # same but is not alike. Then as much of it must be high: that tells a hiss from a rumble or a tone.
+            high = [[y - x for x, y in zip(v[at:], v[at + 1:at + 8192])] for v in (a, b)]
+            if .85 < alike(*high)[1] < 1.18:
+                continue
         if like < .6 or not .85 < loud < 1.18:
             pair.found.append((pair.frames, f"{what}, sound {at / 65536:.1f} s in, thousandths alike and loud",
                                [(1, 1, round(1000 * like), 1000), (2, 2, round(1000 * loud), 1000)]))
