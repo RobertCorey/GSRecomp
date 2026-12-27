@@ -206,6 +206,9 @@ def warp(which, view):
         with G(view) as g:
             g.new_game(skip_opening=True)
             here = g.room()
+            if which == "tla":                              # it starts far from any town: to the world map before the first one
+                g.warp(here, 5)
+                g.run(300)
             if way == "walk":
                 g.until(lambda: g.room() != here, 200, 1, "U")
                 g.run(280)
@@ -218,12 +221,16 @@ def warp(which, view):
             g.run(300)
             seen.append(dict(room=g.room(), entrance=g.u16(g.GO + 2), hero=g.hero(), mode=g.mode(), coins=g.coins(), party=g.party(),
                              flags=g.read(g.FLAGS, 0x200), colours=g.read(0x05000000, 0x400)))
-            seen[-1]["picture"] = g.shot(f"{which} {way} {view}")[2]
+            seen[-1]["pictures"] = [g.shot(f"{which} {way} {view}")[2]]
+            for _ in range(40 if way == "warp" else 0):     # what moves by itself is at another point of its round
+                g.run(8)
+                seen[-1]["pictures"].append(g.picture()[2])
     a, b = seen
     from scenes import different
-    wrong = [f"{k}: {a[k] if len(str(a[k])) < 80 else '...'} walking in, {b[k] if len(str(b[k])) < 80 else '...'} by warp" for k in a if k != "picture" and a[k] != b[k]]
-    off = different(a["picture"], b["picture"])
-    if off > len(a["picture"]) // 300:                      # one in a hundred: people and water move on their own clock
+    wrong = [f"{k}: {a[k] if len(str(a[k])) < 80 else '...'} walking in, {b[k] if len(str(b[k])) < 80 else '...'} by warp" for k in a if k != "pictures" and a[k] != b[k]]
+    walked = a["pictures"][0]
+    off = min(different(walked, p) for p in b["pictures"])
+    if off > len(walked) // 300:                            # one in a hundred: people and water move on their own clock
         wrong.append(f"{off} pixels differ, see the pictures `{which} walk` and `{which} warp`")
     return dict(name="warp", wrong=wrong, pixels=off, frames=0)
 
