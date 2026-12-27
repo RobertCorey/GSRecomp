@@ -10,6 +10,10 @@
 /Archive/
 /*.exe
 /*.dll
+/GoldenSunLauncher
+/*.tar.zst
+# Settings a game writes beside itself.
+game_options.ini
 # Machine-local classic-console build shortcuts (absolute paths).
 /Build launcher.lnk
 /Build games.lnk
@@ -36,6 +40,8 @@
 /docs/
 /.claude/
 .claude/settings.local.json
+# Hand-built phone test tool, not part of the app.
+/scripts/android/bench_main.cpp
 
 # Shared artwork, drawn by scripts/draw_cartridges.py: the launcher logo, the app icon and the cartridges.
 /assets/*
