@@ -288,11 +288,14 @@ class Run:
     def twice(self, keys, copy):
         """From one savestate the same presses must lead to the same place, also in a copy of the program that has seen nothing
         else. Both times after a load, for the map is painted afresh then, which can cost a frame. An option that changes how many
-        monsters come counts in the program, not in the savestate: a battle in one of the two says nothing then."""
-        path, ends = self.folder + "/twice.st", []
+        monsters come counts in the program, not in the savestate: a battle in one of the two says nothing then. The battle speed
+        is kept there too, and L goes to the next of its three: after a battle the fourth time has the speed of the first."""
+        path, ends, seen = self.folder + "/twice.st", [], len(self.g.log())
         self.watched(self.g.store, path)
-        for i in range(2):
-            if i and copy and os.path.exists(self.g.save_path):
+        for i in range(4):
+            if i == 2 and (ends[0] == ends[1] or "[battle-speed]" not in fought):
+                break
+            if i == 1 and copy and os.path.exists(self.g.save_path):
                 self.do(["copy", "twice"], False)
             else:
                 self.watched(self.g.load, path)
@@ -300,6 +303,11 @@ class Run:
                 self.watched(self.g.run, n, k)
             self.watched(self.g.run, 60)
             ends.append((self.watched(self.g.room), self.watched(self.g.mode)))
+            if i == 0:
+                fought = self.g.log()[seen:]
+            elif i == 1 and copy and "[battle-speed]" in fought:        # a new copy starts at its own speed
+                return
+        ends[1] = ends[-1]
         if ends[0] != ends[1] and not (self.p["options"].get("EncounterRate") and "battle" in (ends[0][1], ends[1][1])):
             raise Broke(f"goes on differently after loading a savestate{' in a new copy' if copy else ''}: {ends[0]}, then {ends[1]}")
 
