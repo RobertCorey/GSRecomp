@@ -82,6 +82,7 @@ On Android the test stays on this computer and only the game runs there, so `pla
 `diverge` work too. It is the code of the app, not the app: a small program in its place gives it a screen to draw on, so the
 app's Java half, touch and the building of a game on the phone are not tried. In Windows everything runs in the machine:
 `engine`, `game` and `play`. Its pictures are drawn by the processor, as in the container, so faults of a graphics driver do not show.
+Not covered in Windows: a game started with an empty ROM file. It opens a window there that asks for another ROM, and waits.
 
 Both are slower than this computer: most checks take three to eight times as long.
 
