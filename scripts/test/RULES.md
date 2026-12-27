@@ -136,7 +136,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Battle speed
 - Label: beta
 - Rule: With the same choices a fight at 2x or 4x goes the same way, blow by blow, only faster.
-- Shown by: `nothing yet`, `game: option battle speed`
+- Shown by: `game: option battle speed`
 
 ### Walking speed and encounters
 - Label: beta

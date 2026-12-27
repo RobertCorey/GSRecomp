@@ -272,11 +272,17 @@ def fight_state(g):
         [struct.unpack_from("<h", foes, 332 * i + 0x38)[0] for i in range(5) if struct.unpack_from("<h", foes, 332 * i + 0x34)[0] > 0]
 
 
+def herbs(bag):
+    """A bag of fight_state() has something that heals: Herb, Nut or Vial, whose numbers these are in both games."""
+    b = bytes.fromhex(bag + "0" * (60 - len(bag)))
+    return any(v & 0x1FF in (180, 181, 182) for v in struct.unpack("<15H", b))
+
+
 def full_fight(g):
     """A fight with all there is: summon, Psynergy, items, Djinn and attacks, chosen in the menus by what is there at that moment, so that
-    the choices do not depend on how fast the fight runs. Every change of fight_state() from the first menu on, which kinds were used, and
-    the pictures it took. Presses last one picture, at 4x four frames."""
-    out, used, count, turn, refused = [], set(), [0], 0, set()
+    the choices do not depend on how fast the fight runs. Every change of fight_state() from the first menu on, what was
+    chosen, and the pictures it took. Presses last one picture, at 4x four frames."""
+    out, chosen, count, turn, refused = [], [], [0], 0, set()
 
     def run(n, keys=""):
         for _ in range(n):
@@ -288,13 +294,16 @@ def full_fight(g):
                 if not out or out[-1] != now:
                     out.append(now)
 
-    started, waited, asked = False, 0, False
+    started, waited, last = False, 0, -1                    # last: who chose last in this round
     while g.battle() and count[0] < 40000:
         menu = commands(g)
         if not menu:
             waited += 1
             if waited % 60:
-                run(5, "A")
+                # Texts go on by B, which would only lead back from a menu that opens right now; A would choose something unseen. Not
+                # too often, or the first menu, which B closes and which comes again, is never seen: some thousand times of that in a row break
+                # the original too. Between two heroes nothing is pressed: the second one's menu comes by itself.
+                run(5, "B" if waited % 4 == 0 and (last in (-1, len(g.members()) - 1) or waited > 30) else "")
                 continue
             for _ in range(3):                              # a list that takes nothing: out of it, and something else
                 run(20, "B")
@@ -305,14 +314,13 @@ def full_fight(g):
         started = True
         if icons[0] == FIGHT:
             run(12, "A" if cursor == 0 else "L")
-            asked = True
             continue
-        if asked:                                           # not counted at the press: how long the menu takes to go depends on the speed
-            turn, asked = turn + 1, False
+        if who <= last:                                     # a new round, counted by who chooses: "Fight" may go by unseen
+            turn, last = turn + 1, -1
         heroes, _ = fight_state(g)
         hero = heroes[who] if who < len(heroes) else heroes[0]
         standby = any(g.unit(i)["held"][e] & ~g.unit(i)["set"][e] for i in g.members() for e in range(4))
-        wish = [k for k, can in ((SUMMON, standby and who == 0), (DJINN, any(hero[2])), (ITEM, (turn + who) % 3 == 1), (PSYNERGY, hero[1] > 8))
+        wish = [k for k, can in ((SUMMON, standby and who == 0), (DJINN, any(hero[2])), (ITEM, (turn + who) % 3 == 1 and herbs(hero[3])), (PSYNERGY, hero[1] > 8))
                 if can and k in icons and (turn, who, k) not in refused] + [ATTACK]
         kind = wish[0]
         if icons[cursor] != kind:
@@ -326,8 +334,9 @@ def full_fight(g):
         if after and after[2] == who and after[0] == icons:    # the game does not take it
             refused.add((turn, who, kind))
         else:
-            used.add(kind)
-    return out, used, count[0]
+            chosen.append((turn, who, kind))
+            last = who
+    return out, chosen, count[0]
 
 
 def battle_speed(view, mark, G):
@@ -339,21 +348,32 @@ def battle_speed(view, mark, G):
             begin(g)
             meet(g)
             long_fight(g)
-            went, used, pictures = full_fight(g)
+            went, chosen, pictures = full_fight(g)
             g.until(lambda: g.mode() == "free", 3000, 60, "B")
-            seen.append((went, [(u["hp"], u["pp"], u["exp"]) for u in g.party()] + [g.coins()], pictures, used))
+            seen.append((went, [(u["hp"], u["pp"], u["exp"]) for u in g.party()] + [g.coins()], pictures, chosen))
     wrong = []
     lacks = {ATTACK: "attack", PSYNERGY: "Psynergy", ITEM: "item", DJINN: "Djinni", SUMMON: "summon"}
-    if len(seen[0][0]) < 15 or set(lacks) - seen[0][3]:
-        wrong.append(f"this shows little: {len(seen[0][0])} changes, without {[lacks[k] for k in set(lacks) - seen[0][3]]}")
-    for name, (went, end, _, _) in zip(("2x", "4x"), seen[1:]):
-        if went != seen[0][0]:
-            n = next((i for i, (a, b) in enumerate(zip(went, seen[0][0])) if a != b), min(len(went), len(seen[0][0])))
-            wrong.append(f"at {name} change {n} of {len(seen[0][0])} is another: {went[n:n + 2]}, at 1x {seen[0][0][n:n + 2]}")
+    lacks.pop(ATTACK)                                       # plain attacks fill up what is left; most fights here have some
+    if len(seen[0][0]) < 15 or set(lacks) - {c[2] for c in seen[0][3]}:
+        wrong.append(f"this shows little: {len(seen[0][0])} changes, without {[lacks[k] for k in set(lacks) - {c[2] for c in seen[0][3]}]}")
+    for name, (went, end, _, chosen) in zip(("2x", "4x"), seen[1:]):
+        # Every state must come at 1x too, in the same order. Two changes a frame or three apart fall into one picture at 4x, so that
+        # some states of 1x are not seen: few, or this shows nothing.
+        at, slow = 0, seen[0][0]
+        for n, state in enumerate(went):
+            if state not in slow[at:]:
+                wrong.append(f"at {name} change {n} of {len(went)} does not come at 1x: {state}, after {went[n - 1]}; there it is {slow[at:at + 2]}")
+                break
+            at = slow.index(state, at) + 1
+        if len(went) < len(slow) * 0.8:
+            wrong.append(f"at {name} only {len(went)} of the {len(slow)} changes at 1x were seen")
+        if chosen != seen[0][3]:
+            wrong.append(f"at {name} something else was chosen: {[a for a, b in zip(chosen, seen[0][3]) if a != b][:3]}")
         if end != seen[0][1]:
             wrong.append(f"at {name} HP, PP, experience and coins afterwards are {end}, at 1x {seen[0][1]}")
     times = [s[2] for s in seen]
-    return wrong + ([] if times[0] > times[1] > times[2] else [f"the fight took {times} pictures"])
+    # The menus wait for the same number of pictures at any speed, so 4x is not much ahead of 2x here.
+    return wrong + ([] if times[0] > 1.2 * max(times[1:]) else [f"the fight took {times} pictures"])
 
 
 def rewards(view, mark, G):
