@@ -149,6 +149,15 @@ class Pair:
                                          (word(a, i + 8) == 0x030001BD) != (word(b, i + 8) == 0x030001BD)
                                          for i in range(first, first + 24 * 0x48, 0x48))
 
+    def early_markers(self):
+        """In a fight, the menu to choose a target keeps x, y, flags and a place for its cursor on the stack, and reads that
+        place before it has set it. When a 0 was left there, its flag to move (1) stays set, and the markers of the others show
+        a frame early. That happens to both games, by chance in other fights. The flags are 2 and 3 for a frame then."""
+        a, b = self.previous
+        low, high = index(0x03007800), index(0x03007F00)
+        return bool(a and b) and self.g.battle() and any(
+            word(a, i) ^ word(b, i) == 0x10000 and word(a, i) >> 17 == 1 for i in range(low, high, 4) if a[i:i + 4] != b[i:i + 4])
+
     def parts_of_play(self, d, a):
         """The differences in the random numbers, in the place's own data, and in the people and things that stand in it: three
         lists by name, without the empty ones. a: the recompiled game's memory that d is from."""
@@ -390,7 +399,7 @@ class Pair:
                 if self.level and self.pc_g == REST[self.which]:
                     self.look()
                 continue
-            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or gap and not self.about_play(d) or self.frames - self.shut < 9):
+            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or (gap or self.early_markers()) and not self.about_play(d) or self.frames - self.shut < 9):
                 self.blips.append((self.frames, self.g.room(), d))
                 self.together()
                 self.level = False
