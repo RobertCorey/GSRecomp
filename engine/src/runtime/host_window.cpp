@@ -42,6 +42,7 @@
 #include "../armv4t/runtime_arm.h"
 // gba::g_hide_bg0..g_hide_bg3: live BG-layer visibility toggle.
 #include "../gba/gba_ppu.h"
+#include "../gba/file_replace.h"
 #include "../gba/file_writer.h"
 
 #if defined(GBARECOMP_HAVE_SDL2)
@@ -2417,7 +2418,7 @@ void HostWindow::load_input_config(const char* dir) {
         // present, they take precedence on subsequent launches of either game.
         const auto missing = [](const std::string& path) {
             std::error_code ec;             // there but not readable is not missing
-            return !std::filesystem::exists(path, ec) && !ec;
+            return !std::filesystem::exists(path, ec) && !ec && !gba::out_of_reach(path);
         };
         if (missing(b->controls_dir + "/keybinds.ini") &&
             !write_keybinds_ini(b->controls_dir, b->bind_sc, b->pad_bind, b->pad_bind_alt))
@@ -3101,7 +3102,7 @@ bool read_ini_lines(const std::string& path, std::vector<std::string>& lines) {
     std::FILE* in = std::fopen(path.c_str(), "rb");
     if (!in) {
         std::error_code ec;
-        return !std::filesystem::exists(path, ec) && !ec;
+        return !std::filesystem::exists(path, ec) && !ec && !gba::out_of_reach(path);
     }
     std::string cur;
     int c;

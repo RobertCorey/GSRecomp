@@ -24,13 +24,18 @@ std::string read(const fs::path& path) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 std::vector<std::uint8_t> bytes(const std::string& s) { return {s.begin(), s.end()}; }
-double ms(std::chrono::steady_clock::time_point since) {
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
-}
 }  // namespace
 
 int main(int argc, char** argv) {
     const std::string big(40 << 20, 'x');
+    if (argc == 3) {                                                  // settings that fail for longer than they are tried
+        gba::write_settings_later(argv[1], "Volume=1\n");
+        gba::wait_for_files();
+        std::this_thread::sleep_for(std::chrono::milliseconds(12500));
+        if (gba::waiting_text(argv[1]) != "Volume=1\n") return 1;
+        fs::remove_all(argv[1]);
+        return 0;
+    }
     if (argc == 2) {
         gba::write_file_later(argv[1], bytes(big));
         return 0;
@@ -39,14 +44,12 @@ int main(int argc, char** argv) {
     fs::create_directories(root);
 
     gba::write_file_later(root / "big", bytes(big));                 // keeps the thread busy for a while
-    auto began = std::chrono::steady_clock::now();
     std::vector<gba::FileWriteRef> saves;
     for (int i = 0; i < 50; ++i) saves.push_back(gba::write_file_later(root / "save", bytes(std::to_string(i))));
     for (int i = 0; i < 1000; ++i) gba::write_settings_later(root / "config.ini", "Volume=" + std::to_string(i) + "\n");
-    const double took = ms(began);
     const auto waiting = gba::waiting_text(root / "config.ini");
-    check(!saves.back()->done, "the big file is written too fast to show anything");
-    check(took < 50, "giving files to the thread waits for the disk");
+    // Had giving a file waited for the disk, all of them would be on it by now.
+    check(!saves.back()->done, "giving files to the thread waits for the disk (or the big file is written too fast to show anything)");
     check(waiting && *waiting == "Volume=999\n", "the newest settings cannot be read while they wait");
     gba::wait_for_files();
     bool all = true;
@@ -100,6 +103,14 @@ int main(int argc, char** argv) {
 #endif
     check(std::system(again.c_str()) == 0, "it does not end well");
     check(read(root / "last") == big, "the program ended before the last file was written");
+    const fs::path late = root / "late.ini";
+    fs::create_directories(late / "full");
+    again = "\"" + std::string(argv[0]) + "\" \"" + late.string() + "\" long";
+#ifdef _WIN32
+    again = "\"" + again + "\"";
+#endif
+    check(std::system(again.c_str()) == 0, "settings that failed for long are forgotten");
+    check(fs::is_regular_file(late) && read(late) == "Volume=1\n", "settings that failed for long are not tried at the end");
     fs::remove_all(root);
     if (!g_failed) std::puts("Writing beside the game: ok");
     return g_failed != 0;

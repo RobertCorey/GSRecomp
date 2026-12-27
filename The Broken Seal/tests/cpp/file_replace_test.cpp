@@ -153,6 +153,20 @@ void refused(const fs::path& path) {
     check(wrong(read(kept), "z").empty() && error.find(kept.string()) != std::string::npos, "no copy of the newest is kept: " + error);
     check(beside(path).size() == 2, "more than one copy is kept");
     fs::remove(kept);
+    // A copy that an earlier run left may be the only newer version: neither replaced nor removed.
+    const fs::path other = path.parent_path() / "other";
+    fs::path earlier = other;
+    earlier += ".tmp";
+    fs::create_directories(other / "full");
+    std::ofstream(earlier) << "from an earlier run";
+    check(!put(other, 'v', &error) && beside(path).size() == 4, "a second copy is not kept beside an earlier run's: " + error);
+    fs::remove_all(other);
+    check(put(other, 'w'), "a file cannot be written once nothing is in the way");
+    std::string text;
+    std::getline(std::ifstream(earlier) >> std::ws, text);
+    check(text == "from an earlier run", "an earlier run's copy is lost");
+    fs::remove(other);
+    fs::remove(earlier);
     fs::remove_all(folder);
 }
 
@@ -167,6 +181,8 @@ void linked(const fs::path& path) {
     fs::create_symlink(path.parent_path() / "not connected" / "far.sav", link);
     check(!put(link, 'm') && fs::is_symlink(link) && !fs::exists(path.parent_path() / "not connected"),
           "a link to a folder that is not there is replaced, or the folder made up");
+    check(gba::out_of_reach(link) && !gba::out_of_reach(path) && !gba::out_of_reach(path.parent_path() / "nothing"),
+          "out of reach is not told from missing");
     fs::remove(link);
     fs::create_symlink("new.sav", link);
     check(put(link, 'n') && fs::is_symlink(link) && wrong(read(path.parent_path() / "new.sav"), "n").empty(),

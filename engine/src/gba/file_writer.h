@@ -30,7 +30,7 @@ FileWriteRef write_file_later(std::filesystem::path path, std::vector<std::uint8
 
 // A settings file: of several versions that wait, only the last is written. A
 // failure goes to stderr, and for ten seconds it is tried again once a second;
-// a program that ends tries once more. What waits, for its turn or to be tried
+// the next change, or the end of the program, tries once more. What waits, for its turn or to be tried
 // again, is read with waiting_text, because the next change starts from it.
 void write_settings_later(const std::filesystem::path& path, const std::string& text);
 std::optional<std::string> waiting_text(const std::filesystem::path& path);

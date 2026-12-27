@@ -4,8 +4,8 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
+#include <map>
 #include <mutex>
-#include <set>
 #include <system_error>
 
 #ifdef _WIN32
@@ -25,35 +25,65 @@ namespace fs = std::filesystem;
 // The recovery copies this program made. Once the file itself is written they
 // are out of date; one from an earlier run may hold the only newer version.
 namespace {
+// The recovery copies this program made. Once the file itself is written they
+// are out of date; one from an earlier run may hold the only newer version.
 struct Copies {
     std::mutex mutex;
-    std::set<fs::path> made;
-    void keep(const fs::path& copy) {
-        std::lock_guard lock(mutex);
-        made.insert(copy);
-    }
-    void drop(const fs::path& copy) {
+    std::map<fs::path, fs::path> made;  // file: its copy
+    // Moves the new version there; empty when that fails.
+    fs::path keep(const fs::path& file, const fs::path& tmp) {
         std::lock_guard lock(mutex);
         std::error_code ec;
-        if (made.erase(copy)) fs::remove(copy, ec);
+        fs::path& copy = made[file];
+        for (int i = 1; copy.empty() && i < 100; ++i) {
+            fs::path name = file;
+            name += i == 1 ? ".tmp" : "." + std::to_string(i) + ".tmp";
+            if (!fs::exists(name, ec) && !ec) copy = name;
+        }
+        if (!copy.empty()) {
+            fs::rename(tmp, copy, ec);
+            if (!ec) return copy;
+        }
+        made.erase(file);
+        return {};
+    }
+    void drop(const fs::path& file) {
+        std::lock_guard lock(mutex);
+        std::error_code ec;
+        if (const auto it = made.find(file); it != made.end()) {
+            fs::remove(it->second, ec);
+            made.erase(it);
+        }
     }
 };
 Copies& copies = *new Copies;  // never destroyed: files are written while the program ends
+
+// What a link leads to, there or not; any other path as it is.
+fs::path follow(fs::path path) {
+    std::error_code ec;
+    for (int i = 0; i < 40 && fs::is_symlink(path, ec); ++i) {
+        fs::path target = fs::read_symlink(path, ec);
+        if (ec) break;
+        path = target.is_absolute() ? std::move(target) : path.parent_path() / target;
+    }
+    return path;
+}
 }  // namespace
+
+bool out_of_reach(const fs::path& path) {
+    std::error_code ec;
+    if (!fs::is_symlink(path, ec)) return false;
+    const fs::path folder = follow(path).parent_path();
+    return !folder.empty() && !fs::is_directory(folder, ec);
+}
 
 bool replace_file(const fs::path& name, const void* data, std::size_t len,
                   std::string* err) {
     std::error_code ec;
     // A link stays one: what it leads to is replaced. A folder missing there,
     // on a drive that is not connected for example, is not made up here.
-    fs::path path = name;
-    bool link = false;
-    for (int i = 0; i < 40 && fs::is_symlink(path, ec); ++i) {
-        fs::path target = fs::read_symlink(path, ec);
-        if (ec) break;
-        path = target.is_absolute() ? std::move(target) : path.parent_path() / target;
-        link = true;
-    }
+    const bool link = fs::is_symlink(name, ec);
+    const fs::path path = follow(name);
     if (!link && path.has_parent_path()) {
         fs::create_directories(path.parent_path(), ec);
         if (ec) {
@@ -71,9 +101,8 @@ bool replace_file(const fs::path& name, const void* data, std::size_t len,
 #else
     const int process = static_cast<int>(getpid());
 #endif
-    fs::path tmp = path, kept = path;
+    fs::path tmp = path;
     tmp += "." + std::to_string(process) + "-" + std::to_string(++count) + ".tmp";
-    kept += ".tmp";
     {
 #ifdef _WIN32
         std::FILE* f = _wfopen(tmp.c_str(), L"wb");
@@ -127,15 +156,14 @@ bool replace_file(const fs::path& name, const void* data, std::size_t len,
     if (!replaced) {
         // The previous file is untouched; keep the complete new copy too, one
         // at most: a game that cannot save tries again and again.
-        fs::rename(tmp, kept, ec);
-        const bool is_kept = !ec;
+        const fs::path kept = copies.keep(path, tmp);
+        const bool is_kept = !kept.empty();
         if (!is_kept) fs::remove(tmp, ec);
-        if (is_kept) copies.keep(kept);
         if (err) *err = "could not replace " + path.string() + " (" + why + ")" +
                         (is_kept ? "; the new copy is kept as " + kept.string() : std::string());
         return false;
     }
-    copies.drop(kept);
+    copies.drop(path);
     return true;
 }
 

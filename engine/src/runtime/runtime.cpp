@@ -1549,6 +1549,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
         }
     }
+    // Playing without it would replace it by a new one once it is back.
+    for (const std::string& path : {args.save_path, gba::save_extension_path(args.save_path)}) {
+        if (args.save_path.empty() || !gba::out_of_reach(path)) continue;
+        std::fprintf(stderr, "[gbarecomp:runtime] the save %s is on a drive or in a folder that is not there\n", path.c_str());
+        return 1;
+    }
     bus.io().set_ppu(&ppu);
     bus.io().set_bus(&bus);
 

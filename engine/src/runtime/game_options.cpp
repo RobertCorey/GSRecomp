@@ -1,5 +1,6 @@
 #include "game_options.h"
 
+#include "file_replace.h"
 #include "file_writer.h"
 
 #include <cstdio>
@@ -40,7 +41,7 @@ void game_options_load(const std::string& path) {
     gba::wait_for_files();
     std::FILE* f = std::fopen(path.c_str(), "r");
     std::error_code ec;
-    g_unreadable = !f && (std::filesystem::exists(path, ec) || ec);
+    g_unreadable = !f && (std::filesystem::exists(path, ec) || ec || gba::out_of_reach(path));
     if (!f) return;
     char line[256];
     while (std::fgets(line, sizeof line, f)) {

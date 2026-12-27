@@ -44,14 +44,22 @@ void settings_written(Writer& w, const std::shared_ptr<FileWrite>& file) {
         return;
     }
     if (tries == 1) std::fprintf(stderr, "[settings] %s\n", file->error.c_str());
-    if (tries <= 10) w.failed[file->path] = {file, tries};
-    else w.failed.erase(file->path);                // it does not pass: what is in the file counts again
+    w.failed[file->path] = {file, tries};
 }
 
-// Once a second, and at the end.
-void try_failed(Writer& w, std::unique_lock<std::mutex>& lock) {
+constexpr int kTries = 10;
+
+bool more_to_try(const Writer& w) {
+    for (const auto& [path, failed] : w.failed)
+        if (failed.tries <= kTries) return true;
+    return false;
+}
+
+// Once a second, and all of them at the end.
+void try_failed(Writer& w, std::unique_lock<std::mutex>& lock, bool all) {
     std::vector<std::shared_ptr<FileWrite>> again;
-    for (const auto& [path, failed] : w.failed) again.push_back(failed.file);
+    for (const auto& [path, failed] : w.failed)
+        if (all || failed.tries <= kTries) again.push_back(failed.file);
     for (const auto& file : again) {
         const auto now = w.failed.find(file->path);
         if (now == w.failed.end() || now->second.file != file) continue;
@@ -69,14 +77,14 @@ void run(Writer& w) {
     std::unique_lock lock(w.mutex);
     for (;;) {
         const auto wanted = [&] { return w.stop || !w.queue.empty(); };
-        if (w.failed.empty()) {
+        if (!more_to_try(w)) {
             w.work.wait(lock, wanted);
         } else if (!w.work.wait_for(lock, std::chrono::seconds(1), wanted)) {
-            try_failed(w, lock);
+            try_failed(w, lock, false);
             continue;
         }
         if (w.queue.empty()) {                      // stopped, and nothing is left
-            try_failed(w, lock);
+            try_failed(w, lock, true);
             w.failed.clear();
             return;
         }
@@ -119,8 +127,9 @@ void add(Writer& w, std::unique_lock<std::mutex>& lock, const std::shared_ptr<Fi
         } catch (const std::system_error&) {        // no thread to be had: here and now
             lock.unlock();
             write(*file);
-            if (!file->ok && file->settings) std::fprintf(stderr, "[settings] %s\n", file->error.c_str());
             file->done = true;
+            lock.lock();
+            if (file->settings) settings_written(w, file);
             return;
         }
     }
