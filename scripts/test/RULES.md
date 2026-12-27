@@ -121,8 +121,9 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 
 ### Importing saves
 - Label: stable
-- Rule: A save from an emulator comes in whole or is refused; what was there is kept.
-- Shown by: `nothing yet`
+- Rule: A save from an emulator comes in whole or is refused; what was there is kept. Progress that an older version kept beside the ROM,
+  or that lies beside a chosen ROM, comes along; of two different files with one name both are kept.
+- Shown by: `nothing yet`, `engine: emulator_save`, `engine: collection_storage`
 
 ### Autosave
 - Label: stable
