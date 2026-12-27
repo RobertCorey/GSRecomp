@@ -35,6 +35,7 @@
 #include <vector>
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/save_files_picker.h"
+#include "../../shared_game/save_merge.h"
 #include "gba_ppu.h"
 #include "runtime.h"
 #include "runtime_bus_bridge.h"
@@ -172,6 +173,7 @@ int branch(std::uint32_t pc, std::uint32_t original, std::uint32_t* out_decision
 }  // namespace
 
 void tla_install_save_files(gbarecomp::RunOptions& options) {
+    options.merge_saves = sf::merge_saves<sf::kLostAgeRecords>;
     // Japan's file box is another routine, and the Chinese patch draws its own
     // slots: those ROMs keep the game's three files, without an extension.
     if (tla_rom::wide_text()) return;
