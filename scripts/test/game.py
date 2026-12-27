@@ -4,6 +4,8 @@ Seal, LostAge is The Lost Age.
 No window, no sound and no waiting: a second of play takes a few milliseconds, and the same presses give the same game
 every time. Everything is written to a work folder; no real save, setting or log is touched."""
 import atexit
+import copy
+import functools
 import hashlib
 import json
 import os
@@ -28,13 +30,59 @@ LIMIT = int(os.environ.get("GSR_TEST_LIMIT", 300))          # seconds a game may
 SPEED = float(os.environ.get("GSR_TEST_SPEED") or 0)
 FRAME = 280896 / 16777216                                # seconds
 running = set()                                         # every copy, so that none outlives the tests
-ours = threading.local()                                 # .started: the copies this thread's test has started
+ours = threading.local()                                 # .started: the copies this thread's test has started; .boots: it always plays from power-on
+QUICK = False                                           # new games go on from a savestate that this same run made (`quick` below)
+starts, making = {}, threading.Lock()                   # {(game, view): Start}
 
 
 @atexit.register
 def stop_all():
     for p in list(running):
         p.kill()
+
+
+SETTLE = 60                                              # frames: after a load there is no picture until the next, and that one can still differ
+
+
+class Start:
+    """The moment SETTLE frames before New Game is done, once for a game and view in each run: never kept, so it always comes from the build under test."""
+    def __init__(self):
+        self.lock, self.path, self.steps = threading.Lock(), None, None
+
+
+def quick(new_game):
+    """With QUICK, a new game with the opening skipped is played once for each game and view, and its savestate loaded by all others.
+    A copy with a save, options or settings of its own always boots, and so does one that has already been told something."""
+    @functools.wraps(new_game)
+    def begin(self, skip_opening=True):
+        given = self.given
+        if not QUICK or not skip_opening or getattr(ours, "boots", False) or self.steps or any(given[k] for k in ("save", "env", "args", "options")):
+            new_game(self, skip_opening)
+            return self.run(SETTLE)
+        with making:
+            start = starts.setdefault((self.which, self.view), Start())
+        with start.lock:
+            if not start.path:                              # by a copy of its own, so that all who load it are alike
+                counted = ours.__dict__.pop("started", None)
+                try:
+                    with type(self)(self.view) as g:
+                        new_game(g, True)
+                        path = os.path.join(WORK, "run", f"start-{self.which}-{self.view}.st")
+                        g.quiet = True
+                        g.store(path)
+                        if g.complaints():
+                            raise RuntimeError(f"on the way to a new game: {g.complaints()}")
+                    start.path, start.steps = path, g.steps
+                    shutil.rmtree(g.dir, ignore_errors=True)
+                finally:
+                    if counted is not None:
+                        ours.started = counted
+        self.quiet = True
+        self.load(start.path)
+        self.quiet = False
+        self.steps = copy.deepcopy(start.steps)             # what led here, for whoever plays it again
+        self.run(SETTLE)
+    return begin
 
 
 def use(which, exe, rom):
@@ -473,6 +521,7 @@ class Game:
             out["enemies (HP, most)"] = self.foes()
         return out
 
+    @quick
     def new_game(self, skip_opening):
         """From power-on through the title screen, the names and the New Game questions, by the buttons a player
         presses. With skip_opening the game starts on the world map outside Vale, with Garet; else in Isaac's bed."""
@@ -480,7 +529,7 @@ class Game:
         last = "D A ST" if skip_opening else "ST"           # Last choices: tick the second row, then Continue
         for k in f"ST A D A A ST A {last} A".split():       # name, others' names: No, Normal, nothing random, whole party
             self.tap(k, 60, 6)
-        self.run(400)
+        self.run(400 - SETTLE)
 
     def resume(self):
         """From power-on through the title screen and Continue into file 1, by the buttons a player presses."""
@@ -563,10 +612,11 @@ class LostAge(Game):
 
     def battle(self): return self.u32(0x03000024) != 0
 
+    @quick
     def new_game(self, skip_opening=True):
         """From power-on to the world map with Felix, Jenna and Sheba, by way of "Skip Opening" in the program's own New
         Game questions."""
         self.run(700)
         for k in "ST A D A R A A A ST A A ST A".split():
             self.tap(k, 60, 6)
-        self.run(500)
+        self.run(500 - SETTLE)

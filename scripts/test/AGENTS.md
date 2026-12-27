@@ -8,6 +8,7 @@ open. Details for people: `README.md` here.
 | know whether you can build and test here | `doctor` |
 | check a change to engine, launcher or tools | `engine` |
 | check a change to a game, the engine or `shared_game` | `game` |
+| check the same sooner while you work on it | `game --quick`; the last run before you call it done is without `--quick` |
 | check it on another system | `linux game`, `android engine`, `android game`, `android app`, `windows game`; `android doctor` and `windows doctor` say whether they are set up |
 | check a change to the window, input, full screen, the F1 menu or quitting | `window` (Mac only), or one part: `window "tbs quitting"` |
 | see what a player sees | `play start tbs` or `tla`, then `play press "U*80 SE"`, `play look`; open the picture it names |

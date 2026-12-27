@@ -21,6 +21,12 @@ passed. 1: something failed. 3: it could not run. `--only fight` runs the checks
 | `full` | also plays The Broken Seal from recorded checkpoints through the whole story: every place, boss, summon, level-ups | 35 minutes; 19 at one size (`--only 480x320`) |
 | `window` | Mac only: both games in a real window, started as the launcher starts them: keys, a controller, full screen, sizes, view sizes, the F1 menu, pauses, quitting, a minute of steady play. `window keyboard` runs one check, `--launcher APP` adds the launcher of a packaged app | 20 minutes; leave its windows alone |
 
+**Quicker, for work in between.** `run.py game --quick` plays New Game once for each game and view, and starts the checks that do not test the
+start from a savestate of that moment, instead of sitting through logo, title and names again. The savestate is made by the build under
+test in the same run and never kept. Checks about the start, New Game's answers, saves, savestates and options still play from power-on
+(`BOOTS` in `run.py`, `quick` in `game.py`). The scoreboard does not count such a run, and before a release the set is played without it.
+`run.py compare QUICK.json NORMAL.json` must find every moment the same; only the console's clock, which a savestate does not hold, is left out.
+
 **At normal speed.** The tests play as fast as the computer can, which could hide a fault or make one up. `run.py game --speed 1`
 (or `full`) plays the same presses at the console's own 59.73 frames a second, frame by frame, and says
 whether the computer kept up. Then `run.py compare FAST.json NORMAL.json` must find every moment the same; give the two runs
