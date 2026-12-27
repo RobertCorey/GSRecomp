@@ -369,16 +369,18 @@ def walk_through_walls(view, mark, G):
 
 
 def music_choice(view, mark, G):
-    """Music picked for a place: another song is heard there. With the choices switched off, or none made, everything is as it was."""
+    """Music picked for a place: another song is heard there. With the choices switched off it sounds and plays as if none were made. (The
+    memory is compared before the test's own way into the place, which loads a savestate: once a player has used the switch, a song
+    starts anew after loading, on purpose; area_music.h, on_load.)"""
     picks = {f"AreaMusic_{i}_0": -5 for i in range(400)}    # every place another song, by one fixed shuffle
     heard = []
     for options in (None, picks, dict(picks, AreaMusic=0)):
         with G(view, options=options) as g:
             begin(g)
+            before = g.state()
             g.warp({"tbs": 5, "tla": 44}[g.which], 1)
             g.run(400)
-            sound = g.listen(120)
-            heard.append((sound, g.state()))
+            heard.append((g.listen(120), before))
             if options is picks and g.complaints():
                 return g.complaints()
     (none, before), (picked, _), (off, after) = heard
