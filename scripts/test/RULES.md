@@ -113,7 +113,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: stable
 - Rule: After the ending The Lost Age begins with the team, Djinn, items, coins and choices of the finished game, as the original's own
   transfer gives them. The finished game's file stays as it is.
-- Shown by: `tbs game: seamless`, `tbs game: seamless refused *`, `tla game: seamless`, `tla game: import list *`, `tla game: skipped name question *`
+- Shown by: `nothing yet`, `tbs game: seamless`, `tbs game: seamless refused *`, `tla game: seamless`, `tla game: import list *`, `tla game: skipped name question *`
 
 ### Importing saves
 - Label: stable
@@ -128,7 +128,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Battle speed
 - Label: beta
 - Rule: With the same choices a fight at 2x or 4x goes the same way, blow by blow, only faster.
-- Shown by: `game: option battle speed`
+- Shown by: `nothing yet`, `game: option battle speed`
 
 ### Walking speed and encounters
 - Label: beta
@@ -168,7 +168,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Challenge Mode
 - Label: beta
 - Rule: Only the chosen heroes fight. The choice survives saving.
-- Shown by: `game: beta challenge`, `game: challenge pick again *`
+- Shown by: `nothing yet`, `game: beta challenge`, `game: challenge pick again *`
 
 ### Music mods
 - Label: beta
