@@ -89,7 +89,6 @@ class Pair:
         self.parts = [self.stretches(LEFTOVERS[which]), self.stretches(LEFTOVERS[which] + BY_REFRESH[which])]
         self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
         self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
-        self.hiss = False
         self.met, self.after = b"", []                      # after: the rows of .late where seed, place or people differ, by name
         self.held = ""                                      # the buttons of the last frame, also from one play() to the next
         self.gap = False                                    # in_the_gap() was so in a frame that is not compared
@@ -150,6 +149,15 @@ class Pair:
                                          (word(a, i + 8) == 0x030001BD) != (word(b, i + 8) == 0x030001BD)
                                          for i in range(first, first + 24 * 0x48, 0x48))
 
+    def early_markers(self):
+        """In a fight, the menu to choose a target keeps x, y, flags and a place for its cursor on the stack, and reads that
+        place before it has set it. When a 0 was left there, its flag to move (1) stays set, and the markers of the others show
+        a frame early. That happens to both games, by chance in other fights. The flags are 2 and 3 for a frame then."""
+        a, b = self.previous
+        low, high = index(0x03007800), index(0x03007F00)
+        return bool(a and b) and self.g.battle() and any(
+            word(a, i) ^ word(b, i) == 0x10000 and word(a, i) >> 17 == 1 for i in range(low, high, 4) if a[i:i + 4] != b[i:i + 4])
+
     def parts_of_play(self, d, a):
         """The differences in the random numbers, in the place's own data, and in the people and things that stand in it: three
         lists by name, without the empty ones. a: the recompiled game's memory that d is from."""
@@ -203,7 +211,6 @@ class Pair:
             b = f.read()
         if x is self.o:                                     # mGBA's format, version 11; it counts what it has fetched ahead
             self.pc_o = word(b, 0x5C) - (2 if word(b, 0x60) & 32 else 4)
-            self.hiss = bool(b[0x400 + 0x84] & 8 and b[0x400 + 0x79] >> 4)     # its noise channel is on, with a volume
             return b[0x21000:0x61000] + b[0x19000:0x21000]
         at, out = 52, b""
         while at < len(b):
@@ -392,7 +399,7 @@ class Pair:
                 if self.level and self.pc_g == REST[self.which]:
                     self.look()
                 continue
-            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or gap and not self.about_play(d) or self.frames - self.shut < 9):
+            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or (gap or self.early_markers()) and not self.about_play(d) or self.frames - self.shut < 9):
                 self.blips.append((self.frames, self.g.room(), d))
                 self.together()
                 self.level = False

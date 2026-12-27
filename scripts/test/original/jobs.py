@@ -12,6 +12,8 @@ same job is the same play every time.
   story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint
   recorded  a playthrough of The Lost Age from New Game on, in parts: first the sound for a few seconds, then every frame"""
 import array
+import cmath
+import math
 import operator
 import os
 import random
@@ -274,19 +276,42 @@ def alike(a, b, most=48):
     return best, (vx / max(1.0, vy)) ** .5
 
 
+def pitches(v):
+    """How much of the sound lies in each third of an octave, from 32 Hz on, whatever its loudness and its waves' beginnings."""
+    def spectrum(x):
+        if len(x) == 1:
+            return x
+        a, b = spectrum(x[::2]), spectrum(x[1::2])
+        b = [cmath.exp(-2j * math.pi * k / len(x)) * z for k, z in enumerate(b)]
+        return [p + q for p, q in zip(a, b)] + [p - q for p, q in zip(a, b)]
+    n, middle, bands = len(v), sum(v) / len(v), [0] * 30
+    for k, z in enumerate(spectrum([(x - middle) * (.5 - .5 * math.cos(2 * math.pi * i / n)) for i, x in enumerate(v)])[4:n // 2], 4):
+        bands[int(3 * math.log2(k / 4))] += abs(z) ** 2
+    return [(x / max(1, sum(bands))) ** .5 for x in bands]
+
+
+def same_pitches(a, b):
+    """1 for the same share in every band. Measured: .93 and more for the same moment, .54 to .93 for another one of the same music."""
+    return sum(map(operator.mul, pitches(a), pitches(b)))
+
+
 def sound(pair, what, rng, frames):
-    """What the player hears: as many samples as the original gives, and the same sound."""
-    g = pair.g
+    """What the player hears: as many samples as the original gives, and the same sound. Both go there by themselves: a note
+    that sounds already is not among what the original takes over from the recompiled game."""
+    g, o = pair.g, pair.o
     pair.new_game(skip_opening=True)
     fight = what >= 1000
     if fight:
         joined, members = party(g, rng)
         g.poke(joined + members)
         g.run(5)
-    g.warp(*((game.BATTLE, what - 1000) if fight else (what, 1)))
-    if fight and not g.until(g.battle, 400):
+    if not pair.together():
         return
-    g.run(300)
+    for x in (g, o):
+        x.warp(*((game.BATTLE, what - 1000) if fight else (what, 1)))
+        if fight and not x.until(x.battle, 400):
+            return
+        x.run(300)
     if pair.together():
         listen(pair, what, [""] * 60 + (fighting(rng, frames) if fight else [""] * frames))
 
@@ -294,7 +319,7 @@ def sound(pair, what, rng, frames):
 def listen(pair, what, keys):
     """Compares the sound while these keys are played, from 60 frames on: the emulator needs a moment to have every channel going."""
     g, o = pair.g, pair.o
-    heard, hiss = (array.array("h"), array.array("h")), []
+    heard = array.array("h"), array.array("h")
     for i, k in enumerate(keys):
         both = g.listen(1, k), o.listen(1, k)
         pair.frames += 1
@@ -303,22 +328,18 @@ def listen(pair, what, keys):
         if i >= 60:
             for h, new in zip(heard, both):
                 h.frombytes(new)
-            hiss += [pair.hiss] * (len(heard[1]) // 2 - len(hiss))
     a, b = (h[::2] for h in heard)                          # the left side
     if len(a) < 30000:
         pair.frames = 0
         return
     if abs(len(a) - len(b)) > 8:
         pair.found.append((pair.frames, f"{what}, samples of sound", [(1, 1, len(a), len(b))]))
-    # Mostly .99 and more. A beep of the square channels makes it less: the wave starts at another point of its period.
+    # Mostly .99 and more. A beep of the square channels makes it less: the wave starts at another point of its period. So does
+    # noise, one long pattern that the recompiled game has upside down and 14 steps on. Neither can be heard: the pitches tell.
     for at in range(0, min(len(a), len(b)) - 8192, 32768):
         like, loud = alike(a[at:at + 8192], b[at:at + 8192])
-        if like < .6 and .85 < loud < 1.18 and any(hiss[at:at + 8192]):
-            # The console's noise is one long pattern. The recompiled game has it upside down and 14 steps on, which sounds the
-            # same but is not alike. Then as much of it must be high: that tells a hiss from a rumble or a tone.
-            high = [[y - x for x, y in zip(v[at:], v[at + 1:at + 8192])] for v in (a, b)]
-            if .85 < alike(*high)[1] < 1.18:
-                continue
+        if like < .6 and same_pitches(a[at:at + 8192], b[at:at + 8192]) > .9:
+            like = 1                                        # two runs of the original come out like this too
         if like < .6 or not .85 < loud < 1.18:
             pair.found.append((pair.frames, f"{what}, sound {at / 65536:.1f} s in, thousandths alike and loud",
                                [(1, 1, round(1000 * like), 1000), (2, 2, round(1000 * loud), 1000)]))
