@@ -1251,8 +1251,9 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
 
         # The launcher's build runner, with this test standing in for the
         # builder: normal and low-resource builds, cancelling and restarting.
-        # Low-resource builds need Windows or systemd 254+, so not on a Mac.
-        if(NOT ANDROID AND NOT APPLE)
+        # Low-resource builds need Windows or a running systemd 254+, so not
+        # on a Mac and not in a container.
+        if(WIN32 OR (NOT ANDROID AND EXISTS "/run/systemd/system"))
             add_executable(gsr_build_resources_test
                 tests/cpp/build_resources_test.cpp
                 "${GBARECOMP_ROOT}/src/gba/file_replace.cpp"
