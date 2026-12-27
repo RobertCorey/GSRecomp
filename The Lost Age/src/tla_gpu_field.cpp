@@ -62,6 +62,7 @@
 #include "../../shared_game/held_palette_effect.h"
 #include "../../shared_game/party_window_fade.h"
 #include "../../shared_game/reveal_window.h"
+#include "../../shared_game/unpacker_guard.h"
 
 namespace {
 
@@ -1021,6 +1022,7 @@ void tla_install_gpu_field() {
     gbarecomp::set_scene_capture_hook(capture);
     gbarecomp::debug::set_host_section({save_room_behind_menu, load_room_behind_menu});
     gbarecomp::set_savestate_load_hook([] {
+        gsr::unpacker_guard_forget();
         g_readback.invalidate();
         tla_rewind_reset();
         take_loaded_room();

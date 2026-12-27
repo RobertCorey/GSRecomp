@@ -498,6 +498,10 @@ bool unpacker_guard_note_dispatch(std::uint32_t pc, GuardGuestFn fn,
     return false;
 }
 
+void unpacker_guard_forget() {
+    g_unpacker_guard_pending = false;
+}
+
 void unpacker_guard_note_return(std::uint32_t return_pc) {
     if (!g_unpacker_guard_pending || g_irq_nest_depth != 0u) return;
     // A real return sets R15 to its target first; a yield's cancels see the
