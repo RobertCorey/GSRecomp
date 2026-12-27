@@ -384,7 +384,7 @@ def slow_disk(p):
         spot = hero(h)
         h.frames()
         h.key("F5", mods=("SHIFT",), after=0.7)
-        gap = h.frames()[2]
+        gap = h.frames()[2] * 1000
         if gap > 120:
             wrong.append(f"the picture stands still for {gap:.0f} ms while a savestate is written")
         return spot
@@ -401,7 +401,7 @@ def slow_disk(p):
     h.frames()
     for _ in range(3):
         h.key("K", after=0.3)           # volume: settings, one after the other
-    gap = h.frames()[2]
+    gap = h.frames()[2] * 1000
     if gap > 120:
         wrong.append(f"the picture stands still for {gap:.0f} ms while settings are written")
     third = save("LEFT")
