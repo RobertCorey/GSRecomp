@@ -13,6 +13,7 @@ first time and take as long, however long the program has been running.
 --from names a folder of save files and savestates (NAME.sav, NAME.st; tla-NAME... for The Lost Age) to start from. All presses are kept, also those of clean runs."""
 import argparse
 import collections
+import contextlib
 import glob
 import gzip
 import json
@@ -341,12 +342,19 @@ class Long(fuzz.Run):
         self.cost = round(cost, 2)
         old = self.first["state"]
         off = [k for k in state if state[k] != old[k]]
-        if off and off != ["cycles"]:
+        rate = self.option("EncounterRate")                 # how many monsters come lives in the program too, and shows in the game's memory
+        self.first.setdefault("rate", rate)
+        if off and off != ["cycles"] and rate == self.first["rate"]:
             n = different(self.first["pic"][2], pic[2]) if "picture" in off else 0
             self.remark(bench=off, pixels=n, calibrated=self.first["same"])
             shutil.copy(self.folder + "/now.st", f"{self.folder}/bench-end-{min(len(self.notes), 4)}.st")   # to compare with bench-end.st
         w(g.resize, view)
         w(g.load, here)
+
+    def option(self, name):
+        with contextlib.suppress(FileNotFoundError), open(self.g.dir + "/game_options.ini") as f:
+            return dict(l.strip().split("=", 1) for l in f if "=" in l).get(name, "0")
+        return "0"
 
     def remark(self, **what):
         self.notes.append(dict(frame=self.frames, step=getattr(self.done, "n", len(self.done) if isinstance(self.done, list) else 0), **what))
