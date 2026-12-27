@@ -213,6 +213,46 @@ def controller(p):
     return wrong + pace(h)
 
 
+def two_controllers(p):
+    """The one plugged in first plays. The other one neither helps nor harms, and takes over when the first is gone, also with the menu open."""
+    h, wrong = p.start(), []
+
+    def button(name, bit, what):
+        wrong.extend(sees(h, f"button {hands.PAD[name]} 1", f"button {hands.PAD[name]} 0", bit, what))
+    h.do("pad 1")
+    time.sleep(1)
+    h.do(f"button {hands.PAD['L']} 1")
+    for plugged in "10":
+        h.do("pad " + plugged)                              # the second one comes and goes
+        time.sleep(1)
+        h.do("use 0")
+        if held(h) != 512:
+            wrong.append(f"L held on the first controller is {held(h):#x} once the second one is {'plugged in' if plugged == '1' else 'pulled out'}")
+        if plugged == "1":
+            h.do("use 1")
+    h.do(f"button {hands.PAD['L']} 0")
+    time.sleep(0.2)
+    h.do("pad 1")
+    time.sleep(1)
+    h.do("use 0")
+    h.do(f"button {hands.PAD['L']} 1")
+    time.sleep(0.2)
+    h.do("pad 0")                                           # the first one, with L held
+    time.sleep(1)
+    if held(h):
+        wrong.append("L stays held after the first controller is pulled out")
+    button("L", 512, "L on the second controller, the first one gone")
+    h.key("F1", after=0.8)
+    h.do("pad 0")
+    time.sleep(1)
+    h.do("pad 1")
+    time.sleep(1)
+    h.button("B", after=0.8)                                # Back: closes the menu
+    button("L", 512, "L on a controller plugged in with the menu open")
+    wrong += key(h, "C", 512, "the keyboard beside it")
+    return wrong + pace(h)
+
+
 def changed_keys(p):
     p.file("keybinds.ini", "[player1]\n" + "".join(f"{k.lower()}={v}\n" for k, v in dict(
         A="K", B="J", SELECT="Tab", START="Return", RIGHT="D", LEFT="A", UP="W", DOWN="S", R="O", L="I").items()))
@@ -330,6 +370,61 @@ def sizes(p):
         for w in (500, 700, 900):
             h.do(f"size {w} {w * 2 // 3}")
     return wrong + key(h, "C", 512, "a key after resizing") + pace(h)
+
+
+def next_start(p):
+    """The size and the full screen chosen are there again at the next start; a size that no screen has room for does no harm."""
+    wrong = []
+
+    def restart(h, what, full, size):
+        h.do("quit")
+        time.sleep(0.5)
+        if h.ended(1) is None:
+            h.key("RETURN")                                 # "Are you sure?"
+        if h.ended(10) != 0:
+            wrong.append(f"{what}: quitting gives exit code {h.ended(0)}")
+        p.close()
+        h = p.start()
+        time.sleep(1.5)
+        now(h, what + ", after a restart", full, size)
+        return h
+
+    def now(h, what, full, size):
+        w = h.window()
+        if (w["full"], w["native"]) != (full, full):
+            wrong.append(f"{what}: {'no full screen' if full else 'full screen'}")
+        elif not full and (w["w"], w["h"]) != size:
+            wrong.append(f"{what}: the window is {w['w']}x{w['h']}, not {size[0]}x{size[1]}")
+        wrong.extend(key(h, "C", 512, f"{what}: a key"))
+        back(h)
+
+    def alt(h):
+        h.key("RETURN", mods=("ALT",), after=2.5)
+    p.file("config.ini", "[Video]\nWindowScale=2\n")
+    p.file("game_options.ini", "ConfirmQuit=0\n")
+    h = p.start()
+    now(h, "size 2", 0, (480, 320))
+    h = restart(h, "size 2", 0, (480, 320))
+    alt(h)
+    now(h, "Alt+Return", 1, None)
+    h = restart(h, "full screen", 1, None)
+    alt(h)
+    now(h, "Alt+Return out of it", 0, (480, 320))
+    h = restart(h, "full screen left", 0, (480, 320))
+    h.do("quit")
+    h.ended(10)
+    p.close()
+    for bad in ("8", "99", "0", "-3", "big", ""):
+        p.file("config.ini", f"[Video]\nWindowScale={bad}\n")
+        h = p.start()
+        w = h.window()
+        p.look()
+        print("  ", p.which, "WindowScale=" + bad, w)
+        if not w["shown"] or w["w"] < 240 or w["h"] < 160:
+            wrong.append(f"WindowScale={bad}: the window is {w['w']}x{w['h']}")
+        wrong += key(h, "C", 512, f"a key with WindowScale={bad}")
+        p.close()
+    return wrong
 
 
 def choose_view(p, h, n, was):
@@ -611,7 +706,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, changed_keys, odd_keys, changed_buttons, full_screen, sizes, views, menu, settings, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, views, menu, settings, pauses, quitting, steady)
 
 
 def one(case):

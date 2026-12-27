@@ -99,7 +99,7 @@ static Uint32 mouse_state(int* x, int* y) {
 SWAP(mouse_state, SDL_GetGlobalMouseState)
 
 // ---- commands ---------------------------------------------------------------
-static SDL_Joystick* pad;
+static SDL_Joystick* pad; static std::vector<SDL_Joystick*> pads;
 static NSEventModifierFlags held_mods;
 
 static void key(int code, bool down, bool repeat) {
@@ -188,15 +188,17 @@ static std::string act(const std::string& line) {
         if (a) {
             const int i = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
             if (i < 0) return std::string("error ") + SDL_GetError();
-            pad = SDL_JoystickOpen(i);
+            pads.push_back(pad = SDL_JoystickOpen(i));
             for (int t : {4, 5}) SDL_JoystickSetVirtualAxis(pad, t, -32768);
         } else if (pad) {
             const int id = SDL_JoystickInstanceID(pad);
             for (int i = 0; i < SDL_NumJoysticks(); ++i) if (SDL_JoystickGetDeviceInstanceID(i) == id) { SDL_JoystickDetachVirtual(i); break; }
-            pad = nullptr;
+            pads.erase(std::find(pads.begin(), pads.end(), pad));
+            pad = pads.empty() ? nullptr : pads.back();
         }
         return f("ok %d", SDL_NumJoysticks());
     }
+    if (w == "use") { pad = pads.at(size_t(a)); return "ok"; }  // of several controllers, the one that "button", "axis" and "pad 0" mean
     if (w == "button") return SDL_JoystickSetVirtualButton(pad, int(a), Uint8(b)) ? "error" : "ok";
     if (w == "axis") return SDL_JoystickSetVirtualAxis(pad, int(a), Sint16(b)) ? "error" : "ok";
     if (w == "window") {

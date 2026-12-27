@@ -100,8 +100,8 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Rule: Every key, button and stick reaches the game once, for as long as it is held, and does nothing else. Keys chosen in the F1 menu are
   still the same after a restart. Full screen, window sizes, view sizes, the F1 menu and pauses leave the game as it was. It runs at the
   console's speed. Every setting of the F1 menu can be changed, is the same after a restart, and changes only what it says.
-- Shown by: `game: every button *`, `window: keyboard`, `window: controller`, `window: changed keys`, `window: changed buttons`,
-  `window: odd keys`, `window: full screen`, `window: sizes`, `window: views`, `window: menu`, `window: settings`, `window: pauses`, `window: steady`
+- Shown by: `game: every button *`, `window: keyboard`, `window: controller`, `window: two controllers`, `window: changed keys`, `window: changed buttons`,
+  `window: odd keys`, `window: full screen`, `window: sizes`, `window: next start`, `window: views`, `window: menu`, `window: settings`, `window: pauses`, `window: steady`
 
 ### Starting and quitting
 - Label: stable
