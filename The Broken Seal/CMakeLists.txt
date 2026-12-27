@@ -109,6 +109,11 @@ add_executable(gsr_collection_storage_test tests/cpp/collection_storage_test.cpp
 target_include_directories(gsr_collection_storage_test PRIVATE "${CMAKE_SOURCE_DIR}/../engine/src/gba")
 add_test(NAME collection_storage COMMAND gsr_collection_storage_test)
 
+# The launcher's settings files, also when they cannot be written.
+add_executable(gsr_settings_file_test tests/cpp/settings_file_test.cpp
+    "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_replace.cpp")
+add_test(NAME settings_file COMMAND gsr_settings_file_test)
+
 # What goes to the save files after a savestate was loaded, for both games.
 add_executable(gsr_save_merge_test tests/cpp/save_merge_test.cpp)
 add_test(NAME save_merge COMMAND gsr_save_merge_test)

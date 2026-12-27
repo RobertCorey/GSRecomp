@@ -97,15 +97,17 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 
 ### Window and controls
 - Label: stable
-- Rule: Every key, button and stick reaches the game once, for as long as it is held. Full screen, window sizes, view sizes, the F1 menu
-  and pauses leave the game as it was. It runs at the console's speed.
+- Rule: Every key, button and stick reaches the game once, for as long as it is held, and does nothing else. Keys chosen in the F1 menu are
+  still the same after a restart. Full screen, window sizes, view sizes, the F1 menu and pauses leave the game as it was. It runs at the
+  console's speed.
 - Shown by: `game: every button *`, `window: keyboard`, `window: controller`, `window: changed keys`, `window: changed buttons`,
-  `window: full screen`, `window: sizes`, `window: views`, `window: menu`, `window: pauses`, `window: steady`
+  `window: odd keys`, `window: full screen`, `window: sizes`, `window: views`, `window: menu`, `window: pauses`, `window: steady`
 
 ### Starting and quitting
 - Label: stable
-- Rule: It starts from the launcher or says in words why not. It ends when told to, at any moment, without a crash.
-- Shown by: `game: start refused *`, `game: folder as rom *`, `game: closing *`, `engine: the launcher builds`, `window: early load`,
+- Rule: It starts from the launcher or says in words why not. It ends when told to, at any moment, without a crash. The launcher's settings
+  are there again the next time; when they cannot be written, the old ones stay.
+- Shown by: `engine: settings_file`, `game: start refused *`, `game: folder as rom *`, `game: closing *`, `engine: the launcher builds`, `window: early load`,
   `window: quitting`, `window: launcher`
 
 ### No crash or freeze

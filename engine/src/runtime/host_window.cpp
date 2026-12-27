@@ -830,6 +830,10 @@ SDL_Scancode scancode_from_name(const char* name) {
     if (b == "backslash") return SDL_SCANCODE_BACKSLASH;
     if (b == "escape" || b == "esc") return SDL_SCANCODE_ESCAPE;
     if (b == "backspace") return SDL_SCANCODE_BACKSPACE;
+    if (b.rfind("key ", 0) == 0) {   // one without a name (scancode_name)
+        const int number = std::atoi(b.c_str() + 4);
+        if (number > 0 && number < SDL_NUM_SCANCODES) return static_cast<SDL_Scancode>(number);
+    }
     return SDL_SCANCODE_UNKNOWN;
 }
 
@@ -963,8 +967,10 @@ void ini_scan_section(const char* path, const char* section, Fn fn) {
         size_t kl = std::strlen(key);
         while (kl && (key[kl-1] == ' ' || key[kl-1] == '\t')) key[--kl] = '\0';
         while (*val == ' ' || *val == '\t') ++val;
+        // The rest of the line is a comment, but a '#' at its very end is the
+        // key of that name ("Pause=#", "a=Keypad #").
         char* hash = std::strchr(val, '#');
-        if (hash) *hash = '\0';
+        if (hash && hash[1]) *hash = '\0';
         size_t vl = std::strlen(val);
         while (vl && (val[vl-1] == ' ' || val[vl-1] == '\t')) val[--vl] = '\0';
         fn(key, val);
@@ -3012,6 +3018,14 @@ void HostWindow::set_debug_overlay_audio_state(bool turbo_muted, bool turbo_unca
     state.turbo_audio_uncapped = turbo_uncapped;
 }
 
+const char* scancode_name(int scancode) {
+    const char* n = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
+    if (n && *n) return n;
+    thread_local char number[16];
+    std::snprintf(number, sizeof number, "Key %d", scancode);
+    return number;
+}
+
 namespace {
 
 // Write keybinds.ini ([player1] keyboard, [player1_pad] controller) in the
@@ -3026,12 +3040,9 @@ bool write_keybinds_ini(const std::string& dir, const SDL_Scancode* bind_sc,
         "[player1]\n";
     for (const auto& bk : kBindKeys) {
         SDL_Scancode sc = bind_sc[bk.bit];
-        const char* name = (sc == SDL_SCANCODE_UNKNOWN)
-            ? "None" : SDL_GetScancodeName(sc);
-        if (!name || !*name) name = "None";
         text += bk.name;
         text += '=';
-        text += name;
+        text += (sc == SDL_SCANCODE_UNKNOWN) ? "None" : scancode_name(sc);
         text += '\n';
     }
     for (int slot = 0; slot < 2; ++slot) {
@@ -3924,7 +3935,11 @@ HostWindow::Events HostWindow::pump() {
             // Android's Back button is the phone's Escape.
             if (sym == SDLK_ESCAPE || sym == SDLK_AC_BACK) {
                 ev.quit = true;
-            } else if (sym >= SDLK_F2 && sym <= SDLK_F10) {
+            } else if (sym >= SDLK_F2 && sym <= SDLK_F10 &&
+                       // A game button on such a key is only that button: a
+                       // savestate loaded with it would undo what was played.
+                       std::find(std::begin(b->bind_sc), std::end(b->bind_sc),
+                                 e.key.keysym.scancode) == std::end(b->bind_sc)) {
                 int slot = static_cast<int>(sym - SDLK_F2) + 1;
                 if (mods & KMOD_SHIFT) ev.save_slot = slot;
                 else                   ev.load_slot = slot;

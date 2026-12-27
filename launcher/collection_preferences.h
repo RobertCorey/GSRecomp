@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "settings_file.h"
+
 namespace gsr_session {
 namespace fs = std::filesystem;
 struct LauncherAudioSettings {
@@ -81,10 +83,6 @@ inline LauncherAudioSettings load_launcher_audio_settings(const fs::path& root) 
 inline bool save_launcher_audio_settings(const fs::path& root,
                                   const LauncherAudioSettings& settings) {
     const fs::path path = root / "local" / "launcher-settings.ini";
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
-    if (ec) return false;
-
     std::vector<std::string> lines;
     if (std::ifstream input(path); input) {
         std::string line;
@@ -141,10 +139,7 @@ inline bool save_launcher_audio_settings(const fs::path& root,
     }
     kept.insert(kept.begin() + static_cast<std::ptrdiff_t>(insertion),
                 managed.begin(), managed.end());
-    std::ofstream output(path, std::ios::trunc);
-    if (!output) return false;
-    for (const std::string& line : kept) output << line << '\n';
-    return bool(output);
+    return gsr_collection::write_settings_file(path, kept);
 }
 
 } // namespace gsr_session

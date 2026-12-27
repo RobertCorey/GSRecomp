@@ -223,6 +223,38 @@ def changed_keys(p):
     return wrong + key(h, "X", 0, "the old key X")
 
 
+def odd_keys(p):
+    """Keys that are easily lost: one that also stands for a savestate, one without a name, and # which begins a comment in the files."""
+    p.file("keybinds.ini", "[player1]\na=F5\nb=Key 100\nselect=Key 240\nl=Keypad #\n")
+    p.file("config.ini", "[KeyMap]\nPause=#\nVolumeUp=Shift+#\nVolumeDown=K  # quieter\n")
+    shutil.copy(p.dir + "/state.state1", p.dir + "/state.state4")
+    h, wrong = p.start(), []
+    h.key("LEFT", hold=0.6)
+    spot = hero(h)
+    wrong += key(h, "F5", 1, "F5 as button A")
+    if hero(h) != spot:
+        wrong.append("F5 as button A also loads a savestate")
+    for _ in range(3):
+        h.key("ISO", after=0.3)
+    wrong += key(h, "ISO", 2, "the key without a name as button B")
+    h.do("size 1080 720")
+    time.sleep(0.4)
+    h.key("F1", after=0.8)
+    h.click(360, 130)                                       # Controls: no key for Up any more
+    h.click(415, 285)
+    h.click(478, 130)                                       # Hotkeys: none for a bigger window. Both files are written anew
+    h.click(635, 418)
+    p.look()
+    h.key("F1", after=0.8)
+    wrong += key(h, "UP", 0, "UP without a key")
+    for name, want in (("keybinds.ini", ("a=F5", "select=Key 240", "l=Keypad #", "up=None", "down=Down")),
+                       ("config.ini", ("Pause=#", "VolumeUp=Shift+#", "VolumeDown=K", "WindowBigger=None"))):
+        with open(os.path.join(p.dir, name)) as f:
+            have = f.read().split("[player1_pad]")[0].split("[KeyMap.Pad]")[0].splitlines()
+        wrong += [f"{name} no longer says {line}: {[x for x in have if x.startswith(line.split('=')[0] + '=')]}" for line in want if line not in have]
+    return wrong
+
+
 def changed_buttons(p):
     """The controller's buttons in other places, and the left stick for walking."""
     new = dict(A="x", B="y", SELECT="leftshoulder", START="rightshoulder", RIGHT="b", LEFT="a", UP="start", DOWN="back", R="dpup", L="dpdown")
@@ -501,7 +533,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, changed_keys, changed_buttons, full_screen, sizes, views, menu, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, changed_keys, odd_keys, changed_buttons, full_screen, sizes, views, menu, pauses, quitting, steady)
 
 
 def one(case):
