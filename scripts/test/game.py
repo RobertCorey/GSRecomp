@@ -214,8 +214,13 @@ class Game:
         self.watch(LIMIT, start=not detached)               # play.py: it waits for the next command
 
     def connect(self):
+        """Not before the program says that the port is its own. Whoever took it first would answer too: another test's game, or in
+        Linux this very socket, which can meet itself while nobody listens."""
         end = time.time() + 30
         while time.time() < end and self.p.poll() is None:
+            if f"listening on 127.0.0.1:{self.port}\n" not in self.log():
+                time.sleep(0.02)
+                continue
             try:
                 self.s = socket.create_connection(("127.0.0.1", self.port), timeout=LIMIT + 30)
                 return True

@@ -352,6 +352,8 @@ int main(int argc, char** argv) {
 		perror("port");
 		return 1;
 	}
+	printf("listening on 127.0.0.1:%s\n", argv[1]);
+	fflush(stdout);
 	int s = accept(door, 0, 0);
 	setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 	FILE *in = fdopen(s, "r"), *out = fdopen(dup(s), "w");
