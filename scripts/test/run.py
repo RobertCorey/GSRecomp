@@ -262,7 +262,7 @@ def main(argv):
     ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "shortcuts", "android", "windows", "board"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
-    ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order")
+    ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order; with --only, one for each game it leaves will do")
     ap.add_argument("--checkpoints", help="folder of recorded play, for full")
     ap.add_argument("--only", default="", help="only checks whose name holds this")
     ap.add_argument("--list", action="store_true", help="only name the checks")
@@ -311,9 +311,11 @@ def main(argv):
             return 3
         game.screen()
         rows = []
-        for i, which in enumerate(w for w in found if cases[w]):
+        played = [w for w in found if cases[w]]             # programs for all games, or only for those that --only leaves
+        given = dict(zip(found if len(a.exe) > len(played) else played, a.exe))
+        for which in played:
             try:
-                exe = a.exe[i] if i < len(a.exe) else build.game(which, found[which])
+                exe = given.get(which) or build.game(which, found[which])
             except build.Failed as e:
                 rows.append(show(dict(name=f"{NAMES[which]} builds", ok=False, detail=str(e), seconds=0)))
                 continue
