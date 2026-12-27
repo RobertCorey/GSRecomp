@@ -77,7 +77,8 @@ add_test(NAME effect_particles COMMAND gsr_effect_particles_test)
 # View sizes, camera limits and the launcher's saved view settings.
 add_executable(gsr_adaptive_view_test
     tests/cpp/adaptive_view_test.cpp
-    src/rom_version.cpp)
+    src/rom_version.cpp
+    "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_replace.cpp")
 target_include_directories(gsr_adaptive_view_test PRIVATE
     src "${CMAKE_SOURCE_DIR}/../shared_game"
     "${CMAKE_SOURCE_DIR}/../engine/src/runtime"
