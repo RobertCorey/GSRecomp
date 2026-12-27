@@ -105,6 +105,10 @@ add_executable(gsr_effect_sources_test
 target_include_directories(gsr_effect_sources_test PRIVATE src "${CMAKE_SOURCE_DIR}/../engine/src/field")
 add_test(NAME effect_sources COMMAND gsr_effect_sources_test)
 
+# What goes to the save files after a savestate was loaded, for both games.
+add_executable(gsr_save_merge_test tests/cpp/save_merge_test.cpp)
+add_test(NAME save_merge COMMAND gsr_save_merge_test)
+
 find_package(Python3 3.10 COMPONENTS Interpreter REQUIRED)
 add_test(
     NAME symbol_corpus_validation

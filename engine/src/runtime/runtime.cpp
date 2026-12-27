@@ -1500,30 +1500,45 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         }
         return true;
     };
-    auto flush_save = [&]() -> bool {
+    const auto save_image = [&]() -> SaveImage {
+        const gba::GbaSave& sv = bus.save();
+        return {sv.sram_enabled() ? sv.sram_bytes()
+                : sv.flash_enabled() ? sv.flash_bytes() : sv.eeprom_bytes(),
+                {sv.extension_data(), sv.extension_data() + sv.extension_size()}};
+    };
+    SaveKeeper save_keeper(save_image(), opts.merge_saves);
+    auto flush_save = [&](bool regular = false) -> bool {
         if (args.save_path.empty()) return true;
         bool all_ok = true;
         const bool has_save =
             bus.save().sram_enabled() || bus.save().eeprom_enabled() ||
             bus.save().flash_enabled();
-        if (has_save && bus.save().dirty()) {
-            const std::vector<uint8_t> save_bytes = bus.save().sram_enabled()
-                ? bus.save().sram_bytes()
-                : (bus.save().flash_enabled() ? bus.save().flash_bytes()
-                                              : bus.save().eeprom_bytes());
-            if (write_save(args.save_path, save_bytes.data(), save_bytes.size(), "save"))
-                bus.save().clear_dirty();
-            else
-                all_ok = false;
-        }
-        // The battery extension goes to its own companion file.
-        if (bus.save().extension_dirty()) {
-            if (write_save(gba::save_extension_path(args.save_path),
-                           bus.save().extension_data(),
-                           bus.save().extension_size(), "save_extension"))
-                bus.save().clear_extension_dirty();
-            else
-                all_ok = false;
+        const bool cartridge = has_save && bus.save().dirty();
+        const bool extension = bus.save().extension_dirty();
+        if (cartridge || extension) {
+            const SaveKeeper::Step step = save_keeper.next(save_image(), regular);
+            if (cartridge) {
+                if (!save_keeper.cartridge_changed(step) ||
+                    write_save(args.save_path, step.disk.cartridge.data(),
+                               step.disk.cartridge.size(), "save")) {
+                    save_keeper.cartridge_done(step);
+                    if (!step.waiting) bus.save().clear_dirty();
+                } else {
+                    all_ok = false;
+                }
+            }
+            // The battery extension goes to its own companion file.
+            if (extension) {
+                if (!save_keeper.extension_changed(step) ||
+                    write_save(gba::save_extension_path(args.save_path),
+                               step.disk.extension.data(),
+                               step.disk.extension.size(), "save_extension")) {
+                    save_keeper.extension_done(step);
+                    if (!step.waiting) bus.save().clear_extension_dirty();
+                } else {
+                    all_ok = false;
+                }
+            }
         }
         // Shown in game until a later flush stores everything (the dirty
         // parts are retried; see the loop).
@@ -1537,7 +1552,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             return extension ? bus.save().replace_extension_bytes(from, to)
                              : bus.save().replace_flash_bytes(from, to);
         };
-        if (args.save_path.empty() || !swap(expected, replacement)) {
+        // A save of a moment ago belongs in the backup below.
+        if (!flush_save() || args.save_path.empty() || !swap(expected, replacement)) {
             error = "The save changed or is still being written. Please try again.";
             return false;
         }
@@ -1550,7 +1566,10 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         std::error_code backup_ec;
         for (unsigned n = 1; std::filesystem::exists(backup, backup_ec) && !backup_ec; ++n)
             backup = path + ".before-update-" + std::to_string(n) + ".bak";
-        if (backup_ec || !gba::replace_file(backup, expected.data(), expected.size(), &error)) {
+        // The file as it is: after a savestate the game's view may be older.
+        const std::vector<uint8_t>& kept = extension ? save_keeper.on_disk().extension
+                                                     : save_keeper.on_disk().cartridge;
+        if (backup_ec || !gba::replace_file(backup, kept.data(), kept.size(), &error)) {
             swap(replacement, expected);
             error = "The backup could not be written. Nothing was updated.";
             return false;
@@ -2049,8 +2068,21 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     };
     auto do_savestate_load = [&](const std::string& path,
                                  std::string& e) -> bool {
+        // A savestate brings back the saves the game sees, not the save
+        // files: a save still on its way to disk is written first, and from
+        // then on only what the game saves again (flush_save).
+        const bool merges = opts.merge_saves && !args.save_path.empty();
+        if (merges && !flush_save()) {
+            e = "the last save could not be written to its file yet";
+            return false;
+        }
         if (!debug::load_state(path.c_str(), make_snapshot_ctx(), &e)) {
             return false;
+        }
+        if (merges) {
+            save_keeper.state_loaded(save_image());
+            bus.save().clear_dirty();
+            bus.save().clear_extension_dirty();
         }
         sync_frame_counter();  // realign vblank_count with restored PPU
         // Re-origin the fingerprint cycle clock + ring at the load point so the
@@ -4030,7 +4062,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (bus.save().dirty() || bus.save().extension_dirty()) {
             uint64_t fc_now = ppu.frame_count();
             if (fc_now - save_last_flush_frame >= kSaveFlushIntervalFrames) {
-                flush_save();
+                flush_save(true);
                 save_last_flush_frame = fc_now;
             }
         }
