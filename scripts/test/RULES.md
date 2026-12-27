@@ -62,8 +62,10 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Saves
 - Label: stable
 - Rule: What was saved comes back: place, party, items, coins, flags. The original can load it, and this can load the original's. A power
-  cut while saving leaves the old save or the new one, never neither.
-- Shown by: `game: save`, `game: save twice *`, `original: saves * x190`, `tbs full: saves: * x600`, `tbs full: ownsave: * x15`
+  cut while saving leaves the old save or the new one, never neither. A saves folder that is missing is made; while nothing can be
+  written, or the disk is full, the old save stays, the game says so, and it writes the new one as soon as it can.
+- Shown by: `game: save`, `game: save twice *`, `game: save disk *`, `original: saves * x190`, `tbs full: saves: * x600`,
+  `tbs full: ownsave: * x15`
 
 ### Savestates
 - Label: stable
@@ -95,15 +97,18 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 
 ### Window and controls
 - Label: stable
-- Rule: Every key, button and stick reaches the game once, for as long as it is held. Full screen, window sizes, view sizes, the F1 menu
-  and pauses leave the game as it was. It runs at the console's speed.
-- Shown by: `window: keyboard`, `window: controller`, `window: changed keys`, `window: full screen`, `window: sizes`, `window: views`,
-  `window: menu`, `window: pauses`, `window: steady`
+- Rule: Every key, button and stick reaches the game once, for as long as it is held, and does nothing else. Keys chosen in the F1 menu are
+  still the same after a restart. Full screen, window sizes, view sizes, the F1 menu and pauses leave the game as it was. It runs at the
+  console's speed. Every setting of the F1 menu can be changed, is the same after a restart, and changes only what it says.
+- Shown by: `game: every button *`, `window: keyboard`, `window: controller`, `window: two controllers`, `window: changed keys`, `window: changed buttons`,
+  `window: odd keys`, `window: full screen`, `window: sizes`, `window: next start`, `window: views`, `window: menu`, `window: settings`, `window: pauses`, `window: steady`
 
 ### Starting and quitting
 - Label: stable
-- Rule: It starts from the launcher or says in words why not. It ends when told to, at any moment, without a crash.
-- Shown by: `game: start refused *`, `game: folder as rom *`, `game: closing *`, `engine: the launcher builds`, `window: early load`,
+- Rule: It starts from the launcher or says in words why not. It ends when told to, at any moment, without a crash. The launcher's settings
+  are there again the next time; when they cannot be written, the old ones stay. A ROM that is damaged or of the other game is refused in words and
+  changes nothing that was there.
+- Shown by: `engine: settings_file`, `engine: choose_rom`, `game: damaged rom *`, `game: start refused *`, `game: folder as rom *`, `game: closing *`, `engine: the launcher builds`, `window: early load`,
   `window: quitting`, `window: launcher`
 
 ### No crash or freeze
@@ -119,8 +124,9 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 
 ### Importing saves
 - Label: stable
-- Rule: A save from an emulator comes in whole or is refused; what was there is kept.
-- Shown by: `nothing yet`
+- Rule: A save from an emulator comes in whole or is refused; what was there is kept. Progress that an older version kept beside the ROM,
+  or that lies beside a chosen ROM, comes along; of two different files with one name both are kept.
+- Shown by: `nothing yet`, `engine: emulator_save`, `engine: collection_storage`
 
 ### Autosave
 - Label: stable

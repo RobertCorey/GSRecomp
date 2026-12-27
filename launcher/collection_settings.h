@@ -5,6 +5,8 @@
 #include <string>
 #include <string_view>
 
+#include "settings_file.h"
+
 namespace gsr_collection {
 // Both games list every option in this order; `games` (bit 0 The Broken
 // Seal, bit 1 The Lost Age) greys out an option the game cannot use yet.
@@ -78,14 +80,11 @@ inline CollectionSettings load_settings(const std::filesystem::path& root) {
     return settings;
 }
 inline bool save_settings(const std::filesystem::path& root, const CollectionSettings& settings) {
-    std::error_code error;
-    std::filesystem::create_directories(root / "local", error);
-    if (error) return false;
-    std::ofstream file(root / "local" / "collection-launcher.ini", std::ios::trunc);
-    file << "broken_seal_english_save_test=" << settings[0].english_save_test << '\n'
-         << "lost_age_english_save_test=" << settings[1].english_save_test << '\n';
-    file << "broken_seal_detailed_reports=" << (settings[0].detailed_reports ? '1' : '0') << '\n';
-    file << "lost_age_detailed_reports=" << (settings[1].detailed_reports ? '1' : '0') << '\n';
-    return bool(file);
+    const auto line = [](const char* key, bool value) { return std::string(key) + (value ? "=1" : "=0"); };
+    return write_settings_file(root / "local" / "collection-launcher.ini", {
+        line("broken_seal_english_save_test", settings[0].english_save_test),
+        line("lost_age_english_save_test", settings[1].english_save_test),
+        line("broken_seal_detailed_reports", settings[0].detailed_reports),
+        line("lost_age_detailed_reports", settings[1].detailed_reports)});
 }
 } // namespace gsr_collection

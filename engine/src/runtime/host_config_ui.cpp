@@ -711,8 +711,7 @@ constexpr int kButtonCount = static_cast<int>(sizeof(kButtons) /
 
 const char* key_label(int scancode) {
     if (scancode == 0) return "(unset)";
-    const char* n = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
-    return (n && *n) ? n : "(unset)";
+    return scancode_name(scancode);
 }
 
 // Guards the literal in host_config_ui.h against SDL's real enum value.
