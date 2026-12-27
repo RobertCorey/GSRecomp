@@ -46,6 +46,16 @@ inline bool dir_readable(const fs::path& dir) {
     return !ec;
 }
 
+// Where the player can put files: the app's own folder is out of reach on a
+// phone unless it is a link to the visible one (android_host.cpp
+// link_shared_folders).
+inline fs::path reachable(const fs::path& folder) {
+    std::error_code ec;
+    if (fs::is_symlink(fs::symlink_status(folder, ec))) return fs::read_symlink(folder, ec);
+    const std::string own = gsr_android::storage_root().string() + "/";
+    return folder.string().rfind(own, 0) == 0 ? fs::path("/sdcard/Download") : folder;
+}
+
 inline std::vector<std::pair<std::string, fs::path>> storage_shortcuts(const fs::path& initial) {
     std::vector<std::pair<std::string, fs::path>> out;
     auto add = [&](const std::string& label, const fs::path& path) {
@@ -60,7 +70,7 @@ inline std::vector<std::pair<std::string, fs::path>> storage_shortcuts(const fs:
         }
         out.emplace_back(label, path);
     };
-    add(gsr_launcher::lt("ROMs"), initial);
+    if (initial != "/sdcard/Download") add(gsr_launcher::lt("ROMs"), initial);
     const fs::path shared = gsr_android::shared_root();
     if (!shared.empty()) {
         add(gsr_launcher::lt("Shared ROMs"), shared / "ROMs");
@@ -88,9 +98,9 @@ inline fs::path pick(SDL_Window* window, const std::string& title,
         return picked.empty() ? fs::path{} : fs::path(picked);
     }
 
-    auto shortcuts = storage_shortcuts(initial_folder);
-    fs::path current = !shortcuts.empty() ? shortcuts.front().second : initial_folder;
-    if (!dir_readable(current)) current = "/sdcard";
+    const fs::path own_folder = reachable(initial_folder);
+    auto shortcuts = storage_shortcuts(own_folder);
+    fs::path current = own_folder;
 
     std::vector<fs::path> dirs, files;
     auto reload = [&] {
@@ -110,6 +120,15 @@ inline fs::path pick(SDL_Window* window, const std::string& title,
         std::sort(files.begin(), files.end(), by_name);
     };
     reload();
+    // Nothing in the ROMs folder yet: most files arrive in Download.
+    if (files.empty() && dir_readable("/sdcard/Download")) {
+        current = "/sdcard/Download";
+        reload();
+    }
+    if (!dir_readable(current)) {
+        current = "/sdcard";
+        reload();
+    }
 
     SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
     SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
@@ -202,7 +221,7 @@ inline fs::path pick(SDL_Window* window, const std::string& title,
             }
             if (dirs.empty() && files.empty()) {
                 ImGui::TextWrapped(gsr_launcher::lt("No matching files found here. Copy your files to \"%s\" (or pick another folder above)."),
-                                   current.string().c_str());
+                                   own_folder.string().c_str());
             }
             ImGui::EndChild();
 

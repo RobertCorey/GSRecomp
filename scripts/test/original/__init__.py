@@ -82,10 +82,11 @@ def one(which, kind, what, program, exe, rom, work, checkpoints, frames, picture
         from full import checkpoints as recorded
         recorded.CHECKPOINTS = checkpoints
     title, start, pair = f"{which}-{kind}-{what}", time.time(), None
-    row = dict(name=f"{which} {kind} {what}", frames=0, wrong=[], leads=[], late=0, dropped=0, original_dropped=0)
+    row = dict(name=f"{which} {kind} {what}", frames=0, wrong=[], leads=[], late=0, late_differ=0, late_play=[], dropped=0, original_dropped=0)
     try:
         pair = jobs.play(which, kind, what, frames, pictures, broken, title, card)
-        row.update(frames=pair.frames, late=len(pair.late), leads=[list(x) for x in pair.unlike],
+        row.update(frames=pair.frames, late=len(pair.late), late_differ=sum(bool(d) for _, _, d in pair.late),
+                   late_play=[[f, r, {k: show(d) for k, d in parts.items()}] for f, r, parts in pair.after], leads=[list(x) for x in pair.unlike],
                    dropped=sum(n for n in pair.slower if n > 0), original_dropped=-sum(n for n in pair.slower if n < 0),
                    wrong=[f"frame {f}, room {r}: {show(d)}" for f, r, d in pair.found] + [f"its log: {l}" for l in pair.g.complaints()
                           if kind != "saves" or "interpreted" not in l])     # the routines that write the save chip run from RAM
@@ -149,7 +150,10 @@ def main(argv):
         for w in waits:
             r = w.result()
             rows.append(r)
-            print(f"{'DIFFER' if r['wrong'] else 'alike '} {r['name']}: {r['frames']} frames, {r['seconds']} s", flush=True)
+            print(f"{'DIFFER' if r['wrong'] else 'alike '} {r['name']}: {r['frames']} frames, {r['seconds']} s; caught up {r['late']} times, {len(r['late_play'])} of them "
+                  "with a difference in play", flush=True)
+            for frame, room, parts in r["late_play"][:4]:
+                print(f"       after catching up, not counted as wrong: frame {frame}, room {room}: " + "; ".join(f"{k}: {v}" for k, v in parts.items()))
             for text in r["wrong"][:4]:
                 print("       " + text.replace("\n", "\n       "))
             for frame, room, n, box in r["leads"][:4]:
@@ -157,9 +161,9 @@ def main(argv):
     bad, empty = [r for r in rows if r["wrong"]], [r for r in rows if not r["frames"] and not r["wrong"]]
     if not a.broken:                                        # those differ on purpose
         for r in rows:
-            r.update(ok=not r["wrong"], detail="; ".join(r["wrong"][:2]) or ("" if r["frames"] else "nothing there to play"))
+            r.update(ok=not r["wrong"], skipped=not r["frames"] and not r["wrong"], detail="; ".join(r["wrong"][:2]) or ("" if r["frames"] else "nothing there to play"))
         with open(os.path.join(work, "original.json"), "w") as f:
-            json.dump(dict(run.about(found), what="original", rows=rows), f, indent=1)
+            json.dump(dict(run.about(found), what="original", rows=[run.shareable(r) for r in rows]), f, indent=1)
     print(f"{len(rows) - len(bad) - len(empty)} of {len(rows)} alike, {len(bad)} differ" + (f", {len(empty)} had nothing to play" if empty else "")
           + f"; {sum(r['frames'] for r in rows)} frames in {time.time() - start:.0f} s. Pictures and all addresses: {work}/out")
     if a.broken:
@@ -167,6 +171,10 @@ def main(argv):
         print("FAILED: did not notice in " + ", ".join(missed) if missed else "PASSED: it noticed every time")
         return int(bool(missed))
     frames, dropped, original = (sum(r[k] for r in rows) for k in ("frames", "dropped", "original_dropped"))
+    late, differ = (sum(r[k] for r in rows) for k in ("late", "late_differ"))
+    play = sum(len(r["late_play"]) for r in rows)
+    print(f"The two came apart and were brought together again {late} times ({100 * late / max(1, frames):.2f}% of the frames). After it something "
+          f"differed {differ} times, and {play} times the random numbers, the place or its people. None of that counts as a difference above.")
     slow = dropped > max(5, frames / 1000)
     print(f"{'TOO SLOW: d' if slow else 'D'}ropped {dropped} frames that the original did not, and the original {original} the other way round")
     return int(bool(bad) or slow) if len(empty) < len(rows) else 3

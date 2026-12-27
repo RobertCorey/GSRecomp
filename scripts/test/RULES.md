@@ -7,8 +7,9 @@ the scoreboard cannot drift apart.
 
 1. **With the extras off, the original game is the answer.** `run.py original` plays the original ROM on an emulator beside the
    recompiled game and compares what the game keeps in memory after every frame. Left out is only what the recompiled game does otherwise
-   on purpose and always: nine save files, its own Hard Mode, the walking party leader. `original/lockstep.py` lists them; adding to that
-   list is a change of the rules.
+   on purpose and always: nine save files, its own Hard Mode, the walking party leader; and what goes by chance in the original itself,
+   such as a Psynergy bubble of The Lost Age that an interrupt hides for a frame, or which of two known words the console gives when a
+   game reads where its BIOS is. `original/lockstep.py` lists them; adding to that list is a change of the rules.
 2. **An extra has a written rule**, below. The rule says what the extra may change. Everything else stays as in the original.
 3. **What is a matter of taste is decided by a person looking at it, once.** After that a change is noticed: `run.py prove` reports a
    check whose picture is no longer the same, with both pictures. Nobody can call a picture right by a test alone. The pictures are the
@@ -67,9 +68,10 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Savestates
 - Label: stable
 - Rule: Loading one puts everything back as it was, also in a newly started game, with a menu or a question open, and after the view size
-  changed. A damaged one is refused and the game goes on.
-- Shown by: `game: savestate`, `game: savestate * x4`, `game: damaged savestate *`, `game: speed sign after load *`,
-  `tbs full: states: * x24`
+  changed. A damaged one is refused and the game goes on. The save files on the disk stay as they are until the player saves in the
+  game, and then only the file that is saved changes, as with the Autosave; a save that was under way never leaves half a file.
+- Shown by: `game: savestate`, `game: savestate * x4`, `game: savestate keeps files *`, `engine: save_merge`, `game: damaged savestate *`,
+  `game: speed sign after load *`, `tbs full: states: * x24`
 
 ### Sound
 - Label: stable
@@ -113,7 +115,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: stable
 - Rule: After the ending The Lost Age begins with the team, Djinn, items, coins and choices of the finished game, as the original's own
   transfer gives them. The finished game's file stays as it is.
-- Shown by: `nothing yet`, `tla game: import list *`, `tla game: skipped name question *`
+- Shown by: `nothing yet`, `tbs game: seamless`, `tbs game: seamless refused *`, `tla game: seamless`, `tla game: import list *`, `tla game: skipped name question *`
 
 ### Importing saves
 - Label: stable
@@ -123,17 +125,17 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Autosave
 - Label: stable
 - Rule: It never touches the player's own files, and what it saved can be continued.
-- Shown by: `nothing yet`, `tla game: autosave row *`
+- Shown by: `game: option autosave`, `tla game: autosave row *`
 
 ### Battle speed
 - Label: beta
 - Rule: With the same choices a fight at 2x or 4x goes the same way, blow by blow, only faster.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: option battle speed`
 
 ### Walking speed and encounters
 - Label: beta
 - Rule: Walking faster leads to the same places and through no wall. Fewer fights are the same fights.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: option walking speed`
 
 ### Better Psynergy
 - Label: beta
@@ -143,32 +145,32 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Trackers and HP bars
 - Label: beta
 - Rule: They only show: what they say agrees with the game's memory, and nothing in it changes.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: option enemy hp bar`
 
 ### Cheats and save editor
 - Label: beta
 - Rule: They change what they name and nothing else, and off is off.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: option rewards`
 
 ### Custom Battle
 - Label: beta
 - Rule: The chosen enemies and arena come, the fight ends, and the party and the save are afterwards as they were.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: beta custom battle`, `game: custom battle link *`
 
 ### Hard Mode
 - Label: beta
 - Rule: Enemies have the higher numbers that the menu names, once and not twice, also after loading. Nothing else changes.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: beta hard`
 
 ### Randomizer
 - Label: beta
 - Rule: The same seed and choices give the same run, on every system. The run survives saving. Nothing the story needs disappears.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: beta randomizer`
 
 ### Challenge Mode
 - Label: beta
 - Rule: Only the chosen heroes fight. The choice survives saving.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: beta challenge`, `game: challenge pick again *`
 
 ### Music mods
 - Label: beta

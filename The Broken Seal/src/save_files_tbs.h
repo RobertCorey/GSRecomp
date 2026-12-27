@@ -35,6 +35,7 @@
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/challenge_mode.h"
 #include "../../shared_game/save_files_picker.h"
+#include "../../shared_game/save_merge.h"
 #include "rom_version.h"
 
 namespace gsr::save_files::tbs {

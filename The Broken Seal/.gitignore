@@ -171,6 +171,7 @@ BLOG_POST*.html
 /symbols/
 /assets/*
 !/assets/launcher_logo.png
+!/assets/app_icon.png
 # User-supplied decoration, packaged only by the Ashley Edition release option.
 !/assets/ashley_edition/
 /assets/ashley_edition/*

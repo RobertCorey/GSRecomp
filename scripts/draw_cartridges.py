@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Draw the launcher's two cartridges (assets/cartridge_*.png). Needs Pillow.
+"""Draw the launcher's logo (assets/launcher_logo.png), its two cartridges (assets/cartridge_*.png) and the app
+icon (assets/app_icon.png). Needs Pillow.
 
 Our own drawing, so the pictures can be in the repository and in the downloads:
-a plain grey cartridge with a flat label, not a copy of the games' label art.
+plain lettering, not the games' logo, and a plain grey cartridge with a flat
+label, not a copy of the games' label art. The lettering is Aileron, the font
+that comes with Pillow, which its maker gave to the public domain (CC0).
 """
 from pathlib import Path
 
@@ -42,5 +45,46 @@ def cartridge(name: str, top: str, bottom: str, words: list[str]) -> None:
     image.resize((WIDTH, HEIGHT), Image.LANCZOS).save(ASSETS / name, optimize=True)
 
 
+def logo(name: str) -> None:
+    """The name of this program in two lines, with a line in the cartridges' colors between them."""
+    width, height, fine = 1000, 400, 2
+    image = Image.new("RGBA", (width * fine, height * fine), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+
+    def line(text, y, size, gap, weight):
+        """Centered, with gap between the letters; Aileron comes in one weight, so an outline in its own color makes it bolder."""
+        font = ImageFont.load_default(size * fine)
+        x = (width * fine - sum(font.getlength(c) + gap * fine for c in text) + gap * fine) / 2
+        starts = []
+        for c in text:
+            starts.append((x, c))
+            x += font.getlength(c) + gap * fine
+        for color, extra in (("#0a1620", 7), ("#fff6dc", 0)):  # a dark edge, for bright backgrounds
+            for x, c in starts:
+                draw.text((x, y * fine), c, color, font, "ls", stroke_width=round((weight + extra) * fine), stroke_fill=color)
+
+    line("Golden Sun", 196, 176, 4, 3.5)
+    for x0, x1, color in ((80, 500, "#c8553d"), (500, 920, "#3d7ec8")):
+        draw.rectangle([v * fine for v in (x0, 238, x1, 246)], fill=color)
+    line("RECOMPILED", 352, 92, 22, 1.5)
+    image = image.crop(image.getbbox())
+    image.resize((round(image.width / fine), round(image.height / fine)), Image.LANCZOS).save(ASSETS / name, optimize=True)
+
+
+def app_icon(name: str) -> None:
+    """The Mac and Android app icon: the initials over the logo's line. The logo's words cannot be read at an icon's size.
+    Everything stays inside a circle, because many phones cut the square to one."""
+    size, fine = 1024, 2
+    image = Image.new("RGB", (size * fine, size * fine), "#0a1620")
+    draw = ImageDraw.Draw(image)
+    draw.text((512 * fine, 610 * fine), "GS", "#fff6dc", ImageFont.load_default(500 * fine), "ms",
+              stroke_width=16 * fine, stroke_fill="#fff6dc")
+    for x0, x1, color in ((182, 512, "#c8553d"), (512, 842, "#3d7ec8")):
+        draw.rectangle([v * fine for v in (x0, 706, x1 - 1, 766)], fill=color)
+    image.resize((size, size), Image.LANCZOS).save(ASSETS / name, optimize=True)
+
+
+logo("launcher_logo.png")
+app_icon("app_icon.png")
 cartridge("cartridge_broken_seal.png", "#c8553d", "#7d2b2b", ["The", "Broken Seal"])
 cartridge("cartridge_lost_age.png", "#3d7ec8", "#234a7d", ["The", "Lost Age"])

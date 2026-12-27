@@ -250,7 +250,8 @@ keep it, or a new APK will not install over the old one (and its saves).
 For tools installed elsewhere, put the absolute Android folder path (the
 parent of `Sdk`, `jdk-21` and `llvm`) in `local/android/toolchain.txt`.
 Needs Android 9 and OpenGL ES 3.1. The app icon is made from
-`assets/launcher_logo.png` at build time (Pillow).
+`assets/app_icon.png` and the TV banner from `assets/launcher_logo.png` at build
+time (Pillow).
 
 ## Player releases
 
@@ -278,9 +279,11 @@ its own name, `io.github.<owner>.gsrecomp`, and stands beside the original.
 **Is a package clean?** `python scripts/check_release_package.py <zip or apk>`
 fails on every file that is not a file of this checkout, one of our programs,
 a compiler file or a notice, so a ROM, a save or a built game cannot slip in.
-The scripts above run it themselves. GitHub has no ROM to compare with, so run
-it once more before publishing, with `--rom <tbs.gba> --rom <tla.gba>`: this
-also looks for runs of the ROMs' bytes (needs NumPy).
+It also fails when the launcher takes its updates from the original project
+(give the scripts `--repository OWNER/GSRecomp`) or has a bug report server
+built in. The scripts above run it themselves. GitHub has no ROM to compare
+with, so run it once more before publishing, with `--rom <tbs.gba>
+--rom <tla.gba>`: this also looks for runs of the ROMs' bytes (needs NumPy).
 
 Open Build Studio's **Releases** page and select any combination of Windows x64,
 Linux x64, Linux ARM64 and Android. The page shows the active build stage,

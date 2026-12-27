@@ -64,8 +64,10 @@ settings.
 Save states are on the **Savestates** page of the in-game menu (F1, or the
 menu button on Android): nine slots, usable by touch, controller or mouse.
 With a keyboard, **Shift + F2** saves to slot 1 and **F2** loads it; **F3**
-through **F10** work the same way for slots 2 through 9. Loading one also puts
-back the in-game save from that moment.
+through **F10** work the same way for slots 2 through 9. After loading one, the
+game shows its save files as they were at that moment. The files on disk stay
+as they are; saving in the game then changes only the file you save to. A file
+that looks empty may be a newer one on disk, which saving there replaces.
 
 To play a romhack, open **Romhack** under that game's cartridge and select
 the hack. Use **Load another romhack** the first time. The launcher shows

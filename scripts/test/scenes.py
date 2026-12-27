@@ -208,7 +208,16 @@ def savestate(view, mark, G=Game):
     def play(g):
         for k, n in (("U", 60), ("", 60), ("R", 40), ("SE", 4), ("", 60), ("B", 4), ("", 60)):
             g.run(n, k)
-        return {k: v for k, v in g.state().items() if k in ("iwram", "ewram", "vram", "oam")}, g.picture()[2]
+        return {k: v for k, v in g.state().items() if k in ("iwram", "ewram", "vram", "oam")}, g.picture()[2], g.c(cmd="registers"), g.read(0x03000000, 0x8000)
+
+    def in_use(registers, iwram):
+        """The console's own RAM without the free part of the stack, from 0x03007000 up to the stack pointer.
+        Code that the game compiles while it plays is ready sooner on an idle computer than on a busy one. Until then it is
+        interpreted, with the prepared code it calls, and takes an interrupt at the exact instruction; prepared code takes it at
+        the end of a block (scripts/block_timing.py). So the routines that ran last, such as the sound's, were interrupted a
+        moment sooner or later, and left other values below the stack pointer, where nothing reads them any more."""
+        top = registers["r13"] if registers["cpsr"] & 31 in (16, 31) else 0     # in an interrupt it is another stack: leave out nothing
+        return iwram[:0x7000] + iwram[top - 0x03000000:] if 0x03007000 <= top <= 0x03008000 else iwram
     wrong = []
     with G(view) as g:
         g.new_game(skip_opening=True)
@@ -232,6 +241,11 @@ def savestate(view, mark, G=Game):
         mark("played on", g)
     for who, got in (("the second time", second), ("in a new copy of the game", third)):
         off = [k for k in first[0] if first[0][k] != got[0][k]]
+        if got is third:                                    # only here: the two may have been compiled at different moments
+            if first[2] != got[2]:
+                wrong.append(f"registers differ {who}")
+            elif "iwram" in off and in_use(*first[2:]) == in_use(*got[2:]):
+                off.remove("iwram")
         if off:
             wrong.append(f"memory differs {who}: {', '.join(off)}")
         if first[1] != got[1]:
@@ -422,16 +436,29 @@ def same_picture(view, mark, G=Game):
                 if room:
                     g.warp(room, entrance)
                     g.run(300)
-                seen.append((g.room(), g.hero(), g.picture()))
+                pictures = []
+                for _ in range(24):
+                    pictures.append(g.picture())
+                    g.run(1)
+                seen.append((g.room(), g.hero(), pictures))
                 g.shot(f"{G.which} same picture {v} {room}")
             wrong += g.complaints()
     for (room, spot, small), (room2, spot2, large) in zip(seen, seen[len(places):]):
-        found = around(small, large)
+        # Entering a room with a wider view can cost the console one frame more, and the hero then blinks a frame later. So the same
+        # pictures in the same order, all of them on time or all of them one frame off.
+        known, runs = {}, []
+        for late in (0, 1, -1):
+            pairs = [(small[i], large[i + late]) for i in range(24) if 0 <= i + late < 24]
+            for pair in pairs:
+                if pair not in known:
+                    known[pair] = around(*pair) or (240 * 160, 0, 0)
+            runs.append(max(known[pair] for pair in pairs))
+        found = min(runs)
         if (room, spot) != (room2, spot2):
             wrong.append(f"the console's view has {spot} in room {room}, {view} has {spot2} in room {room2}")
-        elif found is None or found[0] > 60:
-            wrong.append(f"room {room}: " + (f"{found[0]} pixels of the console's picture are others in {view}" if found else f"the console's picture is not in {view}"))
-        elif large[2].count(b"\0\0\0") >= large[0] * large[1] - 240 * 160:
+        elif found[0] > 60:
+            wrong.append(f"room {room}: {found[0]} pixels of the console's picture are others in {view}, in the worst of 24 frames")
+        elif large[0][2].count(b"\0\0\0") >= large[0][0] * large[0][1] - 240 * 160:
             wrong.append(f"room {room}: nothing is drawn beside the console's picture")
     return wrong
 

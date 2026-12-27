@@ -30,6 +30,9 @@ KEPT = (0x02000040, 0x02001000)
 HARD = 0x02000045, 0x40                                    # The Lost Age's flag 0x2E, see new_game()
 # Its own options that change how the game plays, set to the original's way.
 ORIGINAL_WAY = {"WalkingCharacter": 1}                     # it lets the party's first member walk, the original the hero
+# What the console answers when a game reads where its BIOS is: the first after a call of it, the second after an interrupt. The
+# Broken Seal copies it through an empty pointer into a word of each person that a place leaves unused.
+BIOS_LINES = {0xE3A02004, 0xE55EC002}
 EWRAM, IWRAM = 0x02000000, 0x03000000
 
 
@@ -85,6 +88,9 @@ class Pair:
         self.parts = [self.stretches(LEFTOVERS[which]), self.stretches(LEFTOVERS[which] + BY_REFRESH[which])]
         self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
         self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
+        self.met, self.after = b"", []                      # after: the rows of .late where seed, place or people differ, by name
+        self.held = ""                                      # the buttons of the last frame, also from one play() to the next
+        self.gap = False                                    # in_the_gap() was so in a frame that is not compared
         self.shut = -99                                     # when the last of those pages was left
         self.slower = []                                    # refreshes the recompiled game needed more, each time they came apart
         self.pc_g = self.pc_o = self.sp_g = 0
@@ -122,6 +128,42 @@ class Pair:
             if not self.kept(self.differences(self.ram(self.g), self.ram(self.o), True)):
                 return True
         return False
+
+    def bubbles(self, a):
+        """The Lost Age: where the first of the 24 bubbles is that in_the_gap() is about, None when there are none."""
+        first = word(a, index(0x030000E0)) + 0x50 if self.which == "tla" else 0
+        if 0x02000000 <= first < 0x02040000 - 24 * 0x48 or 0x03000000 <= first < 0x03008000 - 24 * 0x48:
+            first = index(first)
+            if any(word(a, i + 0x34) == 0x080D7B05 for i in range(first, first + 24 * 0x48, 0x48)):
+                return first
+        return None
+
+    def in_the_gap(self):
+        """The Lost Age moves the bubbles of a Psynergy (0x080D7B04) with a slip of its own: it gives its stack back with
+        "add sp" and reads the new Z from there two instructions later. An interrupt in between leaves a return address in its
+        place, and the bubble is off the screen for a frame. That happens to both games, by chance in other frames."""
+        a, b = self.last
+        first = self.bubbles(a)
+        return first is not None and any(word(a, i + 0x34) == word(b, i + 0x34) == 0x080D7B05 and
+                                         (word(a, i + 8) == 0x030001BD) != (word(b, i + 8) == 0x030001BD)
+                                         for i in range(first, first + 24 * 0x48, 0x48))
+
+    def parts_of_play(self, d, a):
+        """The differences in the random numbers, in the place's own data, and in the people and things that stand in it: three
+        lists by name, without the empty ones. a: the recompiled game's memory that d is from."""
+        field = word(a, index(self.g.FIELD))
+        areas = {"seed": [(SEED[self.which], SEED[self.which] + 4)]}
+        if EWRAM <= field < EWRAM + 0x3F000:
+            actors = struct.unpack_from("<128I", a, index(field))   # the party's are listed before the others'
+            areas["place"] = [(field, field + 0x200)]
+            areas["people"] = [(x, x + 0x80) for x in actors if EWRAM <= x < EWRAM + 0x3FF00]
+        d = [x for x in d if not (x[0] == x[1] and {x[2], x[3]} == BIOS_LINES)]
+        found = {name: [x for x in d if any(low <= x[1] and x[0] < high for low, high in those)] for name, those in areas.items()}
+        return {name: those for name, those in found.items() if those}
+
+    def about_play(self, d):
+        """True when one of them differs. A bubble that is off the screen for a frame changes what is drawn, and none of these."""
+        return bool(self.parts_of_play(d, self.last[0]))
 
     def off_the_stack(self, d):
         """The games copy some bytes from the stack that they never set, such as the character widths of a window's unused
@@ -229,6 +271,9 @@ class Pair:
         self.frames += 1
         a = self.ram(self.g)
         if self.early:
+            if self.bubbles(a) is not None:                 # one missed now is still a step behind when they are compared again
+                self.last = a, self.ram(self.o)
+                self.gap = self.gap or self.in_the_gap()
             return []
         if self.file_box(a) or self.leave_quality(a):
             self.boxed = True
@@ -305,6 +350,7 @@ class Pair:
             m, n = word(a, count), word(b, count)
             ready = self.pc_g == rest and not early
             if m == n and ready and self.pc_o == rest:
+                self.met = a
                 self.slower += (word(a, refreshes) - word(b, refreshes)),
                 return self.differences(a, b, True)
             if m < n or (m == n and not ready):
@@ -317,12 +363,16 @@ class Pair:
     def play(self, keys):
         """keys: one entry a frame. What differs while both keep the same time goes to .found, what differs after one
         needed longer to .late; then the original goes on from the recompiled game's state."""
-        i, slow = 0, 0
+        i, slow, wait = 0, 0, 0
         while i < len(keys):
             k, n = keys[i], 1
             if "SE" in k.split("+") and self.g.battle():    # changes the recompiled game's own battle speed
                 i += 1
                 continue
+            if self.early and k != self.held and wait < 30: # it stands just before the refresh's routine, which reads the buttons:
+                k, i, wait = self.held, i - 1, wait + 1     # new ones would count there, but in the original, which is past it,
+            else:                                           # only at the next refresh
+                self.held, wait = k, 0
             while n < 12 and i + n < len(keys) and keys[i + n] == k:
                 n += 1
             if n > 1 and not slow and self.leap(k, n):
@@ -332,11 +382,13 @@ class Pair:
             i += 1
             d = self.step(k)
             self.level = d == [] and not self.early and not self.boxed
+            gap = self.gap or bool(d) and self.in_the_gap()
+            self.gap = self.gap and self.early
             if d == []:
                 if self.level and self.pc_g == REST[self.which]:
                     self.look()
                 continue
-            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or self.frames - self.shut < 9):
+            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or gap and not self.about_play(d) or self.frames - self.shut < 9):
                 self.blips.append((self.frames, self.g.room(), d))
                 self.together()
                 self.level = False
@@ -354,6 +406,10 @@ class Pair:
                 if sound:                                   # each has its own clock for it: no two runs give a note the same channel
                     d = None
             late = None if d else self.catch_up(k)
+            if late:
+                parts = self.parts_of_play(late, self.met)
+                if parts:
+                    self.after.append((self.frames, self.g.room(), parts))
             wrong = d or (self.kept(late) if late is not None else [(0, 0, 0, 0)])  # they never met again
             if wrong and late and self.settled(k):
                 wrong = None

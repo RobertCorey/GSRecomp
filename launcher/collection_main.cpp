@@ -402,7 +402,9 @@ const char* build_label(const fs::path& game, int choice, bool built) {
     if (built) return "Ready to play";
     std::error_code ec;
     const auto engine = gsr_session::engine(game, choice);
-    return fs::exists(engine, ec) ||
+    // A download always contains the engine, so there it says nothing about an
+    // earlier build; in a developer tree only a build puts it there.
+    return (!gsr_collection::CollectionBuild::is_player(game) && fs::exists(engine, ec)) ||
         fs::exists(game / (choice ? "TLAGame.build.txt" : "GoldenSunGame.build.txt"), ec) ||
         fs::exists(game / (choice ? "TLAGame.release.txt" : "GoldenSunGame.release.txt"), ec) ||
         fs::exists(engine.parent_path() / "collection-build.txt", ec) ||
@@ -1875,9 +1877,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         const bool checking = (pending_choice >= 0 && (!updates.done() || checking_builds[pending_choice] ||
                                 (!built[pending_choice] && checking_builds[1 - pending_choice]))) ||
                               checking_build_result;
-        const float logo_width = std::min({width * 0.68f, 400 * scale, 140 * scale * logo.width / logo.height});
+        // No wider than this: "Import emulator save", left of it, is longer in some languages.
+        const float logo_width = std::min({width * 0.68f, 280 * scale, 140 * scale * logo.width / logo.height});
         const float logo_height = logo_width * logo.height / logo.width;
-        const float logo_top = 14 * scale;
+        const float logo_top = 14 * scale + (140 * scale - logo_height) / 2;
         draw->AddImage(reinterpret_cast<ImTextureID>(logo.texture), {center - logo_width / 2, logo_top}, {center + logo_width / 2, logo_top + logo_height});
         // Message from Jim, between the logo and the heading: the built-in
         // one until GitHub's arrives.
@@ -2545,18 +2548,33 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     text.build_question : text.build_single_question, confirm_build);
                 ImGui::TextWrapped("%s", message.c_str());
                 ImGui::Spacing();
+                // A checkbox whose text wraps: an upright phone is narrower
+                // than these lines. A tap on the text counts, as usual.
+                const auto option = [](const char* label, bool* value) {
+                    ImGui::PushID(label);
+                    bool changed = ImGui::Checkbox("##option", value);
+                    ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+                    const float room = ImGui::GetContentRegionAvail().x;
+                    const float spare = ImGui::GetFrameHeight() - ImGui::CalcTextSize(label, nullptr, false, room).y;
+                    // Beside the middle of the box. After a frame, text starts one padding lower by itself.
+                    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(spare, 0.0f) / 2 - ImGui::GetStyle().FramePadding.y);
+                    ImGui::TextWrapped("%s", label);
+                    if (ImGui::IsItemClicked()) { *value = !*value; changed = true; }
+                    ImGui::PopID();
+                    return changed;
+                };
 #ifdef __APPLE__
                 // The limits below are Windows job objects / Linux cgroups; a
                 // Mac has neither.
 #elif !defined(__ANDROID__)
                 // The limits are Windows job objects / Linux cgroups; a phone
                 // has neither (the build would refuse to start).
-                ImGui::Checkbox(text.build_less_resources, &reduced_build);
+                option(text.build_less_resources, &reduced_build);
                 ImGui::TextWrapped("%s", text.build_resource_notice);
                 ImGui::Spacing();
 #else
                 // A phone setting, not a game one: kept the same for both games.
-                if (ImGui::Checkbox(text.build_all_cores, &preferences[confirm_build].all_cores_build) &&
+                if (option(text.build_all_cores, &preferences[confirm_build].all_cores_build) &&
                     preview.empty()) {
                     auto& other = preferences[1 - confirm_build];
                     other.all_cores_build = preferences[confirm_build].all_cores_build;
@@ -2568,7 +2586,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 ImGui::Spacing();
 #endif
                 // Asked on every build, ticked each time the window opens.
-                ImGui::Checkbox(text.build_play_after, &play_after_build);
+                option(text.build_play_after, &play_after_build);
                 ImGui::Spacing();
                 bool start_build = ImGui::Button(offer_both_builds ? text.build_both : text.build_start);
                 ImGui::SetItemDefaultFocus();

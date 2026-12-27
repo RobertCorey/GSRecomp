@@ -29,6 +29,7 @@ def save_and_continue(g, view):
         g.tap(k, wait, 6)
     g.close()
     again = type(g)(view, save=g.save_path)
+    again.marked = g.marked
     if not again.resume():
         again.shot("does not continue")
         raise RuntimeError("the game does not continue from its own save")
@@ -84,7 +85,7 @@ def hard(view, mark, G):
 
 def randomizer(view, mark, G):
     """Everything random: the save notes every choice, the heroes know other Psynergy than usual, a fight can be won, and the run is
-    the same one after a save and Continue. Without, the save holds nothing of it. The seed differs each time; a failure names it.
+    the same one after a save and Continue. Without, the save holds nothing of it. The seed differs each time (so its memory is not compared); a failure names it.
     That chests, shops, coins and Djinn differ is not looked at."""
     def psynergy(g):
         return [g.read(g.UNITS + 332 * i + 0x58, 0x80) for i in g.members()]
@@ -94,6 +95,7 @@ def randomizer(view, mark, G):
             return [f"a game without anything random has a run: {g.read(RUN, 16).hex()}"]
         usual = psynergy(g)
     with G(view) as g:
+        g.marked = False
         begin(g, random=True)
         run, party = g.read(RUN, 16), g.party()
         if run[4:5] != b"R" or g.room() != 2:

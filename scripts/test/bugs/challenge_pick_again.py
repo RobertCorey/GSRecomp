@@ -25,4 +25,5 @@ def check(G, view, mark):
         if g.room() != 2:                                   # the world map
             return ["after going back to the picks the new game does not begin"]
         alive = [i for i in g.members() if g.unit(i)["hp"] > 0]
-        return [] if alive == [2] else [f"picked hero 2 alone, but heroes {alive} are up"]
+        third = 2 if G is Game else 6                       # Ivan; Sheba
+        return [] if alive == [third] else [f"picked hero {third} alone, but heroes {alive} are up"]
