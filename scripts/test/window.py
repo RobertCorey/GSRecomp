@@ -266,7 +266,7 @@ def changed_keys(p):
 def odd_keys(p):
     """Keys that are easily lost: one that also stands for a savestate, one without a name, and # which begins a comment in the files."""
     p.file("keybinds.ini", "[player1]\na=F5\nb=Key 100\nselect=Key 240\nl=Keypad #\n")
-    p.file("config.ini", "[KeyMap]\nPause=#\nVolumeUp=Shift+#\nVolumeDown=K  # quieter\nWindowSmaller=J #\n")
+    p.file("config.ini", "[KeyMap]\nPause=#\nVolumeUp=Shift+#\nVolumeDown=K  # quieter\nWindowSmaller=J #\nRewind=Shift+Key 240\n")
     shutil.copy(p.dir + "/state.state1", p.dir + "/state.state4")
     h, wrong = p.start(), []
     h.key("LEFT", hold=0.6)
@@ -288,7 +288,7 @@ def odd_keys(p):
     h.key("F1", after=0.8)
     wrong += key(h, "UP", 0, "UP without a key")
     for name, want in (("keybinds.ini", ("a=F5", "select=Key 240", "l=Keypad #", "up=None", "down=Down")),
-                       ("config.ini", ("Pause=#", "VolumeUp=Shift+#", "VolumeDown=K", "WindowSmaller=J", "WindowBigger=None"))):
+                       ("config.ini", ("Pause=#", "VolumeUp=Shift+#", "VolumeDown=K", "WindowSmaller=J", "Rewind=Shift+Key 240", "WindowBigger=None"))):
         with open(os.path.join(p.dir, name)) as f:
             have = f.read().split("[player1_pad]")[0].split("[KeyMap.Pad]")[0].splitlines()
         wrong += [f"{name} no longer says {line}: {[x for x in have if x.startswith(line.split('=')[0] + '=')]}" for line in want if line not in have]
@@ -372,6 +372,54 @@ def sizes(p):
     return wrong + key(h, "C", 512, "a key after resizing") + pace(h)
 
 
+def slow_disk(p):
+    """Every file takes 1.5 s to be written: picture and sound go on meanwhile, the newest savestate and setting count, and quitting waits for them."""
+    p.file("game_options.ini", "ConfirmQuit=0\n")
+    p.file("config.ini", "[KeyMap]\nVolumeDown=K\n")
+    h, wrong, slot = p.start(), [], os.path.join(p.dir, "state.state4")
+    h.do("slow 1500")
+
+    def save(walk):
+        h.key(walk, hold=0.5, after=0.3)
+        spot = hero(h)
+        h.frames()
+        h.key("F5", mods=("SHIFT",), after=0.7)
+        gap = h.frames()[2]
+        if gap > 120:
+            wrong.append(f"the picture stands still for {gap:.0f} ms while a savestate is written")
+        return spot
+    first = save("LEFT")
+    if os.path.exists(slot):
+        wrong.append("the disk is not slow, so this shows nothing")
+    second = save("RIGHT")
+    if first == second:
+        wrong.append("the hero did not move between the two savestates")
+    h.key("LEFT", hold=0.5)
+    h.key("F5", after=4)
+    if hero(h) != second:
+        wrong.append(f"loading at once brings the hero to {hero(h)}, not to {second}")
+    h.frames()
+    for _ in range(3):
+        h.key("K", after=0.3)           # volume: settings, one after the other
+    gap = h.frames()[2]
+    if gap > 120:
+        wrong.append(f"the picture stands still for {gap:.0f} ms while settings are written")
+    third = save("LEFT")
+    h.do("quit")
+    if h.ended(20) != 0:
+        wrong.append(f"quitting gives exit code {h.ended(0)}")
+    p.close()
+    with open(p.dir + "/config.ini") as f:
+        text = f.read()
+    if "Volume=" not in text:
+        wrong.append("the volume chosen is not in config.ini: " + text[:200])
+    h = p.start()
+    h.key("F5", after=1)
+    if hero(h) != third:
+        wrong.append(f"the savestate made just before quitting has the hero at {hero(h)}, not at {third}")
+    return wrong
+
+
 def next_start(p):
     """The size and the full screen chosen are there again at the next start; a size that no screen has room for does no harm."""
     wrong = []
@@ -417,7 +465,7 @@ def next_start(p):
         w = h.window()
         p.look()
         print("  ", p.which, "WindowScale=" + bad, w)
-        if not w["shown"] or w["w"] < 240 or w["h"] < 160:
+        if not w["shown"] or w["w"] < 240 or w["h"] < 160 or w["x"] < 0:  # x: wider than the screen
             wrong.append(f"WindowScale={bad}: the window is {w['w']}x{w['h']}")
         wrong += key(h, "C", 512, f"a key with WindowScale={bad}")
         p.close()
@@ -703,7 +751,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, views, menu, settings, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, views, menu, settings, pauses, quitting, steady)
 
 
 def one(case):

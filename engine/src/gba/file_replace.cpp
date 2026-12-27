@@ -1,6 +1,7 @@
 
 #include "file_replace.h"
 
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <system_error>
@@ -9,7 +10,9 @@
 #  define WIN32_LEAN_AND_MEAN
 #  include <windows.h>
 #  include <io.h>
+#  include <process.h>
 #else
+#  include <fcntl.h>
 #  include <unistd.h>
 #endif
 
@@ -17,9 +20,13 @@ namespace gba {
 
 namespace fs = std::filesystem;
 
-bool replace_file(const fs::path& path, const void* data, std::size_t len,
+bool replace_file(const fs::path& name, const void* data, std::size_t len,
                   std::string* err) {
     std::error_code ec;
+    // A link stays one: what it leads to is replaced.
+    fs::path path = name;
+    if (fs::is_symlink(name, ec))
+        if (fs::path target = fs::canonical(name, ec); !ec) path = std::move(target);
     if (path.has_parent_path()) {
         fs::create_directories(path.parent_path(), ec);
         if (ec) {
@@ -29,8 +36,17 @@ bool replace_file(const fs::path& path, const void* data, std::size_t len,
         }
     }
 
-    fs::path tmp = path;
-    tmp += ".tmp";
+    // A name of its own: two writers of one file, in one program or two, must
+    // not write into each other's new copy.
+    static std::atomic<unsigned> count{0};
+#ifdef _WIN32
+    const int process = _getpid();
+#else
+    const int process = static_cast<int>(getpid());
+#endif
+    fs::path tmp = path, kept = path;
+    tmp += "." + std::to_string(process) + "-" + std::to_string(++count) + ".tmp";
+    kept += ".tmp";
     {
 #ifdef _WIN32
         std::FILE* f = _wfopen(tmp.c_str(), L"wb");
@@ -46,6 +62,9 @@ bool replace_file(const fs::path& path, const void* data, std::size_t len,
         // Without this a power cut after the rename can leave an empty file.
 #ifdef _WIN32
         written = _commit(_fileno(f)) == 0 && written;
+#elif defined(__APPLE__)
+        // fsync only hands it to the drive, which may still write the rename first.
+        written = (fcntl(fileno(f), F_BARRIERFSYNC) == 0 || fsync(fileno(f)) == 0 || errno == EINVAL || errno == ENOTSUP) && written;
 #else
         // Some file systems cannot do it and say so with EINVAL or ENOTSUP.
         written = (fsync(fileno(f)) == 0 || errno == EINVAL || errno == ENOTSUP) && written;
@@ -66,6 +85,9 @@ bool replace_file(const fs::path& path, const void* data, std::size_t len,
         error = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
             ? 0 : GetLastError();
         if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED) break;
+        // These do not pass, and the game waits meanwhile.
+        const DWORD kind = GetFileAttributesW(path.c_str());
+        if (kind != INVALID_FILE_ATTRIBUTES && (kind & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY))) break;
     }
     const bool replaced = error == 0;
     const std::string why = replaced ? std::string()
@@ -76,9 +98,13 @@ bool replace_file(const fs::path& path, const void* data, std::size_t len,
         : std::generic_category().message(errno);
 #endif
     if (!replaced) {
-        // The previous file is untouched; keep the complete new copy too.
-        if (err) *err = "could not replace " + path.string() + " (" + why +
-                        "); the new copy is kept as " + tmp.string();
+        // The previous file is untouched; keep the complete new copy too, one
+        // at most: a game that cannot save tries again and again.
+        fs::rename(tmp, kept, ec);
+        const bool is_kept = !ec;
+        if (!is_kept) fs::remove(tmp, ec);
+        if (err) *err = "could not replace " + path.string() + " (" + why + ")" +
+                        (is_kept ? "; the new copy is kept as " + kept.string() : std::string());
         return false;
     }
     return true;

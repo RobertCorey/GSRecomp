@@ -2301,8 +2301,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     reload_fonts = true;
                     for (int game = 0; game < 2; ++game) {
                         preferences[game].language = gsr_launcher::language_code(gsr_launcher::g_language);
-                        if (preview.empty())
-                            gsr_session::save_launcher_audio_settings(gsr_session::game_root(root, game), preferences[game]);
+                        if (preview.empty() &&
+                            !gsr_session::save_launcher_audio_settings(gsr_session::game_root(root, game), preferences[game]))
+                            error = "Could not save the language.";
                     }
                 }
                 ImGui::SameLine();

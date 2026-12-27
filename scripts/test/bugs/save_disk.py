@@ -69,13 +69,17 @@ def check(G, view, mark):
             expect(path, [5], "folder deleted during play")
     a.stop()
 
-    # Nothing can be written for a while: by any user, on every system, a folder stands where the new file would go.
+    # Nothing can be written for a while: by any user, on every system, a file stands where the saves folder was.
     path, a = begin("blocked", once, REST)
-    os.mkdir(path + ".tmp")
-    if not a.until(lambda: a.text.count("could not open for write") > 2):
+    saves = os.path.dirname(path)
+    os.rename(saves, saves + " away")
+    with open(saves, "w"):
+        pass
+    if not a.until(lambda: a.text.count("could not create directory") > 2):
         wrong.append("blocked: it does not say that it cannot save: " + a.text[-300:])
+    os.remove(saves)
+    os.rename(saves + " away", saves)
     expect(path, [1], "blocked")
-    os.rmdir(path + ".tmp")
     if not a.until(lambda: 2 in on_disk(path)):
         wrong.append("blocked, then free again: the save does not come to the disk: " + a.text[-300:])
     expect(path, [1, 2], "blocked, then free again")
@@ -88,6 +92,6 @@ def check(G, view, mark):
         if "could not write" not in a.text or code != 1:
             wrong.append(f"full disk: it ends with {code} and says: " + a.text[-300:])
         expect(path, [1], "full disk")
-        if os.path.exists(path + ".tmp"):
+        if [f for f in os.listdir(os.path.dirname(path)) if f.endswith(".tmp")]:
             wrong.append("full disk: half a file is left behind")
     return wrong

@@ -44,6 +44,7 @@ extern "C" unsigned long long g_cost_irq_handler_calls;
 #include "crc32.h"
 #include "env_flag.h"
 #include "file_replace.h"
+#include "file_writer.h"
 #include "save_extension.h"
 #include "any_rom.h"
 #include "bios_hle.h"
@@ -1547,21 +1548,9 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
 
     // A save file is only ever replaced whole (file_replace.h): a crash or
     // failed write keeps the previous save. We flush periodically during
-    // play (see the loop), not just once on exit. On failure the save stays
-    // dirty, so the next flush tries again.
-    auto write_save = [&](const std::string& path, const uint8_t* data,
-                          std::size_t size, const char* what) -> bool {
-        if (!gba::replace_file(path, data, size, &err)) {
-            std::fprintf(stderr, "[gbarecomp:runtime] %s: %s\n", what,
-                         err.c_str());
-            return false;
-        }
-        if (!args.quiet) {
-            std::printf("%s_flushed path=\"%s\" size=%zu\n", what,
-                        path.c_str(), size);
-        }
-        return true;
-    };
+    // play (see the loop), not just once on exit. The writing is done beside
+    // the game (file_writer.h), one version of the save at a time. After a
+    // failure the save stays unsaved, so the next flush tries again.
     const auto save_image = [&]() -> SaveImage {
         const gba::GbaSave& sv = bus.save();
         return {sv.sram_enabled() ? sv.sram_bytes()
@@ -1569,43 +1558,80 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 {sv.extension_data(), sv.extension_data() + sv.extension_size()}};
     };
     SaveKeeper save_keeper(save_image(), opts.merge_saves);
+    struct {
+        std::optional<SaveKeeper::Step> step;   // on its way to the disk
+        gba::FileWriteRef cartridge, extension; // null: that file is not part of it
+        bool cartridge_again = false, extension_again = false;
+    } saving;
+    const auto unsaved = [&] {
+        return bus.save().dirty() || bus.save().extension_dirty() ||
+               saving.cartridge_again || saving.extension_again;
+    };
+    // Takes note of what has reached the disk. False while it is on its way.
+    const auto save_arrived = [&](bool wait) -> bool {
+        if (!saving.step) return true;
+        if (wait) gba::wait_for_files();
+        for (const auto& file : {saving.cartridge, saving.extension})
+            if (file && !file->done) return false;
+        const auto arrived = [&](const gba::FileWriteRef& file, const char* what) {
+            if (!file->ok) {
+                std::fprintf(stderr, "[gbarecomp:runtime] %s: %s\n", what, file->error.c_str());
+            } else if (!args.quiet) {
+                std::printf("%s_flushed path=\"%s\" size=%zu\n", what,
+                            file->path.string().c_str(), file->bytes.size());
+            }
+            return file->ok;
+        };
+        bool all_ok = true;
+        if (saving.cartridge) {
+            if (arrived(saving.cartridge, "save")) save_keeper.cartridge_done(*saving.step);
+            else { saving.cartridge_again = true; all_ok = false; }
+        }
+        if (saving.extension) {
+            if (arrived(saving.extension, "save_extension")) save_keeper.extension_done(*saving.step);
+            else { saving.extension_again = true; all_ok = false; }
+        }
+        saving.step.reset();
+        saving.cartridge = saving.extension = nullptr;
+        // Shown in game until a later flush stores everything.
+        g_save_write_failing.store(!all_ok);
+        return true;
+    };
+    // regular: from the loop, about once a second; does not wait for the disk.
+    // Otherwise it returns once everything saved is in the files, or false.
     auto flush_save = [&](bool regular = false) -> bool {
         if (args.save_path.empty()) return true;
-        bool all_ok = true;
+        if (!save_arrived(!regular)) return true;
         const bool has_save =
             bus.save().sram_enabled() || bus.save().eeprom_enabled() ||
             bus.save().flash_enabled();
-        const bool cartridge = has_save && bus.save().dirty();
-        const bool extension = bus.save().extension_dirty();
-        if (cartridge || extension) {
-            const SaveKeeper::Step step = save_keeper.next(save_image(), regular);
-            if (cartridge) {
-                if (!save_keeper.cartridge_changed(step) ||
-                    write_save(args.save_path, step.disk.cartridge.data(),
-                               step.disk.cartridge.size(), "save")) {
-                    save_keeper.cartridge_done(step);
-                    if (!step.waiting) bus.save().clear_dirty();
-                } else {
-                    all_ok = false;
-                }
-            }
-            // The battery extension goes to its own companion file.
-            if (extension) {
-                if (!save_keeper.extension_changed(step) ||
-                    write_save(gba::save_extension_path(args.save_path),
-                               step.disk.extension.data(),
-                               step.disk.extension.size(), "save_extension")) {
-                    save_keeper.extension_done(step);
-                    if (!step.waiting) bus.save().clear_extension_dirty();
-                } else {
-                    all_ok = false;
-                }
-            }
+        const bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again);
+        const bool extension = bus.save().extension_dirty() || saving.extension_again;
+        if (!cartridge && !extension) return true;
+        SaveKeeper::Step step = save_keeper.next(save_image(), regular);
+        // What the game writes from here on belongs to the next step.
+        if (cartridge) {
+            bus.save().clear_dirty();
+            saving.cartridge_again = step.waiting;
+            if (save_keeper.cartridge_changed(step))
+                saving.cartridge = gba::write_file_later(args.save_path, step.disk.cartridge);
+            else
+                save_keeper.cartridge_done(step);
         }
-        // Shown in game until a later flush stores everything (the dirty
-        // parts are retried; see the loop).
-        g_save_write_failing.store(!all_ok);
-        return all_ok;
+        // The battery extension goes to its own companion file.
+        if (extension) {
+            bus.save().clear_extension_dirty();
+            saving.extension_again = step.waiting;
+            if (save_keeper.extension_changed(step))
+                saving.extension = gba::write_file_later(
+                    gba::save_extension_path(args.save_path), step.disk.extension);
+            else
+                save_keeper.extension_done(step);
+        }
+        saving.step = std::move(step);
+        if (regular) return true;
+        save_arrived(true);
+        return !g_save_write_failing.load();
     };
 
     g_update_save = [&](bool extension, const auto& expected, const auto& replacement,
@@ -2145,6 +2171,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             e = "the last save could not be written to its file yet";
             return false;
         }
+        gba::wait_for_files();  // the savestate may be on its way too
         if (!debug::load_state(path.c_str(), make_snapshot_ctx(), &e)) {
             return false;
         }
@@ -2152,6 +2179,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             save_keeper.state_loaded(save_image());
             bus.save().clear_dirty();
             bus.save().clear_extension_dirty();
+            saving.cartridge_again = saving.extension_again = false;
         }
         sync_frame_counter();  // realign vblank_count with restored PPU
         // Re-origin the fingerprint cycle clock + ring at the load point so the
@@ -3115,6 +3143,25 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         win.set_savestate_times(times);
     };
     if (args.window) publish_savestates();
+    // Slots on their way to the disk (file_writer.h), oldest first.
+    std::deque<std::pair<int, gba::FileWriteRef>> savestates_on_the_way;
+    auto savestates_arrived = [&] {
+        for (; !savestates_on_the_way.empty() && savestates_on_the_way.front().second->done;
+             savestates_on_the_way.pop_front()) {
+            const auto& [slot, file] = savestates_on_the_way.front();
+            win.savestate_finished(slot, false, file->ok);
+            if (file->ok) {
+                publish_savestates();
+                std::printf("savestate_saved slot=%d path=\"%s\"\n",
+                            slot, file->path.string().c_str());
+                std::fflush(stdout);
+            } else {
+                std::fprintf(stderr,
+                             "[gbarecomp:runtime] savestate save (slot %d) "
+                             "failed: snapshot: %s\n", slot, file->error.c_str());
+            }
+        }
+    };
 
     uint64_t last_presented_frame = ppu.frame_count();
 
@@ -3449,22 +3496,10 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 if (interpolation_pacer) interpolation_pacer->reset();
             }
         }
-        if (ev.save_slot) {
-            std::string path = slot_path(ev.save_slot);
-            std::string e;
-            const bool ok = do_savestate_save(path, e);
-            win.savestate_finished(ev.save_slot, false, ok);
-            if (ok) {
-                publish_savestates();
-                std::printf("savestate_saved slot=%d path=\"%s\"\n",
-                            ev.save_slot, path.c_str());
-                std::fflush(stdout);
-            } else {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] savestate save (slot %d) "
-                             "failed: %s\n", ev.save_slot, e.c_str());
-            }
-        }
+        if (ev.save_slot)
+            savestates_on_the_way.emplace_back(ev.save_slot,
+                gba::write_file_later(slot_path(ev.save_slot), debug::capture_state(make_snapshot_ctx())));
+        savestates_arrived();
         if (ev.load_slot) pending_load_slot = ev.load_slot;
         // Publish one bounded snapshot for the optional overlay. This reads
         // cached runtime/config state at the emulation boundary, never from
@@ -4186,7 +4221,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         // flush_save() writes atomically and clears the dirty flag. This runs
         // on the game/step thread in both windowed and headless loops. The
         // separate TCP debug path keeps its exit-only flush.
-        if (bus.save().dirty() || bus.save().extension_dirty()) {
+        save_arrived(false);
+        if (unsaved()) {
             uint64_t fc_now = ppu.frame_count();
             if (fc_now - save_last_flush_frame >= kSaveFlushIntervalFrames) {
                 flush_save(true);
@@ -4242,6 +4278,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         }
     }
     if (args.window) win.close();
+    gba::wait_for_files();
+    savestates_arrived();
 
     if (turbo_presented_frames || turbo_skipped_frames) {
         std::fprintf(stderr,

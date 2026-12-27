@@ -97,6 +97,10 @@ static Uint32 mouse_state(int* x, int* y) {
     return buttons;
 }
 SWAP(mouse_state, SDL_GetGlobalMouseState)
+// A slow disk: a new file takes this many ms to get into its place.
+static std::atomic<int> slow{0};
+static int slow_rename(const char* from, const char* to) { if (slow) usleep(slow * 1000); return rename(from, to); }
+SWAP(slow_rename, rename)
 
 // ---- commands ---------------------------------------------------------------
 static SDL_Joystick* pad; static std::vector<SDL_Joystick*> pads;
@@ -222,6 +226,7 @@ static std::string act(const std::string& line) {
     if (w == "close") { [win performClose:nil]; return "ok"; }
     if (w == "quit") { [NSApp terminate:nil]; return "ok"; }  // Command-Q and the Dock's Quit
     if (w == "stall") { [NSThread sleepForTimeInterval:a]; return "ok"; }
+    if (w == "slow") { slow = int(a); return "ok"; }
     return "error unknown";
 }
 
