@@ -530,6 +530,10 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   ending with a Seamless code keeps the window and the second game's launch is
   sent to the waiting program instead of starting a new exe. Any failure falls
   back to a separate start.
+- **Leaving without a window.** The black cover (`set_screen_veil`) is complete
+  at once when no window draws it. Over the debug connection, stepping frames
+  stops when the game asks to end (`request_exit`), and after `quit` the program
+  returns the game's exit code, so that tests can play a hand-over.
 - **Skip the ROM check.** With `GSR_ANY_ROM` on (`armv4t/any_rom.h`), `run_game`
   logs a ROM SHA-1 mismatch and goes on instead of refusing to start.
 - **Speed-state logging.** `HostWindow` logs the guest frame plus

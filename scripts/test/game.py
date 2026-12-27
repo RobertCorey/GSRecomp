@@ -24,6 +24,9 @@ EXE, ROM, WORK = {}, {}, ""                             # set by setup() and use
 KEYS = dict(A=1, B=2, SE=4, ST=8, R=16, L=32, U=64, D=128, RB=256, LB=512)
 BATTLE, WORLD = 0x1FE, 2
 LIMIT = int(os.environ.get("GSR_TEST_LIMIT", 300))          # seconds a game may take over one answer
+# 0: as fast as it can. 1: at the console's own speed, 59.73 frames a second, as a player sees it; 2: twice that.
+SPEED = float(os.environ.get("GSR_TEST_SPEED") or 0)
+FRAME = 280896 / 16777216                                # seconds
 running = set()                                         # every copy, so that none outlives the tests
 ours = threading.local()                                 # .started: the copies this thread's test has started
 
@@ -113,11 +116,14 @@ class Game:
     def __init__(self, view="240x160", save=None, env=None, args=(), exe=None, detached=False, options=None):
         w, h = view.split("x")
         self.view, self.save, self.steps = view, save, []    # .steps: all it was told to do, to do it again
+        self.marked = True                                  # its memory at the end can be compared with another run's
         self.given = dict(view=view, save=save, env=env, args=args, options=options)
         self.dir = tempfile.mkdtemp(dir=os.path.join(WORK, "run"))
         self.save_path = os.path.join(self.dir, "game.sav")
         if save:
             shutil.copy(save, self.save_path)
+            if os.path.exists(save + "4-9"):                # files 4 to 9 and the Autosave
+                shutil.copy(save + "4-9", self.save_path + "4-9")
         if options:                                         # {name: number}, as the game's own menus write them
             with open(os.path.join(self.dir, "game_options.ini"), "w") as f:
                 f.writelines(f"{k}={v}\n" for k, v in options.items())
@@ -128,11 +134,13 @@ class Game:
                  GSR_UNPACKER_CATCH="1", GBARECOMP_LOG_DIR=self.dir, GBARECOMP_CONTROLS_DIR=self.dir,
                  GBARECOMP_STATE_BASE=os.path.join(self.dir, "state"), GBARECOMP_HEAL_CACHE=os.path.join(self.dir, "heal"),
                  # Judges by the clock on the wall, which means nothing at this speed; a hang fails by time instead.
+                 # Off at normal speed too: there it calls The Broken Seal's own start a hang, also in a window (seconds without a HALT).
                  GBARECOMP_HANG_WATCHDOG="0", SDL_AUDIODRIVER="dummy", SDL_MAC_BACKGROUND_APP="1")
         e.update(env or {})
         self.log_path = os.path.join(self.dir, "log.txt")
         self.p = self.timer = self.last = None              # .last: the state it was closed in
         program = exe or EXE[self.which]
+        self.pace = dict(frames=0, seconds=0.0, late=0, longest=0.0)    # with SPEED: how well it was kept
         for attempt in range(3):                            # another program may take the port first
             self.port = free_port()
             with open(self.log_path, "w") as log:
@@ -196,6 +204,29 @@ class Game:
                 self.steps.append(step)
         elif k["cmd"] in ("savestate_load", "savestate_save") and not self.quiet:
             self.steps.append([k["cmd"][10:], k["path"]])
+        if SPEED and k["cmd"] == "run_frames" and k["n"]:
+            return self.paced(k)
+        return self.ask(k)
+
+    def paced(self, k):
+        """The same frames one by one, each when it is due. What the test does between two commands is no delay of the game's."""
+        due = start = time.monotonic()
+        for _ in range(k["n"]):
+            before = time.monotonic()
+            r = self.ask(dict(k, n=1))
+            now = time.monotonic()
+            due += FRAME / SPEED
+            self.pace["longest"] = max(self.pace["longest"], now - before)
+            if now > due:                                   # does not hurry afterwards: late is late, and is counted
+                self.pace["late"] += 1
+                due = now
+            else:
+                time.sleep(due - now)
+        self.pace["frames"] += k["n"]
+        self.pace["seconds"] += time.monotonic() - start
+        return dict(r, frames=k["n"])
+
+    def ask(self, k):
         self.asked = time.monotonic()
         try:
             self.s.sendall((json.dumps(k, separators=(",", ":"), ensure_ascii=False) + "\n").encode())
@@ -529,11 +560,6 @@ class LostAge(Game):
     FIELD, HERO, LEAVE = 0x0300006C, 0x24, 0x158
 
     def battle(self): return self.u32(0x03000024) != 0
-
-    def state(self):
-        """Without the console's clock: in this game it differs by a few of its 16 million ticks a second from one run of
-        the same program to the next. The memory does not."""
-        return {k: v for k, v in super().state().items() if k != "cycles"}
 
     def new_game(self, skip_opening=True):
         """From power-on to the world map with Felix, Jenna and Sheba, by way of "Skip Opening" in the program's own New

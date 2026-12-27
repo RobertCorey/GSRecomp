@@ -15,6 +15,8 @@
   run.py hunt rooms tbs|tla     looks for bugs nobody has reported: every room, in set-ups that must agree
   run.py fuzz run [--safe]      plays at random, saves, loads and changes the view until something breaks; keeps the presses
   run.py original [tbs|tla]     plays beside the original ROM on an emulator and compares the memory after every frame
+  run.py shortcuts [tbs|tla]    do the tests' own shortcuts change the game? the same presses with and without each (Linux)
+  run.py board [--keep]         the scoreboard: every feature in RULES.md on every system, from the reports of all runs
   run.py score [--keep]         bugs fixed with proof and rooms without a lead; says what got worse since it was last kept
   run.py diverge TEST           the first frame and address at which the two builds of `prove` part
 
@@ -39,6 +41,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
+import board  # noqa: E402
 import build  # noqa: E402
 import bugs  # noqa: E402
 import full  # noqa: E402
@@ -102,6 +105,12 @@ def engine():
         if build.ON and case.get("name") == "ram_heal_tests" and wrong and all(re.search(AT_START, line) for line in wrong):
             ok, detail = True, f"{len(wrong)} parts do not apply: Android opens compiled code when it is needed, not all at the start (overlay_loader.cpp)"
         rows.append(show(dict(name=case.get("name"), ok=ok, seconds=float(case.get("time") or 0), detail=detail)))
+    try:
+        import board_check
+        wrong = board_check.wrong()
+    except Exception:
+        wrong = [traceback.format_exc(limit=-2)]
+    rows.append(show(dict(name="scoreboard_tests", ok=not wrong, seconds=0, detail="\n       ".join(wrong))))
     for name in sorted(ENGINE_TESTS - {r["name"] for r in rows}):
         rows.append(show(dict(name=name, ok=False, seconds=0, detail="is no longer among the tests")))
     return rows
@@ -159,7 +168,7 @@ def one(case):
     for i, g in enumerate(game.ours.started):               # a test that gave up early leaves its game running
         if not g.last:
             g.close()
-        if g.last:
+        if g.last and g.marked:
             marks.append([f"end of its game {i + 1}", g.last])
     skipped = len(wrong) == 1 and isinstance(wrong[0], full.Skip)
     folder = os.path.join(game.WORK, "out", game.plain(name))
@@ -168,6 +177,10 @@ def one(case):
             shutil.copytree(g.dir + "/end", os.path.join(folder, str(i + 1)))
         shutil.rmtree(g.dir, ignore_errors=True)
     row = dict(name=name, seconds=time.time() - start, marks=marks, evidence=folder if os.path.isdir(folder) else "")
+    if game.SPEED:
+        paces = [g.pace for g in game.ours.started if g.pace["frames"]]
+        row["pace"] = dict(frames=sum(p["frames"] for p in paces), seconds=sum(p["seconds"] for p in paces),
+                           late=sum(p["late"] for p in paces), longest=max((p["longest"] for p in paces), default=0))
     if skipped:
         return show(dict(row, ok=True, skipped=True, detail=str(wrong[0])))
     if os.environ.get("GSR_TEST_KNOWN") == "off":           # prove.py judges for itself
@@ -188,6 +201,18 @@ def play(cases, jobs):
 
 def cases_of(which):
     return [(*c, None) for c in scenes.SCENES[which]] + bugs.cases(which)
+
+
+def pace(rows):
+    """What a run with --speed says of itself: a computer too slow for it did not test normal speed."""
+    paces = [r["pace"] for r in rows if r.get("pace", {}).get("frames")]
+    if not paces:
+        return ""
+    frames, seconds, late = (sum(p[k] for p in paces) for k in ("frames", "seconds", "late"))
+    kept = frames * game.FRAME / game.SPEED / seconds
+    return (f"Speed {game.SPEED:g}: {frames} frames, {frames / seconds:.2f} a second where {game.SPEED / game.FRAME:.2f} were asked for; "
+            f"{late} late, the longest took {max(p['longest'] for p in paces) * 1000:.0f} ms"
+            + ("" if kept > 0.98 else ". TOO SLOW: this computer did not keep the speed, so this was no test of it"))
 
 
 def moments(report):
@@ -234,15 +259,16 @@ def about(found):
     def git(*args):
         return subprocess.run(["git", "-C", build.ROOT, *args], capture_output=True, text=True).stdout.strip()
     return dict(system=build.ON.capitalize() or f"{platform.system()} {platform.machine()}", commit=git("rev-parse", "HEAD"),
-                changed=bool(git("status", "--porcelain", "-uno")), code=code(), roms={which: sha1(rom) for which, rom in found.items()})
+                changed=bool(git("status", "--porcelain", "-uno")), code=code(), tests=board.TESTS,
+                when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), roms={which: sha1(rom) for which, rom in found.items()})
 
 
 def main(argv):
-    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "android", "windows"):
+    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "shortcuts", "android", "windows", "board"):
         import importlib
         return importlib.import_module(argv[0]).main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "android", "windows"), metavar="what")
+    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "shortcuts", "android", "windows", "board"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
     ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order")
@@ -250,8 +276,13 @@ def main(argv):
     ap.add_argument("--only", default="", help="only checks whose name holds this")
     ap.add_argument("--list", action="store_true", help="only name the checks")
     ap.add_argument("--work", default=build.work(), help="where evidence and reports go")
+    ap.add_argument("--speed", type=float, default=game.SPEED, metavar="N", help="play at N times the console's own speed (1: as a player sees it) "
+                    "instead of as fast as it can; then `compare` its report with a fast one")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="how many games play at once")
     a = ap.parse_args(argv)
+    if not 0 <= a.speed < float("inf"):
+        ap.error("--speed wants 0 (as fast as it can) or a number above it")
+    game.SPEED = a.speed
     if a.what == "compare":
         if len(a.reports) != 2:
             ap.error("compare needs two reports")
@@ -262,7 +293,7 @@ def main(argv):
         print("\n".join(c[0] for which in NAMES for c in cases_of(which)))
         return 0
     signal.signal(signal.SIGTERM, lambda *_: (game.stop_all(), os._exit(1)))
-    start, held, found = time.time(), build.lock(), {}      # noqa: F841
+    start, held, found, begun = time.time(), build.lock(), {}, code()   # noqa: F841
     if a.what == "engine":
         rows = engine()
         a.work = build.OUT
@@ -304,7 +335,10 @@ def main(argv):
     bad = [r for r in rows if not r["ok"] and not r.get("known")]
     report = os.path.join(a.work, a.what + ".json")
     with open(report, "w", encoding="utf-8") as f:
-        json.dump(dict(about(found), what=a.what, rows=[shareable(r) for r in rows]), f, indent=1)
+        json.dump(dict(about(found), what=a.what, speed=a.speed, rows=[shareable(r) for r in rows],
+                       other_program=bool(a.exe) or begun != code()), f, indent=1)
+    if pace(rows):
+        print(pace(rows))
     changed = subprocess.run(["git", "-C", HERE, "status", "--porcelain", "--", HERE], capture_output=True, text=True).stdout
     if changed.strip():
         print("Note: the tests themselves have uncommitted changes:\n" + changed.rstrip())
@@ -321,7 +355,10 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main(sys.argv[1:]))
+        done = main(sys.argv[1:])
+        if sys.argv[1:2] != ["board"]:
+            board.collect()                                 # for the scoreboard, before the next run writes over the report
+        sys.exit(done)
     except build.Failed as e:
         print(f"{'Cannot run' if isinstance(e, build.Unable) else 'FAILED'}: {e}")
         sys.exit(3 if isinstance(e, build.Unable) else 1)

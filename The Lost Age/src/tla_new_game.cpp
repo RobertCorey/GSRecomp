@@ -455,6 +455,9 @@ bool g_transferred = false;       // data from Golden Sun: no randomizing, no ch
 unsigned long long g_row_since = 0;
 std::uint16_t g_keys_down = 0;   // pressed now (KEYINPUT inverted)
 std::uint16_t g_keys_held = 0;   // seen last frame
+// The buttons that closed the questions are still down: the game sees none
+// until all are let go, or it would take them for new presses.
+bool g_keys_swallow = false;
 bool g_levels_pending = false, g_weapons_pending = false;
 bool g_skip_opening_pending = false;
 // The questions open before the Golden Sun transfer question, after naming,
@@ -576,14 +579,20 @@ void flow_keys() {
     if (!pressed) return;
     g_flow.keys(pressed);
     if (g_flow.moved()) g_row_since = runtime_current_frame();
-    if (!g_flow.is_open()) finish_flow();
+    if (!g_flow.is_open()) {
+        g_keys_swallow = true;
+        finish_flow();
+    }
 }
 
-// Keys go to the questions only while one is open.
+// Keys go to the questions while one is open, then to the game once let go.
 std::uint16_t (*g_next_keys)(std::uint16_t) = nullptr;
 std::uint16_t keys(std::uint16_t value) {
     if (flow_open()) {
         g_keys_down = static_cast<std::uint16_t>(~value & 0x3FFu);
+        value = 0x3FFu;
+    } else if (g_keys_swallow) {
+        g_keys_swallow = (~value & 0x3FFu) != 0;
         value = 0x3FFu;
     }
     return g_next_keys ? g_next_keys(value) : value;
@@ -1097,6 +1106,7 @@ unsigned tla_tracker_gift(unsigned pack, unsigned item) {
 
 void tla_new_game_reset() {
     g_flow = {};
+    g_keys_swallow = false;
     g_early = g_chosen = false;
     g_hold = Hold::Off;
     g_before_import = g_skip_import_question = false;

@@ -413,6 +413,7 @@ SeamlessPhase g_seamless_phase = SeamlessPhase::Off;
 }  // namespace gsr_runner
 namespace {
 std::uint16_t g_seamless_slot = 0;
+bool g_seamless_written = false;  // the save screen went on to write the file
 
 }  // namespace
 namespace gsr_runner {
@@ -421,9 +422,19 @@ namespace gsr_runner {
 // The Lost Age.
 void seamless_on_entry(std::uint32_t entry_pc) {
     using namespace gsr::seamless;
+    if (g_seamless_phase == SeamlessPhase::Choosing) {
+        // The ending goes on without a save: no later save is the ending's.
+        if (entry_pc == kRoomCodeLoadPc &&
+            (bus_read_u16(kRoomAddr) != kSaveRoom || bus_read_u16(kEntranceAddr) != kSaveEntrance))
+            g_seamless_phase = SeamlessPhase::Off;
+        else if (entry_pc == kSaveHeaderPc && in_save_screen(g_cpu.R[14]))
+            g_seamless_written = true;
+    }
     if (g_seamless_phase == SeamlessPhase::Choosing &&
-        entry_pc == kSaveEndPc &&
-        (g_cpu.R[14] & ~1u) == kSaveReturnPc && g_cpu.R[8] == 0u) {
+        entry_pc == kSaveEndPc && (g_cpu.R[14] & ~1u) == kSaveReturnPc) {
+        const bool saved = g_seamless_written && g_cpu.R[8] == 0u;
+        g_seamless_written = false;
+        if (!saved) return;
         // The game's slot is a row of the file box (save_files_tbs.h).
         g_seamless_slot = static_cast<std::uint16_t>(
             gsr::save_files::tbs::slot_file(bus_read_u16(kCurrentSlotAddr)));
@@ -440,6 +451,7 @@ void seamless_on_entry(std::uint32_t entry_pc) {
         !file_goes_on_to_tla())
         return;
     g_seamless_phase = SeamlessPhase::Choosing;
+    g_seamless_written = false;
     bus_write_u16(kRoomAddr, kSaveRoom);
     bus_write_u16(kEntranceAddr, kSaveEntrance);
     bus_write_u16(kNextRoomAddr, kSaveRoom);

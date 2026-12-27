@@ -94,6 +94,10 @@ add_executable(gsr_effect_sources_test
 target_include_directories(gsr_effect_sources_test PRIVATE src "${CMAKE_SOURCE_DIR}/../engine/src/field")
 add_test(NAME effect_sources COMMAND gsr_effect_sources_test)
 
+# The New Game questions of both games, pressed at random: no ROM.
+add_executable(gsr_new_game_flow_test tests/cpp/new_game_flow_test.cpp)
+add_test(NAME new_game_flow COMMAND gsr_new_game_flow_test)
+
 find_package(Python3 3.10 COMPONENTS Interpreter REQUIRED)
 # The public checkout has no Python tests; unittest calls finding none a failure.
 file(GLOB_RECURSE gsr_python_tests CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/test_*.py")

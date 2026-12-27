@@ -2338,8 +2338,9 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             ctl_state     = RS_STEP;
             ctl_cv.notify_all();
             ctl_cv.wait(lk, [&] { return ctl_step_done; });
-            if (!tcp_present) return ctl_step_ok;
-            const bool stepped = ctl_step_ok;
+            // A game that asked to end (request_exit) runs no further frame.
+            const bool stepped = ctl_step_ok && g_requested_exit_code.load() < 0;
+            if (!tcp_present) return stepped;
             lk.unlock();
             // The game thread is parked again: compose the frame as the
             // window's present does, on this one thread (it owns the card).
@@ -2443,6 +2444,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         gbarecomp::overlay_loader_shutdown();  // join worker + drain before banner
         emit_exit_diagnostics();
         runtime_shutdown();
+        const int requested = g_requested_exit_code.load();
+        if (save_ok && requested >= 0) return requested;
         return (ok && save_ok) ? 0 : 1;
     }
 

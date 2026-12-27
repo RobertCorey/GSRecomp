@@ -63,6 +63,7 @@ def attach(s):
     g = object.__new__(CLASSES[s["game"]])
     g.view, g.save, g.steps, g.dir, g.log_path = s["view"], None, [], s["dir"], s["log"]
     g.p, g.timed_out, g.timer, g.last = Process(s["pid"]), False, None, None
+    g.pace = dict(frames=0, seconds=0.0, late=0, longest=0.0)
     try:
         g.s = socket.create_connection(("127.0.0.1", s["port"]), timeout=game.LIMIT)
     except OSError:

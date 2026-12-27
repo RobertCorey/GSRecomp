@@ -631,7 +631,8 @@ add_executable(ram_heal_tests
     tools/bios_smoke/dispatch_stub.cpp)
 target_link_gbarecomp_runtime_stack(ram_heal_tests)
 add_test(NAME ram_heal_tests COMMAND ram_heal_tests)
-set_tests_properties(ram_heal_tests PROPERTIES TIMEOUT 120)
+# Compiles some hundred pieces of code: 30 s, on a busy computer minutes.
+set_tests_properties(ram_heal_tests PROPERTIES TIMEOUT 600)
 
 add_executable(armv4t_tests tests/armv4t/test_main.cpp)
 target_link_libraries(armv4t_tests PRIVATE gbarecomp_armv4t)

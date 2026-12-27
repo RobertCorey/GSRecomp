@@ -71,6 +71,7 @@ constexpr std::uint32_t kKeyR = 0x100u, kKeyL = 0x200u;
 // Her menu's sounds, both games: 0x6F move, 0x70 select, 0x71 B or Start.
 constexpr std::uint32_t kMoveSound = 0x6Fu, kSelectSound = 0x70u, kBackSound = 0x71u;
 constexpr std::uint32_t kArenaFlag = 0x173u;
+constexpr std::uint32_t kPendingFlag = 0x202u;  // a fight is arranged, with a monster or over the cable
 constexpr std::uint32_t kFlags = 0x02000040u;  // flag n: bit n & 7 of byte n >> 3
 constexpr std::uint32_t kFirstEnemySlot = 0x80u;
 constexpr std::uint32_t kListPointerOffset = 0x1Cu, kListOffset = 0x60u;

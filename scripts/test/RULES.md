@@ -1,0 +1,181 @@
+# What counts as right
+
+`run.py board` reads this file. Each feature below has a rule in words and a line that names the checks that show it, so the rules and
+the scoreboard cannot drift apart.
+
+## The three answers
+
+1. **With the extras off, the original game is the answer.** `run.py original` plays the original ROM on an emulator beside the
+   recompiled game and compares what the game keeps in memory after every frame. Left out is only what the recompiled game does otherwise
+   on purpose and always: nine save files, its own Hard Mode, the walking party leader. `original/lockstep.py` lists them; adding to that
+   list is a change of the rules.
+2. **An extra has a written rule**, below. The rule says what the extra may change. Everything else stays as in the original.
+3. **What is a matter of taste is decided by a person looking at it, once.** After that a change is noticed: `run.py prove` reports a
+   check whose picture is no longer the same, with both pictures. Nobody can call a picture right by a test alone. The pictures are the
+   game's, so they stay on your computer; only their hashes may be shared.
+
+## Rules for everything
+
+- The same presses give the same game, to the last byte and to the last tick of its clock: from run to run and on every system. A
+  check that passes once and fails once has failed.
+- An extra that is off changes nothing.
+- No crash, no freeze, no lost or damaged save, whatever is on.
+
+## Stable and beta
+
+**Stable** features are what a release promises. Every box counts, and one that no test has filled counts as much as a failure.
+**Beta** features work as far as we know and are marked so. Their boxes are scored apart, and only those that were tested. A beta feature
+still may never damage a save or change a game that does not use it.
+
+## Changing a rule or a check
+
+The score may not rise by asking for less. `run.py board --keep` writes down the boxes that pass, the checks that show them and the test
+files, and refuses when a box got worse, a check is no longer asked for, a label changed, or a test file changed without somebody saying
+`--agreed FILE`. When a rule is wrong, change it here and say why in the commit.
+
+## Features
+
+A feature's `Shown by` names checks as `set: name`, where the name may hold `*`; `x20` asks for at least 20 of them, `tbs` or `tla` in
+front for one game only. All of them have to pass. `nothing yet` keeps the box untested. The sets are what `run.py` calls `engine`,
+`game`, `full`, `original`, `window` and `fuzz`; `same: game` asks that the memory in `game` is the same as on the other systems.
+
+### Main story
+- Label: stable
+- Rule: It plays as the original does: walking, talk, menus, shops, fights, events, from New Game to the end. HP, items, coins, flags,
+  positions and random numbers are the same after every frame.
+- Shown by: `tbs game: travel`, `tbs game: opening`, `tla game: places`, `game: fight`, `original: rooms * x190`, `original: people * x190`,
+  `original: events * x190`, `original: menus * x190`, `original: battles * x370`, `tla original: ship * x64`,
+  `tla original: recorded * x45`, `tbs full: playon: * x600`, `tbs full: bosses: * x70`, `tbs full: summons: * x48`,
+  `tbs full: levels: * x12`, `tla full: playon: *`
+
+### Same on every system
+- Label: stable
+- Rule: The same presses lead to the same memory and the same clock on Mac, Linux, Windows and Android.
+- Shown by: `same: game`
+
+### Processor and console
+- Label: stable
+- Rule: The translated code does what the console's processor, timers, sound and picture chips do.
+- Shown by: `engine: *_tests x15`, `engine: test_rom_arm`, `engine: test_rom_thumb`, `engine: the engine builds`
+
+### Saves
+- Label: stable
+- Rule: What was saved comes back: place, party, items, coins, flags. The original can load it, and this can load the original's. A power
+  cut while saving leaves the old save or the new one, never neither.
+- Shown by: `game: save`, `game: save twice *`, `original: saves * x190`, `tbs full: saves: * x600`, `tbs full: ownsave: * x15`
+
+### Savestates
+- Label: stable
+- Rule: Loading one puts everything back as it was, also in a newly started game, with a menu or a question open, and after the view size
+  changed. A damaged one is refused and the game goes on.
+- Shown by: `game: savestate`, `game: savestate * x4`, `game: damaged savestate *`, `game: speed sign after load *`,
+  `tbs full: states: * x24`
+
+### Sound
+- Label: stable
+- Rule: It sounds as the original does: the same notes and samples, no gaps, no clipping. Only an ear can say whether that is pleasant.
+- Shown by: `game: sound`, `original: sound * x570`
+
+### Wide views
+- Label: stable
+- Rule: You see what a Game Boy with a larger screen would show. The console's picture is in there, unchanged; near a room's edge the view
+  stops earlier, so it is not always in the middle. Scenery, people, weather and effects go on to the edges. Black is right only
+  where the room itself ends. Nothing is shown twice, cut off, or left standing. Text boxes, menus and the money window may
+  stand elsewhere. The size of the view changes no play: the same presses lead to the same spot, and fights go the same way, blow
+  by blow. Where the original has nothing to go by, such as what lies past the end of a painted sky, the picture goes on in its own
+  pattern, and a person decides.
+- Shown by: `game: same play *x* x2`, `game: same picture *x* x2`, `game: fight *x* x2`, `tbs game: travel *x* x2`,
+  `tla game: places *x* x2`, `game: arena after hit * x2`, `game: backdrop ends *`, `game: door curtain * x2`, `game: map opens * x2`,
+  `game: party legs * x2`, `game: reveal circle * x2`, `tbs game: monster breath * x2`, `tbs game: neptune sea * x2`,
+  `tbs game: stars beside * x2`, `tbs game: torn away * x2`, `tbs game: lamp light *`, `tbs game: pond drain *`, `tbs game: quake line *`,
+  `tbs game: ship under water *`, `tla game: charon land * x2`, `tla game: daedalus forest * x2`, `tla game: loose light rays *`,
+  `tla game: monster fire * x2`, `tla game: summon wing * x2`, `tla game: twin shear * x2`, `tla game: ulysses circle * x2`
+
+### Window and controls
+- Label: stable
+- Rule: Every key, button and stick reaches the game once, for as long as it is held. Full screen, window sizes, view sizes, the F1 menu
+  and pauses leave the game as it was. It runs at the console's speed.
+- Shown by: `window: keyboard`, `window: controller`, `window: changed keys`, `window: full screen`, `window: sizes`, `window: views`,
+  `window: menu`, `window: pauses`, `window: steady`
+
+### Starting and quitting
+- Label: stable
+- Rule: It starts from the launcher or says in words why not. It ends when told to, at any moment, without a crash.
+- Shown by: `game: start refused *`, `game: folder as rom *`, `game: closing *`, `engine: the launcher builds`, `window: early load`,
+  `window: quitting`, `window: launcher`
+
+### No crash or freeze
+- Label: stable
+- Rule: Whatever is pressed, saved, loaded or resized, the game goes on, and touches no memory that is not its own.
+- Shown by: `fuzz: random play, memory checked`
+
+### Seamless mode
+- Label: stable
+- Rule: After the ending The Lost Age begins with the team, Djinn, items, coins and choices of the finished game, as the original's own
+  transfer gives them. The finished game's file stays as it is.
+- Shown by: `tbs game: seamless`, `tbs game: seamless refused *`, `tla game: seamless`, `tla game: import list *`, `tla game: skipped name question *`
+
+### Importing saves
+- Label: stable
+- Rule: A save from an emulator comes in whole or is refused; what was there is kept.
+- Shown by: `nothing yet`
+
+### Autosave
+- Label: stable
+- Rule: It never touches the player's own files, and what it saved can be continued.
+- Shown by: `game: option autosave`, `tla game: autosave row *`
+
+### Battle speed
+- Label: beta
+- Rule: With the same choices a fight at 2x or 4x goes the same way, blow by blow, only faster.
+- Shown by: `game: option battle speed`
+
+### Walking speed and encounters
+- Label: beta
+- Rule: Walking faster leads to the same places and through no wall. Fewer fights are the same fights.
+- Shown by: `nothing yet`, `game: option walking speed`
+
+### Better Psynergy
+- Label: beta
+- Rule: A shortcut does what choosing the Psynergy in the menu does, at the same cost.
+- Shown by: `nothing yet`
+
+### Trackers and HP bars
+- Label: beta
+- Rule: They only show: what they say agrees with the game's memory, and nothing in it changes.
+- Shown by: `nothing yet`, `game: option enemy hp bar`
+
+### Cheats and save editor
+- Label: beta
+- Rule: They change what they name and nothing else, and off is off.
+- Shown by: `nothing yet`, `game: option rewards`
+
+### Custom Battle
+- Label: beta
+- Rule: The chosen enemies and arena come, the fight ends, and the party and the save are afterwards as they were.
+- Shown by: `nothing yet`, `game: beta custom battle`, `game: custom battle link *`
+
+### Hard Mode
+- Label: beta
+- Rule: Enemies have the higher numbers that the menu names, once and not twice, also after loading. Nothing else changes.
+- Shown by: `nothing yet`, `game: beta hard`
+
+### Randomizer
+- Label: beta
+- Rule: The same seed and choices give the same run, on every system. The run survives saving. Nothing the story needs disappears.
+- Shown by: `nothing yet`, `game: beta randomizer`
+
+### Challenge Mode
+- Label: beta
+- Rule: Only the chosen heroes fight. The choice survives saving.
+- Shown by: `game: beta challenge`, `game: challenge pick again *`
+
+### Music mods
+- Label: beta
+- Rule: A recording plays where its song would and loops where it loops; without one the original's music plays.
+- Shown by: `nothing yet`
+
+### Other languages and romhacks
+- Label: beta
+- Rule: The main story's rule, with that ROM as the original.
+- Shown by: `nothing yet`

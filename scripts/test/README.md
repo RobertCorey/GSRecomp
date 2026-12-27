@@ -21,11 +21,51 @@ passed. 1: something failed. 3: it could not run. `--only fight` runs the checks
 | `full` | also plays The Broken Seal from recorded checkpoints through the whole story: every place, boss, summon, level-ups | 35 minutes; 19 at one size (`--only 480x320`) |
 | `window` | Mac only: both games in a real window, started as the launcher starts them: keys, a controller, full screen, sizes, view sizes, the F1 menu, pauses, quitting, a minute of steady play. `window keyboard` runs one check, `--launcher APP` adds the launcher of a packaged app | 20 minutes; leave its windows alone |
 
+**At normal speed.** The tests play as fast as the computer can, which could hide a fault or make one up. `run.py game --speed 1`
+(or `full`) plays the same presses at the console's own 59.73 frames a second, frame by frame, and says
+whether the computer kept up. Then `run.py compare FAST.json NORMAL.json` must find every moment the same; give the two runs
+different `--work` folders. It is still without a window, and `--jobs` should leave a processor core for each game.
+
+**The other shortcuts.** `run.py shortcuts` (Linux) plays the same presses without the debug connection, in a window at normal speed, with
+a sound device, and with code compiled while playing, and compares the game's whole memory at the end; and it compares warping with
+walking in, and a fight with raised numbers with the same fight without. `--minutes 30 --seed 2` plays longer and otherwise.
+
 Times are from an 18-core Mac. `full` needs `--checkpoints DIR`, a folder of savestates and recorded presses. They hold game data and
 are not in this repository.
 
 GitHub runs `engine` on all three systems for each push. It has no ROM and must never get one, so `game` is run by whoever makes
 the change, and its result goes in the pull request (below).
+
+## What you bring yourself
+
+Everything here can be shared; what the tests play cannot. Without a file, its part is skipped or says so, and the scoreboard calls it
+untested.
+
+| Part | What you need | Why it is not here |
+|---|---|---|
+| `engine` | nothing | |
+| `game`, `play`, `prove`, `diverge`, `hunt`, `fuzz`, `original`, `window` | your own ROMs, USA/Europe: The Broken Seal (SHA-1 `5c4695205413df7db52b9a184815a07783999971`), The Lost Age (`b500663220cb9bf56b9f8e8c0c544f1d6fa3a824`) | they are the games |
+| `full`, `original tbs story` | a folder of recorded checkpoints, `--checkpoints DIR` | they hold the game's memory. `full/checkpoints.py` reads them; nothing here records a new set yet |
+| `window --launcher` | a built app | it is built from your ROM on your computer |
+| `android`, `windows` | Google's tools, Microsoft's trial | under their own terms; `setup` gets them |
+
+Pictures, savestates and reports with pictures hold game data too: keep them on your computer. A clip or a page made from a run is for you,
+not for a repository. `RULES.md`, `board.json`, `ledger.json`, `report.md` and `state.json` hold names, numbers and hashes only.
+
+## The scoreboard
+
+`RULES.md` says what counts as right, feature by feature: with the extras off the original game is the answer, each extra has a written
+rule, and what is a matter of taste is decided by a person once. `run.py board` shows for each feature, system and game whether that was
+shown: pass, fail or untested. It is counted from the reports of the runs, which every command adds by itself.
+
+```text
+python3 scripts/test/run.py board            the table and the score; --all says what is missing
+python3 scripts/test/run.py board --keep     writes the state to board.json, refused when anything is worse
+```
+
+Stable features count with every box, untested ones too. Beta features are scored apart. Results count only for the code and the test file
+they were made with, so after a change the boxes are empty until the tests have run again. A check that did not do the same in two
+runs has failed. `score` is something else: the measure of a round of bug hunting.
 
 ## Linux, Android and Windows
 

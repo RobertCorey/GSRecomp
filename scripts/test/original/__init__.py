@@ -155,8 +155,11 @@ def main(argv):
             for frame, room, n, box in r["leads"][:4]:
                 print(f"       picture: frame {frame}, room {room}: {n} pixels in {tuple(box)}")
     bad, empty = [r for r in rows if r["wrong"]], [r for r in rows if not r["frames"] and not r["wrong"]]
-    with open(os.path.join(work, "original.json"), "w") as f:
-        json.dump(dict(run.about(found), rows=rows), f, indent=1)
+    if not a.broken:                                        # those differ on purpose
+        for r in rows:
+            r.update(ok=not r["wrong"], skipped=not r["frames"] and not r["wrong"], detail="; ".join(r["wrong"][:2]) or ("" if r["frames"] else "nothing there to play"))
+        with open(os.path.join(work, "original.json"), "w") as f:
+            json.dump(dict(run.about(found), what="original", rows=[run.shareable(r) for r in rows]), f, indent=1)
     print(f"{len(rows) - len(bad) - len(empty)} of {len(rows)} alike, {len(bad)} differ" + (f", {len(empty)} had nothing to play" if empty else "")
           + f"; {sum(r['frames'] for r in rows)} frames in {time.time() - start:.0f} s. Pictures and all addresses: {work}/out")
     if a.broken:
