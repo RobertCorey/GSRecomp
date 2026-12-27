@@ -120,7 +120,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: stable
 - Rule: After the ending The Lost Age begins with the team, Djinn, items, coins and choices of the finished game, as the original's own
   transfer gives them. The finished game's file stays as it is.
-- Shown by: `nothing yet`, `tbs game: seamless`, `tbs game: seamless refused *`, `tla game: seamless`, `tla game: import list *`, `tla game: skipped name question *`
+- Shown by: `tla original: transfer * x4`, `tbs game: seamless`, `tbs game: seamless refused *`, `tla game: seamless`, `tla game: import list *`, `tla game: skipped name question *`
 
 ### Importing saves
 - Label: stable
@@ -136,12 +136,12 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Battle speed
 - Label: beta
 - Rule: With the same choices a fight at 2x or 4x goes the same way, blow by blow, only faster.
-- Shown by: `nothing yet`, `game: option battle speed`
+- Shown by: `game: option battle speed`
 
 ### Walking speed and encounters
 - Label: beta
 - Rule: Walking faster leads to the same places and through no wall. Fewer fights are the same fights.
-- Shown by: `nothing yet`, `game: option walking speed`
+- Shown by: `nothing yet`, `game: option walking speed`, `game: option encounters`
 
 ### Better Psynergy
 - Label: beta
@@ -171,12 +171,12 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Randomizer
 - Label: beta
 - Rule: The same seed and choices give the same run, on every system. The run survives saving. Nothing the story needs disappears.
-- Shown by: `nothing yet`, `game: beta randomizer`
+- Shown by: `nothing yet`, `game: beta randomizer`, `engine: random_treasure`
 
 ### Challenge Mode
 - Label: beta
 - Rule: Only the chosen heroes fight. The choice survives saving.
-- Shown by: `nothing yet`, `game: beta challenge`, `game: challenge pick again *`
+- Shown by: `game: beta challenge`, `game: challenge pick again *`
 
 ### Music mods
 - Label: beta

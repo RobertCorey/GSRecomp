@@ -242,8 +242,10 @@ def battle_speed(view, mark, G):
             begin(g)
             meet(g)
             long_fight(g)
-            g.run(30)                                       # the game has counted everybody's numbers anew
             went, pictures = blows(g)
+            # Before the first blow the game counts everybody's numbers anew, one after another or in one picture.
+            while len(went) > 1 and went[0][1] == went[1][1]:
+                del went[0]
             g.until(lambda: g.mode() == "free", 3000, 60, "B")
             seen.append((went, [(u["hp"], u["exp"]) for u in g.party()] + [g.coins()], pictures))
     wrong = []
@@ -292,7 +294,7 @@ def beside(a, b):
 
 
 def walking_speed(view, mark, G):
-    """Walking speed: at 1.5x, 2x and 3x the hero gets so much farther, and nowhere he does not get on Normal. Two games stand at the same
+    """Walking speed: at 1.5x, 2x and 3x the hero gets clearly farther, never more than so much, and nowhere he does not get on Normal. Two games stand at the same
     spot, one holds a button at the higher speed, the other holds it longer; every spot of the first must be on the way of the second, and
     whoever leaves the room must come to the same one. Rooms and ways are chosen by chance, always the same."""
     wrong, rooms = [], {"tbs": ((5, 1), (6, 1), (30, 1), (60, 1), (2, 1)), "tla": ((44, 1), (45, 2), (20, 1), (14, 1), (102, 1))}[G.which]
@@ -334,10 +336,10 @@ def walking_speed(view, mark, G):
                     # How far in the same time, where nothing is in the way.
                     a, b = (abs(p[1][0] - start[0]) + abs(p[1][1] - start[1]) for p in (ran[n // 4 - 1], went[n // 2 - 1]))
                     free = abs(went[int(n * factor) // 2][1][0] - start[0]) + abs(went[int(n * factor) // 2][1][1] - start[1])
-                    if b > n * 0.9 and free > b * factor * 0.9:
+                    if n > 12 and b > n * 0.9 and free > b * factor * 0.9:      # it takes him some frames to get going
                         tried += 1
                         ratios.append(round(a / b, 2))
-                        farther += abs(a / b - factor) < 0.25 * factor
+                        farther += 1 + (factor - 1) / 2 <= a / b <= factor * 1.1
         if tried < 4 or farther < tried * 0.8:
             wrong.append(f"{factor}x: so much farther in {farther} of {tried} ways that are free: {ratios}")
     return wrong

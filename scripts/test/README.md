@@ -127,6 +127,10 @@ of the recompiled game, and does so again wherever one of them needs a refresh l
 purpose has to be left out: nine save files, its battle speed, its Hard Mode, the walking party leader. `--broken` shows that it
 notices: it takes one HP from somebody in the original.
 
+`run.py original tla transfer` needs both ROMs: it sends a finished save over an emulated cable from the original Broken Seal to the
+original Lost Age, gives the same save to ours by Seamless Mode, and compares what arrives and what is kept. The saves are made up; for a
+real one name it and its file: `GSR_TEST_FINISHED=FILE.sav:1`.
+
 ## Why tests can be shared though ROMs cannot
 
 A test is a list of button presses and what must be true afterwards. The same presses give the same game, down to the last byte of
