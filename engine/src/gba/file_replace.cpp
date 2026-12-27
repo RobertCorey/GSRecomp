@@ -78,9 +78,17 @@ fs::path follow(fs::path path) {
 
 bool out_of_reach(const fs::path& path) {
     std::error_code ec;
-    if (!fs::is_symlink(path, ec)) return false;
-    const fs::path folder = follow(path).parent_path();
-    return !folder.empty() && !fs::is_directory(folder, ec);
+    fs::path folder = path.parent_path();
+    if (fs::is_symlink(path, ec)) {
+        folder = follow(path).parent_path();
+        if (!folder.empty() && !fs::is_directory(folder, ec)) return true;
+    }
+    // The first folder above that is there, if only as a link to nowhere.
+    for (; !folder.empty() && !fs::exists(folder, ec); folder = folder.parent_path()) {
+        if (fs::exists(fs::symlink_status(folder, ec))) return true;
+        if (folder == folder.parent_path()) break;
+    }
+    return false;
 }
 
 bool replace_file(const fs::path& name, const void* data, std::size_t len,
