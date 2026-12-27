@@ -49,28 +49,32 @@ Writer& writer() {
     return *w;
 }
 
-void write(FileWrite& file) {
+// For settings it answers what the file holds if they could not be written.
+Held write(FileWrite& file) {
     file.ok = replace_file(file.path, file.bytes.data(), file.bytes.size(), &file.error);
+    return !file.ok && file.settings ? held(file.path) : Held{};
 }
 
 // Somebody else wrote the file since, or it was on a drive that is back: what
 // failed did not start from what it holds now, and must not replace it.
-bool outdated(const Writer::Failed& failed) {
-    const Held now = held(failed.file->path);
-    return failed.was.there ? failed.was.read && now.read && now.text != failed.was.text : now.there;
+bool changed(const Held& was, const Held& now) {
+    return was.there ? was.read && now.read && now.text != was.text : now.there;
 }
 
-// With the lock held, after a settings file was written or not. A newer
-// version, waiting or failed, makes this one void.
-void settings_written(Writer& w, const std::shared_ptr<FileWrite>& file) {
-    const auto old = w.failed.find(file->path);
-    const int tries = old != w.failed.end() && old->second.file == file ? old->second.tries + 1 : 1;
+// With the lock held, after a settings file was written or, if not, with what
+// the file then held. A newer version makes the failed one void.
+void settings_written(Writer& w, const std::shared_ptr<FileWrite>& file, Held now) {
     if (file->ok) {
         w.failed.erase(file->path);
         return;
     }
-    if (tries == 1) std::fprintf(stderr, "[settings] %s\n", file->error.c_str());
-    w.failed[file->path] = {file, tries, old != w.failed.end() ? old->second.was : held(file->path)};
+    const auto old = w.failed.find(file->path);
+    if (old != w.failed.end() && old->second.file == file) {
+        ++old->second.tries;
+        return;
+    }
+    std::fprintf(stderr, "[settings] %s\n", file->error.c_str());
+    w.failed[file->path] = {file, 1, std::move(now)};
 }
 
 constexpr int kTries = 10;
@@ -89,17 +93,16 @@ void try_failed(Writer& w, std::unique_lock<std::mutex>& lock, bool all) {
     for (const auto& file : again) {
         const auto now = w.failed.find(file->path);
         if (now == w.failed.end() || now->second.file != file) continue;
-        if (outdated(now->second)) {
-            std::fprintf(stderr, "[settings] %s has changed meanwhile and is left as it is\n", file->path.string().c_str());
-            w.failed.erase(now);
-            continue;
-        }
+        const Held was = now->second.was;
         w.queue.push_front(file);                   // whoever waits for the files waits for this too
         lock.unlock();
-        write(*file);
+        const bool outdated = changed(was, held(file->path));
+        if (outdated) std::fprintf(stderr, "[settings] %s has changed meanwhile and is left as it is\n", file->path.string().c_str());
+        else write(*file);
         lock.lock();
         w.queue.pop_front();
-        settings_written(w, file);
+        if (outdated) w.failed.erase(file->path);
+        else settings_written(w, file, was);
         if (w.queue.empty()) w.idle.notify_all();
     }
 }
@@ -121,11 +124,11 @@ void run(Writer& w) {
         }
         const auto file = w.queue.front();
         lock.unlock();
-        write(*file);
+        Held now = write(*file);
         lock.lock();
         w.queue.pop_front();
         file->done = true;
-        if (file->settings) settings_written(w, file);
+        if (file->settings) settings_written(w, file, std::move(now));
         if (w.queue.empty()) w.idle.notify_all();
     }
 }
@@ -141,9 +144,9 @@ void finish() {
     std::lock_guard lock(w.mutex);
     for (; !w.queue.empty(); w.queue.pop_front()) { // given after the thread's last look
         const auto file = w.queue.front();
-        write(*file);
+        Held now = write(*file);
         file->done = true;
-        if (file->settings) settings_written(w, file);
+        if (file->settings) settings_written(w, file, std::move(now));
     }
     w.failed.clear();
     w.idle.notify_all();
@@ -157,10 +160,10 @@ void add(Writer& w, std::unique_lock<std::mutex>& lock, const std::shared_ptr<Fi
             gbarecomp::at_game_exit(finish);
         } catch (const std::system_error&) {        // no thread to be had: here and now
             lock.unlock();
-            write(*file);
+            Held now = write(*file);
             file->done = true;
             lock.lock();
-            if (file->settings) settings_written(w, file);
+            if (file->settings) settings_written(w, file, std::move(now));
             return;
         }
     }
@@ -196,11 +199,14 @@ void write_settings_later(const std::filesystem::path& path, const std::string& 
 
 std::optional<std::string> waiting_text(const std::filesystem::path& path) {
     Writer& w = writer();
-    std::lock_guard lock(w.mutex);
+    std::unique_lock lock(w.mutex);
     for (auto it = w.queue.rbegin(); it != w.queue.rend(); ++it)
         if ((*it)->path == path) return std::string((*it)->bytes.begin(), (*it)->bytes.end());
-    if (const auto it = w.failed.find(path); it != w.failed.end() && !outdated(it->second))
-        return std::string(it->second.file->bytes.begin(), it->second.file->bytes.end());
+    const auto it = w.failed.find(path);
+    if (it == w.failed.end()) return std::nullopt;
+    const auto [file, tries, was] = it->second;
+    lock.unlock();                                  // the disk may be slow
+    if (!changed(was, held(path))) return std::string(file->bytes.begin(), file->bytes.end());
     return std::nullopt;
 }
 

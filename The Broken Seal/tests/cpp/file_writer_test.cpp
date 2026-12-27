@@ -11,6 +11,10 @@
 #include <string>
 #include <thread>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 namespace fs = std::filesystem;
 namespace {
 int g_failed = 0;
@@ -108,6 +112,25 @@ int main(int argc, char** argv) {
     check(!gba::waiting_text(drive / "keys.ini"), "the next change would not start from what the drive holds");
     std::this_thread::sleep_for(std::chrono::milliseconds(1300));
     check(read(drive / "keys.ini") == "the player's\n", "settings that failed replace those on a drive that is back");
+
+#ifndef _WIN32
+    if (geteuid() != 0) {
+        // A new change that starts from what somebody else wrote meanwhile, and fails too for a moment, is not lost.
+        const fs::path locked = root / "locked";
+        fs::create_directories(locked);
+        const auto writable = [&](bool on) { fs::permissions(locked, on ? fs::perms::owner_all : fs::perms::owner_read | fs::perms::owner_exec); };
+        std::ofstream(locked / "a.ini") << "first\n";
+        writable(false);
+        gba::write_settings_later(locked / "a.ini", "first, mine\n");
+        gba::wait_for_files();
+        std::ofstream(locked / "a.ini") << "theirs\n";
+        gba::write_settings_later(locked / "a.ini", "theirs, mine\n");
+        gba::wait_for_files();
+        writable(true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+        check(read(locked / "a.ini") == "theirs, mine\n", "a new change is dropped because of what failed before it");
+    }
+#endif
 
     // A program that ends right after giving a file: this one once more.
     std::string again = "\"" + std::string(argv[0]) + "\" \"" + (root / "last").string() + "\"";

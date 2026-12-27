@@ -134,6 +134,26 @@ def check(G, view, mark):
             if len(kept) != 1 or not filecmp.cmp(os.path.join(disk.folder, kept[0]), old, shallow=False):
                 wrong.append(f"folder comes back: the {name} that was in it is not kept once: {kept}")
 
+    # The one that came back cannot be read, so it is neither copied nor replaced. The companion file is written all the same.
+    if build.ON != "android" and os.name != "nt" and os.geteuid():
+        path = os.path.join(folder, "locked", "Saves", "game.sav")
+        os.makedirs(os.path.dirname(path))
+        disk = Disk(None, path)
+        shutil.copy(old, path)
+        os.chmod(path, 0)
+        disk.block()
+        _, a = begin("locked", twice, REST, there=None)
+        a.until(lambda: a.text.count("could not create directory") > 2)
+        disk.unblock()
+        if not a.until(lambda: os.path.exists(path + "4-9")):
+            wrong.append("a save that cannot be copied holds up the other file: " + a.text[-300:])
+        os.chmod(path, 0o600)
+        if not filecmp.cmp(path, old, shallow=False) and not os.path.exists(path + ".found.bak"):
+            wrong.append("a save that cannot be copied is replaced")
+        if not a.until(lambda: {2, 5} <= set(disk.files(G))):
+            wrong.append("a save that can be copied again: the new one does not come to the disk: " + a.text[-300:])
+        a.stop()
+
     # Nothing can be written for a while.
     path, a = begin("blocked", later_once, REST)
     disk = Disk(a, path)

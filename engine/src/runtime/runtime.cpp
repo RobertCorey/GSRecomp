@@ -1602,6 +1602,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         std::optional<SaveKeeper::Step> step;   // on its way to the disk
         gba::FileWriteRef cartridge, extension; // null: that file is not part of it
         bool cartridge_again = false, extension_again = false;
+        bool held_back = false;                 // a file was left out, see keep_found
     } saving;
     // Not read at the start, and not written since: one found there later, on
     // a drive that was connected meanwhile, is a save this game knows nothing of.
@@ -1658,7 +1659,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         saving.step.reset();
         saving.cartridge = saving.extension = nullptr;
         // Shown in game until a later flush stores everything.
-        g_save_write_failing.store(!all_ok);
+        g_save_write_failing.store(!all_ok || saving.held_back);
         return true;
     };
     // Playing, Paused: from the loop, about once a second; does not wait for
@@ -1675,13 +1676,15 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         const bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again);
         const bool extension = bus.save().extension_dirty() || saving.extension_again;
         if (!cartridge && !extension) return true;
-        if ((cartridge && !keep_found(cartridge_file)) || (extension && !keep_found(extension_file))) {
-            g_save_write_failing.store(true);
-            return false;
-        }
+        // One that cannot be copied stays unsaved and does not hold up the other.
+        const bool write_cartridge = cartridge && keep_found(cartridge_file),
+                   write_extension = extension && keep_found(extension_file);
+        saving.held_back = write_cartridge != cartridge || write_extension != extension;
+        if (saving.held_back) g_save_write_failing.store(true);
+        if (!write_cartridge && !write_extension) return false;
         SaveKeeper::Step step = save_keeper.next(save_image(), how == Flush::Playing);
         // What the game writes from here on belongs to the next step.
-        if (cartridge) {
+        if (write_cartridge) {
             bus.save().clear_dirty();
             saving.cartridge_again = step.waiting;
             if (save_keeper.cartridge_changed(step))
@@ -1690,7 +1693,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 save_keeper.cartridge_done(step);
         }
         // The battery extension goes to its own companion file.
-        if (extension) {
+        if (write_extension) {
             bus.save().clear_extension_dirty();
             saving.extension_again = step.waiting;
             if (save_keeper.extension_changed(step))
