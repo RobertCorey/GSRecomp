@@ -70,13 +70,13 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
-        <!-- The collection window (the PC's GoldenSunLauncher). -->
+        <!-- The app's icon: goes back to a running game, or opens the
+             collection window. -->
         <activity
             android:name="io.github.shmargus.gsrecomp.LauncherActivity"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:screenOrientation="sensorLandscape"
-            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation">
+            android:alwaysRetainTaskState="true"
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -84,13 +84,23 @@
             </intent-filter>
         </activity>
 
+        <!-- The collection window (the PC's GoldenSunLauncher). configChanges,
+             here and below: Android restarts a window for any change not
+             named, and a game does not survive that. -->
+        <activity
+            android:name="io.github.shmargus.gsrecomp.CollectionActivity"
+            android:exported="false"
+            android:alwaysRetainTaskState="true"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|density|fontScale|fontWeightAdjustment|colorMode|assetsPaths|grammaticalGender" />
+
         <!-- A game session: ROM, build, bug report (the PC's session process). -->
         <activity
             android:name="io.github.shmargus.gsrecomp.SessionActivity"
             android:process=":session"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
-            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|density|fontScale|fontWeightAdjustment|colorMode|assetsPaths|grammaticalGender" />
 
         <!-- Builds: one service per process that can start one, since it
              must live in the process whose children are the compilers. -->
@@ -120,6 +130,6 @@
             android:exported="@DEBUGGABLE@"
             android:screenOrientation="sensorLandscape"
             android:preferMinimalPostProcessing="true"
-            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|density|fontScale|fontWeightAdjustment|colorMode|assetsPaths|grammaticalGender" />
     </application>
 </manifest>

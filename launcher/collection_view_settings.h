@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../engine/src/runtime/view_config.h"
+#include "settings_file.h"
 
 #include <cctype>
 #include <filesystem>
@@ -94,22 +95,14 @@ inline bool save_view_settings(const std::filesystem::path& directory,
                                const ViewSettings& settings) {
     if (settings.mode < 0 || settings.mode >= gbarecomp::kViewModeCount ||
         settings.aspect < 0 || settings.aspect >= gbarecomp::kViewAspectCount) return false;
-    std::error_code error;
-    std::filesystem::create_directories(directory, error);
-    if (error) return false;
     std::vector<std::string> lines;
-    std::ifstream input(directory / "config.ini");
-    std::string line;
-    while (std::getline(input, line)) lines.push_back(line);
+    if (!read_settings_file(directory / "config.ini", lines)) return false;
     set_view_setting(lines, "enhancements", "viewmode", std::to_string(settings.mode));
     set_view_setting(lines, "enhancements", "widescreen", settings.mode ? "true" : "false");
     set_view_setting(lines, "picture", "aspectratio", gbarecomp::kViewAspectKeys[settings.aspect]);
     set_view_setting(lines, "video", "integerscale",
         settings.sharp_pixels || (settings.mode != 0 && settings.aspect == gbarecomp::ViewAspectMinimalSharpPixels) ? "true" : "false");
-    input.close();
-    std::ofstream output(directory / "config.ini", std::ios::trunc);
-    for (const auto& kept : lines) output << kept << '\n';
-    return bool(output);
+    return write_settings_file(directory / "config.ini", lines);
 }
 
 } // namespace gsr_collection

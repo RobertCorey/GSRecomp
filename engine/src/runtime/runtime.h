@@ -202,6 +202,10 @@ bool update_extension_save(const std::vector<std::uint8_t>& expected,
 // True while the last attempt to store the battery save on the PC failed
 // (full disk, unwritable folder); cleared once a retry stores everything.
 bool save_write_failing();
+#ifdef __ANDROID__
+// Writes a finished save to its file now. Game thread.
+void runtime_write_save();
+#endif
 
 // Covers the game's picture with black, for steps a game takes by itself that
 // the player should not watch (Seamless mode). It fades over kVeilFadeMs, or

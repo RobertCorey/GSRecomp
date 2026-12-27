@@ -52,9 +52,9 @@ def send(here, there):
     android.adb("shell", f"mkdir -p {there}" + (f" && tar xf - -C {there}" if names else ""), input=out.getvalue() if names else b"")
 
 
-def bring(there, here):
+def bring(there, here, pack="tar cf - --exclude '*.st' ."):
     """What the game wrote: the save, its options, a crash report. Savestates came at once."""
-    back = android.adb("exec-out", f"cd {there} && tar cf - --exclude '*.st' .")
+    back = android.adb("exec-out", f"cd {there} && {pack}")
     os.makedirs(here, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(back)) as t:
         t.extractall(here, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
@@ -107,7 +107,7 @@ def play(serial, programs, library, rom, rom_there):
     try:
         if port:
             forwarded = int(android.adb("forward", "tcp:0", f"tcp:{port}"))
-            threading.Thread(target=serve, args=(port, forwarded, p, here, there), daemon=True).start()
+            threading.Thread(target=serve, args=(port, forwarded, p, here, there, os.path.basename(option(args, "--save-path"))), daemon=True).start()
         code = p.wait()
         for a, b in folders[::-1]:
             bring(b, a)
@@ -118,7 +118,7 @@ def play(serial, programs, library, rom, rom_there):
     return code
 
 
-def serve(port, forwarded, p, here, there):
+def serve(port, forwarded, p, here, there, save):
     """Hands on commands and answers until the game ends. One tester at a time; another may come after it (run.py play)."""
     link = reach(forwarded, p)
     if not link:
@@ -147,5 +147,10 @@ def serve(port, forwarded, p, here, there):
                     return
                 if path and ask["cmd"] != "savestate_load" and json.loads(answer).get("ok"):
                     android.adb("pull", ask["path"], path)
+                # Loading writes what the game has still to save, and a test may look at the save then.
+                if path and ask["cmd"] == "savestate_load" and json.loads(answer).get("ok"):
+                    names = [n for n in android.shell(f"ls {there}").splitlines() if n.startswith(save)]
+                    if names:
+                        bring(there, here, "tar cf - " + shlex.join(names))
                 tester.sendall(answer)
 

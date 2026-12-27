@@ -213,6 +213,46 @@ def controller(p):
     return wrong + pace(h)
 
 
+def two_controllers(p):
+    """The one plugged in first plays. The other one neither helps nor harms, and takes over when the first is gone, also with the menu open."""
+    h, wrong = p.start(), []
+
+    def button(name, bit, what):
+        wrong.extend(sees(h, f"button {hands.PAD[name]} 1", f"button {hands.PAD[name]} 0", bit, what))
+    h.do("pad 1")
+    time.sleep(1)
+    h.do(f"button {hands.PAD['L']} 1")
+    for plugged in "10":
+        h.do("pad " + plugged)                              # the second one comes and goes
+        time.sleep(1)
+        h.do("use 0")
+        if held(h) != 512:
+            wrong.append(f"L held on the first controller is {held(h):#x} once the second one is {'plugged in' if plugged == '1' else 'pulled out'}")
+        if plugged == "1":
+            h.do("use 1")
+    h.do(f"button {hands.PAD['L']} 0")
+    time.sleep(0.2)
+    h.do("pad 1")
+    time.sleep(1)
+    h.do("use 0")
+    h.do(f"button {hands.PAD['L']} 1")
+    time.sleep(0.2)
+    h.do("pad 0")                                           # the first one, with L held
+    time.sleep(1)
+    if held(h):
+        wrong.append("L stays held after the first controller is pulled out")
+    button("L", 512, "L on the second controller, the first one gone")
+    h.key("F1", after=0.8)
+    h.do("pad 0")
+    time.sleep(1)
+    h.do("pad 1")
+    time.sleep(1)
+    h.button("B", after=0.8)                                # Back: closes the menu
+    button("L", 512, "L on a controller plugged in with the menu open")
+    wrong += key(h, "C", 512, "the keyboard beside it")
+    return wrong + pace(h)
+
+
 def changed_keys(p):
     p.file("keybinds.ini", "[player1]\n" + "".join(f"{k.lower()}={v}\n" for k, v in dict(
         A="K", B="J", SELECT="Tab", START="Return", RIGHT="D", LEFT="A", UP="W", DOWN="S", R="O", L="I").items()))
@@ -221,6 +261,66 @@ def changed_keys(p):
         wrong += key(h, name, bit, f"changed key {name}")
         back(h, lambda: h.key("J", after=0.3))
     return wrong + key(h, "X", 0, "the old key X")
+
+
+def odd_keys(p):
+    """Keys that are easily lost: one that also stands for a savestate, one without a name, and # which begins a comment in the files."""
+    p.file("keybinds.ini", "[player1]\na=F5\nb=Key 100\nselect=Key 240\nl=Keypad #\n")
+    p.file("config.ini", "[KeyMap]\nPause=#\nVolumeUp=Shift+#\nVolumeDown=K  # quieter\nWindowSmaller=J #\n")
+    shutil.copy(p.dir + "/state.state1", p.dir + "/state.state4")
+    h, wrong = p.start(), []
+    h.key("LEFT", hold=0.6)
+    spot = hero(h)
+    wrong += key(h, "F5", 1, "F5 as button A")
+    if hero(h) != spot:
+        wrong.append("F5 as button A also loads a savestate")
+    for _ in range(3):
+        h.key("ISO", after=0.3)
+    wrong += key(h, "ISO", 2, "the key without a name as button B")
+    h.do("size 1080 720")
+    time.sleep(0.4)
+    h.key("F1", after=0.8)
+    h.click(360, 130)                                       # Controls: no key for Up any more
+    h.click(415, 285)
+    h.click(478, 130)                                       # Hotkeys: none for a bigger window. Both files are written anew
+    h.click(635, 418)
+    p.look()
+    h.key("F1", after=0.8)
+    wrong += key(h, "UP", 0, "UP without a key")
+    for name, want in (("keybinds.ini", ("a=F5", "select=Key 240", "l=Keypad #", "up=None", "down=Down")),
+                       ("config.ini", ("Pause=#", "VolumeUp=Shift+#", "VolumeDown=K", "WindowSmaller=J", "WindowBigger=None"))):
+        with open(os.path.join(p.dir, name)) as f:
+            have = f.read().split("[player1_pad]")[0].split("[KeyMap.Pad]")[0].splitlines()
+        wrong += [f"{name} no longer says {line}: {[x for x in have if x.startswith(line.split('=')[0] + '=')]}" for line in want if line not in have]
+    return wrong
+
+
+def changed_buttons(p):
+    """The controller's buttons in other places, and the left stick for walking."""
+    new = dict(A="x", B="y", SELECT="leftshoulder", START="rightshoulder", RIGHT="b", LEFT="a", UP="start", DOWN="back", R="dpup", L="dpdown")
+    p.file("keybinds.ini", "[player1_pad]\n" + "".join(f"{k.lower()}={v}\n" for k, v in new.items()) +
+           "\n[player1_pad_alt]\n" + "".join(f"{k}=leftstick{k}\n" for k in ("right", "left", "up", "down")))
+    h, wrong = p.start(), []
+    h.do("pad 1")
+    time.sleep(1)
+    b = lambda: h.button("Y", after=0.3)
+    back(h, b)
+    names = dict(x="X", y="Y", leftshoulder="L", rightshoulder="R", b="B", a="A", start="START", back="SELECT", dpup="UP", dpdown="DOWN")
+    for name, bit in PADS.items():
+        wrong += sees(h, f"button {hands.PAD[names[new[name]]]} 1", f"button {hands.PAD[names[new[name]]]} 0", bit, f"changed controller {name}")
+        back(h, b)
+    for name, axis, sign in (("LEFT", 0, -1), ("RIGHT", 0, 1), ("UP", 1, -1), ("DOWN", 1, 1)):
+        wrong += sees(h, f"axis {axis} {sign * 30000}", f"axis {axis} 0", PADS[name], f"left stick {name}")
+        back(h, b)
+    h.do("axis 0 -25000")
+    h.do("axis 1 -25000")
+    time.sleep(0.15)
+    if held(h) != PADS["UP"] + PADS["LEFT"]:
+        wrong.append(f"left stick to the upper left: the game sees {held(h):#x}")
+    h.do("axis 0 0")
+    h.do("axis 1 0")
+    time.sleep(0.15)
+    return wrong + sees(h, f"button {hands.PAD['LEFT']} 1", f"button {hands.PAD['LEFT']} 0", 0, "the old button LEFT")
 
 
 def full_screen(p):
@@ -270,6 +370,58 @@ def sizes(p):
         for w in (500, 700, 900):
             h.do(f"size {w} {w * 2 // 3}")
     return wrong + key(h, "C", 512, "a key after resizing") + pace(h)
+
+
+def next_start(p):
+    """The size and the full screen chosen are there again at the next start; a size that no screen has room for does no harm."""
+    wrong = []
+
+    def restart(h, what, full, size):
+        h.do("quit")                                        # it does not ask: ConfirmQuit=0
+        if h.ended(20) != 0:
+            wrong.append(f"{what}: quitting gives exit code {h.ended(0)}")
+        p.close()
+        h = p.start()
+        time.sleep(1.5)
+        now(h, what + ", after a restart", full, size)
+        return h
+
+    def now(h, what, full, size):
+        w = h.window()
+        if (w["full"], w["native"]) != (full, full):
+            wrong.append(f"{what}: {'no full screen' if full else 'full screen'}")
+        elif not full and (w["w"], w["h"]) != size:
+            wrong.append(f"{what}: the window is {w['w']}x{w['h']}, not {size[0]}x{size[1]}")
+        wrong.extend(key(h, "C", 512, f"{what}: a key"))
+        back(h)
+
+    def alt(h):
+        h.key("RETURN", mods=("ALT",), after=2.5)
+    p.file("config.ini", "[Video]\nWindowScale=2\n")
+    p.file("game_options.ini", "ConfirmQuit=0\n")
+    h = p.start()
+    now(h, "size 2", 0, (480, 320))
+    h = restart(h, "size 2", 0, (480, 320))
+    alt(h)
+    now(h, "Alt+Return", 1, None)
+    h = restart(h, "full screen", 1, None)
+    alt(h)
+    now(h, "Alt+Return out of it", 0, (480, 320))
+    h = restart(h, "full screen left", 0, (480, 320))
+    h.do("quit")
+    h.ended(10)
+    p.close()
+    for bad in ("8", "99", "0", "-3", "big", ""):
+        p.file("config.ini", f"[Video]\nWindowScale={bad}\n")
+        h = p.start()
+        w = h.window()
+        p.look()
+        print("  ", p.which, "WindowScale=" + bad, w)
+        if not w["shown"] or w["w"] < 240 or w["h"] < 160:
+            wrong.append(f"WindowScale={bad}: the window is {w['w']}x{w['h']}")
+        wrong += key(h, "C", 512, f"a key with WindowScale={bad}")
+        p.close()
+    return wrong
 
 
 def choose_view(p, h, n, was):
@@ -330,6 +482,84 @@ def menu(p):
     if held(h):
         wrong.append("LEFT let go inside the menu stays held in the game")
     return wrong + pace(h)
+
+
+# F1 at 1080x720: each page by its tab, then how far down, and where each setting is changed. "list" opens a list and takes the next entry.
+VIDEO, DISPLAY, COLOURS, EFFECTS = (78, 130), (94, 200), (205, 200), (317, 200)
+PAGES = [("Display", [VIDEO, DISPLAY], 0, {"Show FPS": (282, 431), "Sharp pixels": (782, 331), "V-Sync": (782, 381)}),
+         ("Colours", [VIDEO, COLOURS], 0, {"Colours": (690, 305, "list"), "Colour vision": (690, 355, "list")}),
+         ("Effects", [VIDEO, EFFECTS], 0, {"Flicker reduction": (690, 409, "list")}),
+         ("Audio", [(160, 130)], 0, {"Volume": (600, 255), "Mute": (375, 305), "Music volume": (650, 355), "Effects volume": (700, 405),
+                                     "Speech volume": (750, 455)}),
+         ("Music", [(252, 130)], 0, {"Enable area music choices": (62, 283)}),
+         ("Speed", [(581, 130)], 0, {"Speed": (700, 255), "Mute while fast forwarding": (375, 355), "As fast as possible": (375, 305)}),
+         ("Game", [(819, 130)], 0, {"Confirm before quitting": (375, 255), "Menu on Select only": (375, 305),
+                                    "Walking character": (530, 387, (530, 484)), "Opacity for Dead Heroes": (650, 437)}),
+         ("Cheats", [(912, 130)], 0, {"Infinite HP": (375, 255), "Infinite PP": (375, 305), "Experience": (680, 355, "list"), "Coins": (680, 405, "list"),
+                                      "Drop chance": (680, 455, "list")}),
+         ("Field cheats", [(912, 130)], 3, {"Debug rooms in Retreat": (375, 322)}),
+         ("Help", [(1003, 130)], 0, {"Crash log": (375, 405)})]
+
+
+def settings(p):
+    """Every setting on F1's pages: it can be changed, and after a restart each page still looks the same. Keys are in changed keys and odd keys."""
+    def shown(h):
+        h.do("move 700 560")                                # away from anything that lights up
+        time.sleep(0.4)
+        w, _, rgb = p.look()
+        k = w // 1080
+        return b"".join(rgb[3 * (y * w + 30 * k):3 * (y * w + 1018 * k)] for y in range(170 * k, 545 * k))
+
+    def page(h, tabs, down):
+        for tab in tabs:
+            h.click(*tab, after=0.3)
+        h.do("move 700 420")
+        time.sleep(0.1)
+        h.do("wheel 30")
+        time.sleep(0.2)
+        if down:
+            h.do(f"wheel {-down}")
+            time.sleep(0.4)
+        return shown(h)
+
+    def menu_open():
+        h = p.start()
+        h.do("size 1080 720")
+        time.sleep(0.4)
+        h.key("F1", after=0.8)
+        return h
+    h, wrong, chosen = menu_open(), [], {}
+    for name, tabs, down, options in PAGES:
+        was = page(h, tabs, down)
+        for option, (x, y, *how) in options.items():
+            h.click(x, y)
+            if how == ["list"]:
+                h.key("DOWN")
+                h.key("RETURN")
+            elif how:
+                h.click(*how[0])
+            now = page(h, tabs, down)
+            size = h.window()
+            if (size["w"], size["h"]) != (1080, 720):
+                wrong.append(f"{name}: {option} makes the window {size['w']}x{size['h']}")
+                h.do("size 1080 720")
+                time.sleep(0.4)
+            elif now == was:
+                wrong.append(f"{name}: {option} cannot be changed")
+            was = now
+    for name, tabs, down, _ in PAGES:
+        chosen[name] = page(h, tabs, down)
+    h.do("quit")
+    if h.ended(10) is None:
+        h.key("RETURN")
+    if h.ended(10) != 0:
+        wrong.append(f"quitting with these settings: exit code {h.ended(0)}")
+    p.close()
+    h = menu_open()
+    for name, tabs, down, _ in PAGES:
+        if page(h, tabs, down) != chosen[name]:
+            wrong.append(f"{name}: not the same after a restart, see picture {p.n}")
+    return wrong
 
 
 def pauses(p):
@@ -473,7 +703,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, changed_keys, full_screen, sizes, views, menu, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, views, menu, settings, pauses, quitting, steady)
 
 
 def one(case):

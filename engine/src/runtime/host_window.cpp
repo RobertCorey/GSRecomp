@@ -831,6 +831,10 @@ SDL_Scancode scancode_from_name(const char* name) {
     if (b == "backslash") return SDL_SCANCODE_BACKSLASH;
     if (b == "escape" || b == "esc") return SDL_SCANCODE_ESCAPE;
     if (b == "backspace") return SDL_SCANCODE_BACKSPACE;
+    if (b.rfind("key ", 0) == 0) {   // one without a name (scancode_name)
+        const int number = std::atoi(b.c_str() + 4);
+        if (number > 0 && number < SDL_NUM_SCANCODES) return static_cast<SDL_Scancode>(number);
+    }
     return SDL_SCANCODE_UNKNOWN;
 }
 
@@ -964,8 +968,12 @@ void ini_scan_section(const char* path, const char* section, Fn fn) {
         size_t kl = std::strlen(key);
         while (kl && (key[kl-1] == ' ' || key[kl-1] == '\t')) key[--kl] = '\0';
         while (*val == ' ' || *val == '\t') ++val;
+        // The rest of the line is a comment, unless the '#' is a key's name:
+        // "Pause=#", "Pause=Shift+#", "a=Keypad #".
         char* hash = std::strchr(val, '#');
-        if (hash) *hash = '\0';
+        const bool key_name = hash && !hash[1] &&
+            (hash == val || hash[-1] == '+' || SDL_strcasecmp(val, "Keypad #") == 0);
+        if (hash && !key_name) *hash = '\0';
         size_t vl = std::strlen(val);
         while (vl && (val[vl-1] == ' ' || val[vl-1] == '\t')) val[--vl] = '\0';
         fn(key, val);
@@ -3016,6 +3024,14 @@ void HostWindow::set_debug_overlay_audio_state(bool turbo_muted, bool turbo_unca
     state.turbo_audio_uncapped = turbo_uncapped;
 }
 
+const char* scancode_name(int scancode) {
+    const char* n = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
+    if (n && *n) return n;
+    thread_local char number[16];
+    std::snprintf(number, sizeof number, "Key %d", scancode);
+    return number;
+}
+
 namespace {
 
 // Write keybinds.ini ([player1] keyboard, [player1_pad] controller) in the
@@ -3030,12 +3046,9 @@ bool write_keybinds_ini(const std::string& dir, const SDL_Scancode* bind_sc,
         "[player1]\n";
     for (const auto& bk : kBindKeys) {
         SDL_Scancode sc = bind_sc[bk.bit];
-        const char* name = (sc == SDL_SCANCODE_UNKNOWN)
-            ? "None" : SDL_GetScancodeName(sc);
-        if (!name || !*name) name = "None";
         text += bk.name;
         text += '=';
-        text += name;
+        text += (sc == SDL_SCANCODE_UNKNOWN) ? "None" : scancode_name(sc);
         text += '\n';
     }
     for (int slot = 0; slot < 2; ++slot) {
@@ -3678,6 +3691,9 @@ HostWindow::Events HostWindow::pump() {
     uint32_t pump_event_max_type = 0;
     uint32_t pump_event_max_subtype = 0;
     SDL_Event e;
+#ifdef __ANDROID__
+    bool closing = false;
+#endif
     for (;;) {
         const uint64_t poll_start = pump_timing ? host_pump_now_ns() : 0;
         int has_event = 0;
@@ -3759,6 +3775,12 @@ HostWindow::Events HostWindow::pump() {
             reset_audio();
             if (!background) SDL_PauseAudioDevice(b->audio_dev, 0);
         }
+#ifdef __ANDROID__
+        // The game stands still in the background, and Android may end it there.
+        if (e.type == SDL_APP_WILLENTERBACKGROUND) runtime_write_save();
+        // Here, before the open menu or the quit question takes the event.
+        if (e.type == SDL_QUIT) ev.quit = closing = true;
+#endif
 
         // L2/R2 arrive as SDL_CONTROLLERAXISMOTION, never as a button event,
         // so turn a threshold crossing into a synthetic button press here,
@@ -3928,7 +3950,11 @@ HostWindow::Events HostWindow::pump() {
             // Android's Back button is the phone's Escape.
             if (sym == SDLK_ESCAPE || sym == SDLK_AC_BACK) {
                 ev.quit = true;
-            } else if (sym >= SDLK_F2 && sym <= SDLK_F10) {
+            } else if (sym >= SDLK_F2 && sym <= SDLK_F10 &&
+                       // A game button on such a key is only that button: a
+                       // savestate loaded with it would undo what was played.
+                       std::find(std::begin(b->bind_sc), std::end(b->bind_sc),
+                                 e.key.keysym.scancode) == std::end(b->bind_sc)) {
                 int slot = static_cast<int>(sym - SDLK_F2) + 1;
                 if (mods & KMOD_SHIFT) ev.save_slot = slot;
                 else                   ev.load_slot = slot;
@@ -3991,6 +4017,12 @@ HostWindow::Events HostWindow::pump() {
         ev.quit = true;
         b->cfg.request_quit = false;
     }
+#ifdef __ANDROID__
+    // Android is closing the window (SDLActivity.onDestroy) and waits for the
+    // game to end; nobody can see or answer the question.
+    if (closing) b->cfg.quit_confirmation = Confirmation::Closed;
+    else
+#endif
     if (ev.quit && game_option_get(kOptionConfirmQuit, 1) != 0) {
         if (b->cfg_ready) {
             // Quit from the Dock or taskbar while minimized or hidden: the
@@ -4330,6 +4362,7 @@ HostWindow::Events HostWindow::pump() {
             b->temporal_blend_index = std::clamp(
                 b->cfg.temporal_blend_index, 0,
                 gbarecomp::kTemporalBlendItemCount - 1);
+            const int view_mode_before = b->fixed_view_mode;
             if (b->fixed_view_modes_allowed && !b->fixed_view_modes.empty()) {
                 b->fixed_view_mode = std::clamp(
                     b->cfg.fixed_view_mode, 0,
@@ -4340,10 +4373,14 @@ HostWindow::Events HostWindow::pump() {
             b->cfg.fixed_view_mode = b->fixed_view_mode;
             b->widescreen = b->fixed_view_mode != 0;
             b->cfg.widescreen = b->widescreen;
-            ev.view_mode_changed = true;
-            ev.view_mode = b->fixed_view_mode;
-            ev.widescreen_changed = true;
-            ev.widescreen = b->widescreen;
+            // A new view sizes the window anew. Another setting must not: the
+            // player may have dragged the window to a size of their own.
+            if (b->fixed_view_mode != view_mode_before) {
+                ev.view_mode_changed = true;
+                ev.view_mode = b->fixed_view_mode;
+                ev.widescreen_changed = true;
+                ev.widescreen = b->widescreen;
+            }
             if (!write_enhancements_ini(b->config_dir,
                                         b->cfg.enhanced_timing,
                                         b->overclock_factor,

@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # macOS's own numbers for the keys.
 KEY = dict(A=0, S=1, D=2, F=3, H=4, G=5, Z=6, X=7, C=8, V=9, B=11, Q=12, W=13, E=14, R=15, Y=16, T=17, O=31, U=32, I=34, P=35, L=37, J=38, K=40,
            N=45, M=46, RETURN=36, TAB=48, SPACE=49, DELETE=51, ESCAPE=53, CMD=55, SHIFT=56, ALT=58, CTRL=59, RSHIFT=60, F1=122, F2=120, F3=99,
-           F4=118, F5=96, F6=97, F7=98, F8=100, F9=101, F10=109, F11=103, F12=111, LEFT=123, RIGHT=124, DOWN=125, UP=126)
+           F4=118, F5=96, F6=97, F7=98, F8=100, F9=101, F10=109, F11=103, F12=111, LEFT=123, RIGHT=124, DOWN=125, UP=126, ISO=10)
 PAD = dict(A=0, B=1, X=2, Y=3, SELECT=4, START=6, LS=7, RS=8, L=9, R=10, UP=11, DOWN=12, LEFT=13, RIGHT=14)
 HELD = dict(tbs=0x03001AE8, tla=0x03001150)
 FRAME = 280896
