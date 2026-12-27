@@ -6,7 +6,7 @@ function(gsr_translator_symbols out)
     set(engine "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../engine")
     set(names "")
     foreach(source src/armv4t/arm_codegen.cpp src/recompile/emit_function.cpp
-                   tools/gba_recompile/main.cpp tools/gba_recompile/slim_pass.cpp)
+                   src/recompile/slim_pass.cpp tools/gba_recompile/main.cpp)
         file(READ "${engine}/${source}" text)
         string(REGEX MATCHALL "(g_)?runtime_[a-z0-9_]+" found "${text}")
         list(APPEND names ${found})
