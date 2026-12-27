@@ -3992,16 +3992,13 @@ HostWindow::Events HostWindow::pump() {
         ev.quit = true;
         b->cfg.request_quit = false;
     }
-    bool ask_quit = game_option_get(kOptionConfirmQuit, 1) != 0;
 #ifdef __ANDROID__
     // Android is closing the window (SDLActivity.onDestroy) and waits for the
     // game to end; nobody can see or answer the question.
-    if (closing) {
-        ask_quit = false;
-        b->cfg.quit_confirmation = Confirmation::Closed;
-    }
+    if (closing) b->cfg.quit_confirmation = Confirmation::Closed;
+    else
 #endif
-    if (ev.quit && ask_quit) {
+    if (ev.quit && game_option_get(kOptionConfirmQuit, 1) != 0) {
         if (b->cfg_ready) {
             // Quit from the Dock or taskbar while minimized or hidden: the
             // game stops for an answer, so the question must be seen.

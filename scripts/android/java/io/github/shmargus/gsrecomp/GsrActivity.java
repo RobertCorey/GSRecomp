@@ -38,7 +38,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-// LauncherActivity, SessionActivity and GameActivity each run in their
+// CollectionActivity, SessionActivity and GameActivity each run in their
 // own process (AndroidManifest.xml.in). All start at SDL_main in
 // libmain.so. The first argument selects the role. android_host.cpp calls
 // these methods from native code.
@@ -85,11 +85,20 @@ public abstract class GsrActivity extends SDLActivity {
     // A session or game that Android ended in the background comes back with
     // a saved state. What it was doing is gone, and its arguments are from
     // then, so close it: its parent, or the collection window, takes over.
-    // SDL has not started its thread yet.
+    // Android passes on how the child ended (onActivityResult) before
+    // onResume, and SDL has not started its thread by then.
+    private boolean restored;
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state != null && !"launcher".equals(part())) finish();
+        restored = state != null && !"launcher".equals(part());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (restored) finish();
     }
 
     // SDL waits in onDestroy until SDL_main returns, however long. If it does
@@ -108,7 +117,7 @@ public abstract class GsrActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
-        if (isFinishing()) endProcessSoon();
+        if (isFinishing() || !"launcher".equals(part())) endProcessSoon();
         // SDL waits for its native thread in onDestroy. Release an editor
         // wait even if the activity closes before its dialog can be shown.
         synchronized (this) {
@@ -585,6 +594,10 @@ public abstract class GsrActivity extends SDLActivity {
         if (request == REQUEST_CHILD) {
             final int code = data != null ? data.getIntExtra("exit", KILLED) : KILLED;
             final int pid = data != null ? data.getIntExtra("pid", 0) : 0;
+            if (restored) {  // Soft Reset and the handover go on from the collection window
+                if (data != null) setExitCode(code);
+                return;
+            }
             new Thread(new Runnable() {
                 public void run() {
                     if (pid != 0) endChildProcess(pid);
