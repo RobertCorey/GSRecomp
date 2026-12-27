@@ -3,9 +3,11 @@
 #include "file_replace.h"
 #include "game_exit.h"
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <system_error>
 #include <thread>
@@ -17,6 +19,8 @@ struct Writer {
     std::mutex mutex;
     std::condition_variable work, idle;
     std::deque<std::shared_ptr<FileWrite>> queue;   // the first is being written
+    struct Failed { std::shared_ptr<FileWrite> file; int tries; };
+    std::map<std::filesystem::path, Failed> failed; // settings to be tried again
     std::thread thread;
     bool stop = false;
 };
@@ -28,20 +32,61 @@ Writer& writer() {
 
 void write(FileWrite& file) {
     file.ok = replace_file(file.path, file.bytes.data(), file.bytes.size(), &file.error);
-    if (!file.ok && file.settings) std::fprintf(stderr, "[settings] %s\n", file.error.c_str());
+}
+
+// With the lock held, after a settings file was written or not. A newer
+// version, waiting or failed, makes this one void.
+void settings_written(Writer& w, const std::shared_ptr<FileWrite>& file) {
+    const auto old = w.failed.find(file->path);
+    const int tries = old != w.failed.end() && old->second.file == file ? old->second.tries + 1 : 1;
+    if (file->ok) {
+        w.failed.erase(file->path);
+        return;
+    }
+    if (tries == 1) std::fprintf(stderr, "[settings] %s\n", file->error.c_str());
+    if (tries <= 10) w.failed[file->path] = {file, tries};
+    else w.failed.erase(file->path);                // it does not pass: what is in the file counts again
+}
+
+// Once a second, and at the end.
+void try_failed(Writer& w, std::unique_lock<std::mutex>& lock) {
+    std::vector<std::shared_ptr<FileWrite>> again;
+    for (const auto& [path, failed] : w.failed) again.push_back(failed.file);
+    for (const auto& file : again) {
+        const auto now = w.failed.find(file->path);
+        if (now == w.failed.end() || now->second.file != file) continue;
+        w.queue.push_front(file);                   // whoever waits for the files waits for this too
+        lock.unlock();
+        write(*file);
+        lock.lock();
+        w.queue.pop_front();
+        settings_written(w, file);
+        if (w.queue.empty()) w.idle.notify_all();
+    }
 }
 
 void run(Writer& w) {
     std::unique_lock lock(w.mutex);
     for (;;) {
-        w.work.wait(lock, [&] { return w.stop || !w.queue.empty(); });
-        if (w.queue.empty()) return;                // stopped, and nothing is left
+        const auto wanted = [&] { return w.stop || !w.queue.empty(); };
+        if (w.failed.empty()) {
+            w.work.wait(lock, wanted);
+        } else if (!w.work.wait_for(lock, std::chrono::seconds(1), wanted)) {
+            try_failed(w, lock);
+            continue;
+        }
+        if (w.queue.empty()) {                      // stopped, and nothing is left
+            try_failed(w, lock);
+            w.failed.clear();
+            return;
+        }
         const auto file = w.queue.front();
         lock.unlock();
         write(*file);
         lock.lock();
         w.queue.pop_front();
         file->done = true;
+        if (file->settings) settings_written(w, file);
         if (w.queue.empty()) w.idle.notify_all();
     }
 }
@@ -56,9 +101,12 @@ void finish() {
     if (w.thread.joinable()) w.thread.join();
     std::lock_guard lock(w.mutex);
     for (; !w.queue.empty(); w.queue.pop_front()) { // given after the thread's last look
-        write(*w.queue.front());
-        w.queue.front()->done = true;
+        const auto file = w.queue.front();
+        write(*file);
+        file->done = true;
+        if (file->settings) settings_written(w, file);
     }
+    w.failed.clear();
     w.idle.notify_all();
     w.stop = false;                                 // the next game in this program starts it again
 }
@@ -71,6 +119,7 @@ void add(Writer& w, std::unique_lock<std::mutex>& lock, const std::shared_ptr<Fi
         } catch (const std::system_error&) {        // no thread to be had: here and now
             lock.unlock();
             write(*file);
+            if (!file->ok && file->settings) std::fprintf(stderr, "[settings] %s\n", file->error.c_str());
             file->done = true;
             return;
         }
@@ -110,6 +159,8 @@ std::optional<std::string> waiting_text(const std::filesystem::path& path) {
     std::lock_guard lock(w.mutex);
     for (auto it = w.queue.rbegin(); it != w.queue.rend(); ++it)
         if ((*it)->path == path) return std::string((*it)->bytes.begin(), (*it)->bytes.end());
+    if (const auto it = w.failed.find(path); it != w.failed.end())
+        return std::string(it->second.file->bytes.begin(), it->second.file->bytes.end());
     return std::nullopt;
 }
 
@@ -117,6 +168,13 @@ void wait_for_files() {
     Writer& w = writer();
     std::unique_lock lock(w.mutex);
     w.idle.wait(lock, [&] { return w.queue.empty(); });
+}
+
+bool settings_arrived(const std::filesystem::path& path) {
+    Writer& w = writer();
+    std::unique_lock lock(w.mutex);
+    w.idle.wait(lock, [&] { return w.queue.empty(); });
+    return w.failed.erase(path) == 0;
 }
 
 }  // namespace gba

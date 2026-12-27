@@ -29,12 +29,19 @@ using FileWriteRef = std::shared_ptr<const FileWrite>;
 FileWriteRef write_file_later(std::filesystem::path path, std::vector<std::uint8_t> bytes);
 
 // A settings file: of several versions that wait, only the last is written. A
-// failure goes to stderr. What waits is read with waiting_text, because the
-// next change starts from it.
+// failure goes to stderr, and for ten seconds it is tried again once a second;
+// a program that ends tries once more. What waits, for its turn or to be tried
+// again, is read with waiting_text, because the next change starts from it.
 void write_settings_later(const std::filesystem::path& path, const std::string& text);
 std::optional<std::string> waiting_text(const std::filesystem::path& path);
 
-// Until everything given so far is on the disk, or has failed.
+// Until everything given so far is on the disk, or has failed. Settings that
+// have failed are tried again later, without holding this up.
 void wait_for_files();
+
+// Waits, and answers whether the newest settings given for this file are in it.
+// If not they are given up, for a caller that tells the player and goes on
+// from what the file holds.
+bool settings_arrived(const std::filesystem::path& path);
 
 }  // namespace gba

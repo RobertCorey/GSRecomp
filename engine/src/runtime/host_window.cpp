@@ -2416,11 +2416,8 @@ void HostWindow::load_input_config(const char* dir) {
         // Seed missing shared files from this game's existing bindings. Once
         // present, they take precedence on subsequent launches of either game.
         const auto missing = [](const std::string& path) {
-            if (std::FILE* file = std::fopen(path.c_str(), "rb")) {
-                std::fclose(file);
-                return false;
-            }
-            return true;
+            std::error_code ec;             // there but not readable is not missing
+            return !std::filesystem::exists(path, ec) && !ec;
         };
         if (missing(b->controls_dir + "/keybinds.ini") &&
             !write_keybinds_ini(b->controls_dir, b->bind_sc, b->pad_bind, b->pad_bind_alt))

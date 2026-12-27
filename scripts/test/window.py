@@ -495,6 +495,38 @@ def choose_view(p, h, n, was):
     h.key("F1", after=0.8)
 
 
+def paused_save(p):
+    """The save cannot be written and the player pauses: it is tried again meanwhile, and is on the disk before the game goes on."""
+    path, wrong = p.dir + "/game.sav", []
+    h = p.start()
+    tried = lambda: h.log().count("could not replace")      # noqa: E731
+    time.sleep(1.5)                                         # what loading the savestate had to write
+    if os.path.exists(path):
+        os.remove(path)
+    os.makedirs(path + "/in the way")
+    for k in ("RETURN", "X"):                               # Save, the first empty file
+        h.key(k, after=1.2)
+    h.key("X", after=4)
+    if not h.until(tried, 5):
+        return ["it does not say that it cannot save, so this shows nothing"]
+    h.key("P", mods=("SHIFT",), after=0.5)
+    c, n = h.cycles(), tried()
+    if not h.until(lambda: tried() >= n + 2, 6):
+        wrong.append("a save that failed is not tried again while the game is paused")
+    shutil.rmtree(path)
+    if not h.until(lambda: os.path.isfile(path), 4):
+        wrong.append("the save can be written again, but is not while the game is paused")
+    if h.cycles() != c:
+        wrong.append("the game is not paused, so this shows nothing")
+    time.sleep(0.5)
+    if os.path.exists(path + ".tmp"):
+        wrong.append("the recovery copy stays after the save is written")
+    h.key("P", mods=("SHIFT",), after=0.5)
+    if h.cycles() == c:
+        wrong.append("the game does not go on")
+    return wrong
+
+
 def views(p):
     h, wrong, was, shapes = p.start(), [], 0, []
     for n in (1, 2, 0, 2, 1, 0):
@@ -933,7 +965,7 @@ def launcher(app, which):
     return dict(name=f"{which} launcher", ok=not wrong, detail="\n".join(wrong))
 
 
-CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, views, menu, settings, save_editor, music_mod, pauses, quitting, steady)
+CHECKS = (early_load, keyboard, controller, two_controllers, changed_keys, odd_keys, changed_buttons, full_screen, sizes, next_start, slow_disk, paused_save, views, menu, settings, save_editor, music_mod, pauses, quitting, steady)
 
 
 def one(case):

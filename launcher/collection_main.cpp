@@ -36,6 +36,7 @@
 #include "../shared_game/custom_battle_option.h"
 #include "../The Lost Age/src/tla_green_cape.h"
 #include "../engine/src/runtime/soft_reset.h"
+#include "../engine/src/gba/file_writer.h"
 #ifdef __ANDROID__
 #include "android_host.h"
 #include "../engine/src/runtime/android_display.h"
@@ -1162,6 +1163,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         const auto options = options_file(1).string();
         gbarecomp::game_options_load(options);
         gbarecomp::game_option_set(tla_green_cape::kOption, enabled ? 1 : 0);
+        gba::settings_arrived(options);
         gbarecomp::game_options_load(options);
         green_cape = gbarecomp::game_option_get(tla_green_cape::kOption, 0) != 0;
         gbarecomp::game_options_load(options_file(0).string());
@@ -2335,6 +2337,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (ImGui::Checkbox(gsr_launcher::lt("Seamless mode"), &seamless_on) && preview.empty()) {
                     gbarecomp::game_options_load(options_file(0).string());
                     gbarecomp::game_option_set(gbarecomp::seamless::kOptionKey, seamless_on ? 1 : 0);
+                    // The other choices here change the same file.
+                    if (!gba::settings_arrived(options_file(0).string())) error = "Could not save this setting.";
                     if (seamless_on) {
                         const std::string warning = std::string(
                             gsr_launcher::lt("Build The Lost Age before you finish The Broken Seal: Seamless mode can only go on to The Lost Age when it is ready to play.")) +
@@ -2357,6 +2361,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (ImGui::Checkbox(gsr_launcher::lt("Choose Battle Mode opponents"), &custom_battle_on) && preview.empty()) {
                     gbarecomp::game_options_load(options_file(settings_game).string());
                     gbarecomp::game_option_set(gsr::custom_battle::kOptionKey, custom_battle_on ? 1 : 0);
+                    if (!gba::settings_arrived(options_file(settings_game).string())) error = "Could not save this setting.";
                     if (settings_game == 1) {
                         tla_custom_battle = custom_battle_on;
                         gbarecomp::game_options_load(options_file(0).string());

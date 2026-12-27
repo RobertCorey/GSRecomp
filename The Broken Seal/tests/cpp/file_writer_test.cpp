@@ -9,6 +9,7 @@
 #include <iterator>
 #include <random>
 #include <string>
+#include <thread>
 
 namespace fs = std::filesystem;
 namespace {
@@ -62,6 +63,35 @@ int main(int argc, char** argv) {
     gba::wait_for_files();
     check(refused->done && !refused->ok && !refused->error.empty(), "a failure is not told");
     check(after->ok && read(root / "after") == "y", "after a failure nothing more is written");
+
+    // Settings that cannot be written for a moment: a folder is in the way. Read back as waiting, written once it is gone.
+    const fs::path way = root / "blocked.ini";
+    fs::create_directories(way / "full");
+    gba::write_settings_later(way, "Volume=1\n");
+    gba::wait_for_files();
+    check(gba::waiting_text(way) == "Volume=1\n", "the next change would not start from settings that failed");
+    fs::remove_all(way);
+    for (int i = 0; i < 40 && gba::waiting_text(way); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    check(fs::is_regular_file(way) && read(way) == "Volume=1\n", "settings that failed are not tried again");
+    check(!fs::exists(root / "blocked.ini.tmp"), "the recovery copy stays after the file is written");
+
+    // A newer version makes the failed one void, and a caller can give it up.
+    const fs::path next = root / "next.ini";
+    fs::create_directories(next / "full");
+    gba::write_settings_later(next, "old\n");
+    gba::wait_for_files();
+    fs::remove_all(next);
+    gba::write_settings_later(next, "new\n");
+    check(gba::settings_arrived(next), "settings that arrived are called failed");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+    check(read(next) == "new\n", "settings that failed earlier replace newer ones");
+    fs::remove(next);
+    fs::create_directories(next / "full");
+    gba::write_settings_later(next, "given up\n");
+    check(!gba::settings_arrived(next), "a failure is called arrived");
+    fs::remove_all(next);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+    check(!fs::exists(next), "settings that were given up are written all the same");
 
     // A program that ends right after giving a file: this one once more.
     std::string again = "\"" + std::string(argv[0]) + "\" \"" + (root / "last").string() + "\"";

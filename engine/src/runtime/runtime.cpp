@@ -1603,18 +1603,21 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         g_save_write_failing.store(!all_ok);
         return true;
     };
-    // regular: from the loop, about once a second; does not wait for the disk.
-    // Otherwise it returns once everything saved is in the files, or false.
-    auto flush_save = [&](bool regular = false) -> bool {
+    // Playing, Paused: from the loop, about once a second; does not wait for
+    // the disk. While the game stands still its save memory does too, which
+    // does not mean that a save is complete (SaveKeeper::next).
+    // Whole: returns once everything saved is in the files, or false.
+    enum class Flush { Playing, Paused, Whole };
+    auto flush_save = [&](Flush how = Flush::Whole) -> bool {
         if (args.save_path.empty()) return true;
-        if (!save_arrived(!regular)) return true;
+        if (!save_arrived(how == Flush::Whole)) return true;
         const bool has_save =
             bus.save().sram_enabled() || bus.save().eeprom_enabled() ||
             bus.save().flash_enabled();
         const bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again);
         const bool extension = bus.save().extension_dirty() || saving.extension_again;
         if (!cartridge && !extension) return true;
-        SaveKeeper::Step step = save_keeper.next(save_image(), regular);
+        SaveKeeper::Step step = save_keeper.next(save_image(), how == Flush::Playing);
         // What the game writes from here on belongs to the next step.
         if (cartridge) {
             bus.save().clear_dirty();
@@ -1635,7 +1638,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 save_keeper.extension_done(step);
         }
         saving.step = std::move(step);
-        if (regular) return true;
+        if (how != Flush::Whole) return true;
         save_arrived(true);
         return !g_save_write_failing.load();
     };
@@ -4034,6 +4037,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     // Battery-save auto-flush debounce (see the loop body). ~1 s at 59.7 Hz.
     constexpr uint64_t kSaveFlushIntervalFrames = 60;
     uint64_t save_last_flush_frame = ppu.frame_count();
+    auto paused_save_time = std::chrono::steady_clock::now();
     if (cycle_input_replay && taken != replay_start_dispatch) {
         std::fprintf(stderr, "[gbarecomp:runtime] report replay checkpoint does not match input history\n");
         gbarecomp::overlay_loader_shutdown();
@@ -4051,6 +4055,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                g_requested_exit_code.load() < 0) {
             const auto pause_loop_start = std::chrono::steady_clock::now();
             pump_host_input();
+            // A save made just before the pause, or one that failed.
+            save_arrived(false);
+            if (unsaved() && pause_loop_start - paused_save_time >= std::chrono::seconds(1)) {
+                flush_save(Flush::Paused);
+                paused_save_time = pause_loop_start;
+            }
             load_pending_savestate();
             sync_resize_driven_view();
             if (view_redraw_pending) {
@@ -4237,7 +4247,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (unsaved()) {
             uint64_t fc_now = ppu.frame_count();
             if (fc_now - save_last_flush_frame >= kSaveFlushIntervalFrames) {
-                flush_save(true);
+                flush_save(Flush::Playing);
                 save_last_flush_frame = fc_now;
             }
         }

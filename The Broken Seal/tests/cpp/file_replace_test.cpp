@@ -163,6 +163,16 @@ void linked(const fs::path& path) {
     check(put(link, 'k') && fs::is_symlink(link), "a link does not stay a link");
     check(wrong(read(path), "k").empty(), "what a link leads to is not replaced");
     fs::remove(link);
+    // On a drive that is not connected, and to a file that is not there yet.
+    fs::create_symlink(path.parent_path() / "not connected" / "far.sav", link);
+    check(!put(link, 'm') && fs::is_symlink(link) && !fs::exists(path.parent_path() / "not connected"),
+          "a link to a folder that is not there is replaced, or the folder made up");
+    fs::remove(link);
+    fs::create_symlink("new.sav", link);
+    check(put(link, 'n') && fs::is_symlink(link) && wrong(read(path.parent_path() / "new.sav"), "n").empty(),
+          "a link to a file that is not there yet does not lead to one");
+    fs::remove(link);
+    fs::remove(path.parent_path() / "new.sav");
 }
 #endif
 
