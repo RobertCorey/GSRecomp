@@ -402,7 +402,9 @@ const char* build_label(const fs::path& game, int choice, bool built) {
     if (built) return "Ready to play";
     std::error_code ec;
     const auto engine = gsr_session::engine(game, choice);
-    return fs::exists(engine, ec) ||
+    // A download always contains the engine, so there it says nothing about an
+    // earlier build; in a developer tree only a build puts it there.
+    return (!gsr_collection::CollectionBuild::is_player(game) && fs::exists(engine, ec)) ||
         fs::exists(game / (choice ? "TLAGame.build.txt" : "GoldenSunGame.build.txt"), ec) ||
         fs::exists(game / (choice ? "TLAGame.release.txt" : "GoldenSunGame.release.txt"), ec) ||
         fs::exists(engine.parent_path() / "collection-build.txt", ec) ||
