@@ -10,7 +10,7 @@
 namespace gba {
 
 // Write `len` bytes to `path` through a sibling "<path>.tmp": the temp file
-// is written, put on the disk and closed (every step checked), then
+// is written and closed (every write and the final flush checked), then
 // renamed over `path` in one step. The destination is never deleted or
 // written in place, so on any failure it keeps its previous contents.
 // A temp file that failed to write is removed; a complete one whose rename
