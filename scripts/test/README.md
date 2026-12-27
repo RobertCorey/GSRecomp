@@ -72,7 +72,7 @@ runs has failed. `score` is something else: the measure of a round of bug huntin
 | Command | Where the games run | What it needs |
 |---|---|---|
 | `run.py linux game` | a Linux container | Docker |
-| `run.py android game` | an Android emulator, or a phone on a cable | `run.py android setup`, once: about 8 GB of Google's tools and the emulator |
+| `run.py android engine`, `game` | an Android emulator, or a phone on a cable | `run.py android setup`, once: about 8 GB of Google's tools and the emulator |
 | `run.py windows game` | Windows 11 in a virtual machine | a Mac with an Apple processor, Microsoft's free 90-day trial, `run.py windows setup`, once: about 30 GB |
 
 `run.py android doctor` and `run.py windows doctor` say what is missing. After setup nothing has to be clicked: each command starts
