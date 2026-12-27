@@ -2547,18 +2547,33 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     text.build_question : text.build_single_question, confirm_build);
                 ImGui::TextWrapped("%s", message.c_str());
                 ImGui::Spacing();
+                // A checkbox whose text wraps: an upright phone is narrower
+                // than these lines. A tap on the text counts, as usual.
+                const auto option = [](const char* label, bool* value) {
+                    ImGui::PushID(label);
+                    bool changed = ImGui::Checkbox("##option", value);
+                    ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+                    const float room = ImGui::GetContentRegionAvail().x;
+                    const float spare = ImGui::GetFrameHeight() - ImGui::CalcTextSize(label, nullptr, false, room).y;
+                    // Beside the middle of the box. After a frame, text starts one padding lower by itself.
+                    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(spare, 0.0f) / 2 - ImGui::GetStyle().FramePadding.y);
+                    ImGui::TextWrapped("%s", label);
+                    if (ImGui::IsItemClicked()) { *value = !*value; changed = true; }
+                    ImGui::PopID();
+                    return changed;
+                };
 #ifdef __APPLE__
                 // The limits below are Windows job objects / Linux cgroups; a
                 // Mac has neither.
 #elif !defined(__ANDROID__)
                 // The limits are Windows job objects / Linux cgroups; a phone
                 // has neither (the build would refuse to start).
-                ImGui::Checkbox(text.build_less_resources, &reduced_build);
+                option(text.build_less_resources, &reduced_build);
                 ImGui::TextWrapped("%s", text.build_resource_notice);
                 ImGui::Spacing();
 #else
                 // A phone setting, not a game one: kept the same for both games.
-                if (ImGui::Checkbox(text.build_all_cores, &preferences[confirm_build].all_cores_build) &&
+                if (option(text.build_all_cores, &preferences[confirm_build].all_cores_build) &&
                     preview.empty()) {
                     auto& other = preferences[1 - confirm_build];
                     other.all_cores_build = preferences[confirm_build].all_cores_build;
@@ -2570,7 +2585,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 ImGui::Spacing();
 #endif
                 // Asked on every build, ticked each time the window opens.
-                ImGui::Checkbox(text.build_play_after, &play_after_build);
+                option(text.build_play_after, &play_after_build);
                 ImGui::Spacing();
                 bool start_build = ImGui::Button(offer_both_builds ? text.build_both : text.build_start);
                 ImGui::SetItemDefaultFocus();
