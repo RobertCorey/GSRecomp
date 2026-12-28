@@ -50,13 +50,13 @@ bool extra_grant(unsigned owner, Read16 read, std::uint32_t grants = kGrants) {
 // Those cannot go to the second page, and the game never checks that it got room. Measured: Fusion Dragon, Mystery Woman, Vermin, Warrior
 // Bee and four heroes left 1664 bytes, and the battle menu's icons went to 0601FFFF, which is the start of video memory: every empty
 // tile on the screen showed them. As much as Fusion Dragon and four heroes leave in the game's own fight.
-inline constexpr unsigned kMenuRoom = 0x2000u, kConsoleBlocks = 0x200u;
-inline constexpr unsigned kFreeBlock = 0xFFu;            // in the map of 64-byte blocks: nobody's, else the owner
-template<class Read8>
-bool leaves_menu_room(Read8 read, std::uint32_t map) {
-    unsigned free = 0;
-    for (unsigned i = 0; i < kConsoleBlocks; ++i) free += read(map + i) == kFreeBlock;
-    return free * kBlock >= kMenuRoom;
+inline constexpr unsigned kMenuRoom = 0x2000u;
+template<class Read16>
+bool leaves_menu_room(Read16 read, std::uint32_t grants = kGrants) {
+    unsigned used = 0;
+    for (unsigned owner = 0; owner < kOwners; ++owner)
+        if (live_grant(owner, read, grants) && !extra_grant(owner, read, grants)) used += rounded(read(grants + owner * 4u));
+    return used + kMenuRoom <= kPageStart;
 }
 
 template<class Read16>

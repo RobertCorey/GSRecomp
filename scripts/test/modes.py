@@ -477,6 +477,34 @@ def custom_battle_crowded(view, mark, G):
         return wrong + g.complaints()
 
 
+def custom_battle_story_boss(view, mark, G):
+    """Custom Battle in The Lost Age against Agatio as he is met first: in the story no blow brings him below 1 HP, because the story ends that
+    fight. Here he has to fall like anybody else."""
+    with G(view, options={"CustomBattle": 1}) as g:
+        to_receptionist(g)
+        g.poke([(0x02000021, b"\1")] + [(g.UNITS + 332 * i + o, struct.pack("<H", 3000)) for i in g.members() for o in (0x10, 0x34, 0x38)])
+        for k in "AAAA":
+            g.tap(k, 90, 6)
+        g.tap("R", 30)                                      # the bosses, the 31st of them
+        for _ in range(5):
+            g.tap("RB", 12)
+        for k in "ARAAAA":
+            if "opponents chosen" in g.log():
+                break
+            g.tap(k, 90, 6)
+        into_the_circle(g)
+        g.run(400)
+        if not g.battle() or g.read(g.u32(g.FOES), 6) != b"Agatio" or g.u16(g.u32(g.FOES) + 0x14A) != 0x6E:
+            g.shot("custom-battle-story-boss")
+            return ["the fight with Agatio does not come"]
+        g.poke([(g.u32(g.FOES) + o, struct.pack("<H", 1)) for o in (0x10, 0x34, 0x38)])
+        mark("fight", g)
+        if g.fight(6000) is None:
+            return [f"Agatio does not fall: {g.foes()}"]
+        g.run(300)
+        return ([] if g.room() == HALL[g.which] else [f"after the fight the party is in room {g.room()}"]) + g.complaints()
+
+
 def long_fight(g):
     """The fight they are in, made long: everybody can take many blows, and the party has taken half of them, so that something can be
     healed. The game counts the numbers it fights with from these."""
@@ -791,6 +819,6 @@ def cases(which):
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded, modes_and_seamless)
-             + ((challenge_finals,) if which == "tbs" else ())] + \
+             + ((challenge_finals,) if which == "tbs" else (custom_battle_story_boss,))] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
           lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, encounters, autosave, enemy_hp_bar)]

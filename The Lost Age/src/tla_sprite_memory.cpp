@@ -223,9 +223,12 @@ int tla_sprite_memory_branch(std::uint32_t pc, std::uint32_t original,
     // sprites tell the renderers their page (measured: the party
     // and King Scorpion granted 0x8000..0xBFFF, drawn from the console's).
     const bool field = b->read16(kMapNumber) > 1u && b->read32(kTlaBattleSlot) == 0u;
+    const bool reused = b->read16(entry) == bytes && b->read16(entry + 2u) == g_cpu.R[5];
+    const auto with_this = [&](std::uint32_t at) -> unsigned {  // the grants, with the one that is about to be written down
+        return at == entry ? bytes : at == entry + 2u ? g_cpu.R[5] : b->read16(at);
+    };
     if (caller == kBuilderReturn && crowded_fight(*b) &&
-        (original || (!(b->read16(entry) == bytes && b->read16(entry + 2u) == g_cpu.R[5]) &&
-                      !sprites::leaves_menu_room([b](std::uint32_t at) { return b->read8(at); }, kBlockMap)))) {
+        (original || (!reused && !sprites::leaves_menu_room(with_this, kOwnerTable)))) {
         std::uint32_t used = 0;
         const std::int32_t at = page_first_fit(*b, owner, bytes, &used);
         if (at < 0) {
@@ -235,7 +238,7 @@ int tla_sprite_memory_branch(std::uint32_t pc, std::uint32_t original,
         // The blocks the console's first fit has just taken.
         if (!original)
             for (unsigned i = 0; i < kBlocks; ++i)
-                if (b->read8(kBlockMap + i) == owner) b->write8(kBlockMap + i, sprites::kFreeBlock);
+                if (b->read8(kBlockMap + i) == owner) b->write8(kBlockMap + i, 0xFFu);
         b->set_obj_extra(true);
         g_cpu.R[5] = static_cast<std::uint32_t>(at);
         *out_decision = 0u;

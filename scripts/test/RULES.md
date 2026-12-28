@@ -161,7 +161,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Custom Battle
 - Label: beta
 - Rule: The chosen enemies and arena come, the fight ends, and the party and the save are afterwards as they were.
-- Shown by: `nothing yet`, `game: beta custom battle`, `game: beta custom battle crowded`, `game: custom battle link *`
+- Shown by: `nothing yet`, `game: beta custom battle`, `game: beta custom battle crowded`, `tla game: beta custom battle story boss`, `game: custom battle link *`
 
 ### Hard Mode
 - Label: beta

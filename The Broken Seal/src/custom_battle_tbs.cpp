@@ -329,7 +329,6 @@ void on_entry(std::uint32_t pc) {
         // grant that leaves no room for the menus; native free/reset still
         // owns the grant's lifetime, also after loading a saved battle.
         std::uint32_t result = 0;
-        const std::uint32_t blocks = gs::ram(0x03001810u);
         const bool reused = sprites::live_grant(owner, bus_read_u16, gs::ram(0x03001B10u)) &&
                             bus_read_u16(gs::ram(0x03001B10u) + owner * 4u) == bytes;
         g_in_sprite_allocate = true;
@@ -338,12 +337,16 @@ void on_entry(std::uint32_t pc) {
         if (!returned) return;
         const std::uint32_t entry = gs::ram(0x03001B10u) + owner * 4u;
         const bool granted = sprites::live_grant(owner, bus_read_u16, gs::ram(0x03001B10u));
-        if (!granted || (!reused && custom_fight() && !sprites::leaves_menu_room(bus_read_u8, blocks))) {
+        if (!granted || (!reused && custom_fight() && !sprites::leaves_menu_room(bus_read_u16, gs::ram(0x03001B10u)))) {
             const int offset = sprites::first_fit(owner, bytes, bus_read_u16, gs::ram(0x03001B10u));
             if (offset >= 0) {
-                if (granted)
-                    for (unsigned i = 0; i < sprites::kConsoleBlocks; ++i)
-                        if (bus_read_u8(blocks + i) == owner) bus_write_u8(blocks + i, sprites::kFreeBlock);
+                if (granted) {  // asking for another size, here none, gives the console's blocks back
+                    g_in_sprite_allocate = true;
+                    std::uint32_t none = 0;
+                    const bool freed = gbarecomp::guest_call(pc | 1u, owner, 0, 0, 0, &none);
+                    g_in_sprite_allocate = false;
+                    if (!freed) return;
+                }
                 if (auto* bus = gbarecomp::active_bus()) bus->set_obj_extra(true);
                 bus_write_u16(entry, std::uint16_t(bytes));
                 bus_write_u16(entry + 2u, std::uint16_t(offset));
