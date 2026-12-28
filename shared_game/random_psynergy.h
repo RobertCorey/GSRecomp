@@ -591,7 +591,10 @@ inline Plan make_plan(const Game& g, std::uint32_t seed, const gsr::challenge::C
         const int level = pool_level(g, id);
         if (!can.empty() && level > 0) {
             const unsigned hero = can[heal.below(static_cast<unsigned>(can.size()))];
-            if (hero < static_cast<unsigned>(g.heroes)) plan.grants[hero].push_back({level, id});
+            // Ply also opens a puzzle: whoever holds it already has their heal.
+            if (hero < static_cast<unsigned>(g.heroes) &&
+                std::none_of(plan.grants[hero].begin(), plan.grants[hero].end(), [&](const Grant& o) { return o.id == id; }))
+                plan.grants[hero].push_back({level, id});
         }
     }
 
@@ -691,6 +694,27 @@ inline bool rebuild(const Game& g, gba::GbaBus& b, unsigned id) {
     }
     const int level = b.read8(record + kLevel);
     std::size_t room = kSlots > out.size() + items.size() ? kSlots - out.size() - items.size() : 0;
+    // By class, a line whose tiers replace each other's spells (the Trainer's
+    // Whip) can teach more than there is room for. What was learned first
+    // makes room then, never the hero's own puzzle Psynergy.
+    if (!leader_keys) {
+        const auto& own = plan_for(g, c, challenge).grants[id];
+        const auto takes_room = [&](const Grant& grant) {
+            return grant.level <= level && !has(out, grant.id) && !has(items, grant.id);
+        };
+        std::vector<std::uint16_t> learned;
+        for (const Grant& grant : grants)
+            if (takes_room(grant) && std::find(learned.begin(), learned.end(), grant.id) == learned.end())
+                learned.push_back(grant.id);
+        std::size_t over = learned.size() > room ? learned.size() - room : 0;
+        grants.erase(std::remove_if(grants.begin(), grants.end(), [&](const Grant& grant) {
+            if (over == 0 || !takes_room(grant) ||
+                std::any_of(own.begin(), own.end(), [&](const Grant& o) { return o.id == grant.id; }))
+                return false;
+            --over;
+            return true;
+        }), grants.end());
+    }
     for (const Grant& grant : grants) {
         if (grant.level > level || has(out, grant.id)) continue;
         const auto item = std::find(items.begin(), items.end(), grant.id);

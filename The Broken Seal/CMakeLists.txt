@@ -1177,6 +1177,13 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
         add_subdirectory("${GBARECOMP_ROOT}" gbarecomp_build EXCLUDE_FROM_ALL)
     endif()
 
+    # Random Psynergy and Random Djinn over many seeds, with the game's memory
+    # but no game: needs a player's ROM, scripts/test/modes.py runs it.
+    add_executable(gsr_mode_plans_test EXCLUDE_FROM_ALL tests/cpp/mode_plans_test.cpp
+        "${GBARECOMP_ROOT}/tools/bios_smoke/dispatch_stub.cpp")
+    target_include_directories(gsr_mode_plans_test PRIVATE "${GSR_LAUNCHER_DIR}/../shared_game")
+    target_link_gbarecomp_runtime_stack(gsr_mode_plans_test)
+
     # The player builder (player_builder/): translates the player's ROM
     # with gba_recompile and compiles the game code with the bundled GCC.
     set(GSR_BUILDER_SOURCES
