@@ -815,9 +815,15 @@ def cost(g, spell):
     return g.u8(table + size * spell + 9)
 
 
-def options_of(g):
-    with open(g.dir + "/game_options.ini") as f:
-        return {k: int(v) for k, _, v in (line.strip().partition("=") for line in f) if v.lstrip("-").isdigit()}
+def options_of(g, **want):
+    """The options file, which the program writes beside the game: as soon as it says what is wanted, or as it is after five seconds."""
+    end = time.time() + 5
+    while True:
+        with open(g.dir + "/game_options.ini") as f:
+            now = {k: int(v) for k, _, v in (line.strip().partition("=") for line in f) if v.lstrip("-").isdigit()}
+        if all(now.get(k) == v for k, v in want.items()) or time.time() > end:
+            return now
+        time.sleep(0.02)
 
 
 # Everything that works in the field, by the games' numbers.
@@ -1017,7 +1023,7 @@ def psynergy_ring(view, mark, G):
                 wrong.append(f"after Psynergy {spell} the hero does not get to walk")
             g.run(30)
             want = [n - (cost(g, spell) if i == caster else 0) for i, n in enumerate(before)]
-            if pp() != want or options_of(g).get("PsynergyLastCast") != spell:
+            if pp() != want or options_of(g, PsynergyLastCast=spell).get("PsynergyLastCast") != spell:
                 wrong.append(f"Psynergy {spell}: PP {before} become {pp()}, not {want}; the last cast is {options_of(g).get('PsynergyLastCast')}")
         spot, start = g.hero(), g.dir + "/start.st"
         g.store(start)
@@ -1053,7 +1059,7 @@ def psynergy_ring(view, mark, G):
         press("PsynergyL2")
         g.tap("L", 12)
         press("PsynergyR2")
-        if shortcuts()[1] & 1023 != 141 or [options_of(g).get("PsynergyShortcut" + b) for b in ("L2", "R2")] != [141, MOVE]:
+        if shortcuts()[1] & 1023 != 141 or [options_of(g, PsynergyShortcutL2=141, PsynergyShortcutR2=MOVE).get("PsynergyShortcut" + b) for b in ("L2", "R2")] != [141, MOVE]:
             wrong.append(f"R, L2 and R2 were given 141, 141 and {MOVE}: {shortcuts()}, {options_of(g)}")
         casts(lambda: g.run(4, "A"), MOVE, 0)
         for key, spell in (("PsynergyL2", 141), ("PsynergyR2", MOVE)):
