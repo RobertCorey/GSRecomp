@@ -183,6 +183,17 @@ inline std::string title(const Counts& c) {
         gbarecomp::ui_text(c.chests_only ? "Chests" : "Treasures"), c.total_done, c.total);
 }
 
+// Treasure i's line under its place.
+inline std::string row_text(const Game& g, std::size_t i, bool contents) {
+    const auto& t = all[i];
+    auto line = tracker_text::format("%s %s", is_taken(i) ? "x" : "-", container(g, t.sub));
+    if (!contents) return line;
+    const unsigned value = rewards[i].load(std::memory_order_relaxed);
+    const unsigned reward = value ? value : t.reward;
+    return line + ": " + ((reward & kCoins) ? tracker_text::coins(reward & ~kCoins)
+                                            : std::string(tracker_text::reward_name(reward, is_summon(t.sub))));
+}
+
 // The two switches, then every place in a list scrolled on its own.
 inline void draw_contents(const Game& g, const Counts& c) {
     const std::size_t count_all = all.size(), places = g.places.size();
@@ -205,16 +216,8 @@ inline void draw_contents(const Game& g, const Counts& c) {
         if (!open[p]) continue;
         ImGui::Indent();
         for (std::size_t k = first; k < i; ++k) {
-            const auto& t = all[k];
-            if (c.chests_only && !is_chest(t.sub)) continue;
-            const bool got = is_taken(k);
-            if (c.contents) {
-                const unsigned value = rewards[k].load(std::memory_order_relaxed);
-                const unsigned reward = value ? value : t.reward;
-                const auto label = (reward & kCoins) ? tracker_text::coins(reward & ~kCoins)
-                                                   : tracker_text::reward_name(reward, is_summon(t.sub));
-                ImGui::TextColored(got ? dim : text, "%s %s: %s", got ? "x" : "-", container(g, t.sub), label.c_str());
-            } else ImGui::TextColored(got ? dim : text, "%s %s", got ? "x" : "-", container(g, t.sub));
+            if (c.chests_only && !is_chest(all[k].sub)) continue;
+            ImGui::TextColored(is_taken(k) ? dim : text, "%s", row_text(g, k, c.contents).c_str());
         }
         ImGui::Unindent();
     }

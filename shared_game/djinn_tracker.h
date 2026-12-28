@@ -13,13 +13,15 @@
 // Measured, both ROMs verified:
 //   Ownership: party record + 0xF8, four u32 (Venus, Mercury, Mars,
 //   Jupiter), bit i = the element's Djinni i; the Djinn screen's counts at
-//   +0x118 agree. A Djinni is owned when any record holds it.
+//   +0x118 agree. A Djinni is owned when somebody who has joined (flags 0..7)
+//   holds it, or anybody once its place's flag (0x30 + element * 20 + i) is set.
 //   Pictures: field sprite record (+0 width, +1 height, +0xA frame codec,
 //   +0xC frame pointer table), frame 0 (facing front), 32x32, codec 3: the
 //   unpacker of The Broken Seal's 0800A97C, then its 08009BB8 colour stream,
 //   colours from the OBJ palette. The art is read from the player's ROM in
 //   memory at run time; nothing is stored.
 #pragma once
+#include "flag_bank.h"
 #include "game_options.h"
 #include "host_config_ui.h"
 #include "tracker_text.h"
@@ -68,6 +70,7 @@ struct Game {
 constexpr std::uint32_t kRecordStride = 0x14Cu;
 constexpr std::uint32_t kOwnedOffset = 0xF8u;
 constexpr std::uint32_t kSpriteRecordSize = 20u;
+constexpr unsigned kDjinnFlags = 0x30u;
 constexpr unsigned kLastColour = 0xDFu;
 constexpr unsigned kRawCodec = 0u, kLzCodec = 3u;
 
@@ -167,10 +170,16 @@ inline void sample(const std::uint8_t* ewram, const std::uint8_t* rom, std::size
     }
     if (!ewram) return;
     for (int e = 0; e < kElements; ++e) {
-        std::uint32_t mask = 0;
+        std::uint32_t mask = 0, found = 0;
+        for (int i = 0; i < game->per_element; ++i)
+            found |= std::uint32_t(read_flag(ewram, kDjinnFlags + unsigned(e * 20 + i))) << i;
         for (int c = 0; c < game->party_count; ++c) {
             const std::uint8_t* p = ewram + game->party_records + c * kRecordStride + kOwnedOffset + e * 4;
-            mask |= p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
+            const std::uint32_t held = p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
+            // A new game of The Lost Age has Isaac's four ready with 18 Djinn,
+            // hours before they join. One who leaves for a while keeps what
+            // the party found.
+            mask |= read_flag(ewram, unsigned(c)) ? held : held & found;
         }
         owned[e].store(mask & ((1u << game->per_element) - 1u), std::memory_order_relaxed);
     }

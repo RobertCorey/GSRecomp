@@ -1,8 +1,9 @@
 """Every recorded checkpoint, as a save file, through the game's own title screen and Continue menu.
 
-Right: the room, the spot, the party (level, HP, PP), the coins and every story flag are the recording's; the hero then
-walks, the menu opens and closes, and the game reports no missing code and no picture it could not draw."""
+Right: the room, the spot, the party (level, HP, PP), the coins and every story flag are the recording's, and the
+trackers list them; the hero then walks, the menu opens and closes, and the game reports no missing code and no picture it could not draw."""
 import struct
+import trackers
 from game import Game, WORK
 from .checkpoints import checkpoints, memory, save_from
 
@@ -40,6 +41,7 @@ def one(name, row, base, view):
     off = [hex(0x300 + 8 * i + b) for i in range(0x160) for b in range(8) if (now[i] ^ then[i]) >> b & 1]
     if off:
         wrong.append(f"flags differ: {off[:8]}")
+    wrong += trackers.agree(g)
     w, h_, rgb = g.picture()
     if len(set(rgb[i:i + 3] for i in range(0, len(rgb), 3 * 97))) < 4:
         wrong.append("the picture is blank")

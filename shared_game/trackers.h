@@ -2,7 +2,9 @@
 // install and one per-frame sample for each runner, which passes its game's
 // tables (trackers_tbs.h; The Lost Age's src/tla_trackers.cpp).
 #pragma once
+#include "companion_bridge.h"
 #include "djinn_tracker.h"
+#include "game_report.h"
 #include "treasure_tracker.h"
 #include "tracker_text.h"
 #include <cstddef>
@@ -30,6 +32,45 @@ inline void draw_page() {
     treasure_tracker::draw_page();
     ImGui::EndChild();
 }
+
+// What both windows would show now, for a test (game_report.h), as JSON:
+// each Djinni of the list, and each treasure with its place.
+inline std::string report() {
+    using gbarecomp::companion::append_string;
+    if (!djinn_tracker::game || !treasure_tracker::game) return "null";
+    const auto& dg = *djinn_tracker::game;
+    const auto& tg = *treasure_tracker::game;
+    const auto found = djinn_tracker::found_now(dg);
+    std::string out = "{\"djinn_title\":";
+    append_string(out, djinn_tracker::title(dg, found));
+    out += ",\"djinn\":[";
+    for (std::size_t i = 0; i < found.shows.size(); ++i) {
+        const auto e = i / static_cast<std::size_t>(dg.per_element), n = i % static_cast<std::size_t>(dg.per_element);
+        out += tracker_text::format("%s{\"flag\":%u,\"shows\":%u,\"have\":%u,\"name\":", i ? "," : "", unsigned(0x30 + e * 20 + n),
+            unsigned(0x30 + found.shows[i] / dg.per_element * 20 + found.shows[i] % dg.per_element), (found.have[e] >> n) & 1u);
+        append_string(out, tracker_text::name(dg.djinn[static_cast<std::size_t>(found.shows[i])].name));
+        out += ",\"where\":";
+        append_string(out, tracker_text::route(dg.djinn[i].location));
+        out += '}';
+    }
+    const auto counts = treasure_tracker::counts_now(tg);
+    out += "],\"treasure_title\":";
+    append_string(out, treasure_tracker::title(counts));
+    out += tracker_text::format(",\"here\":%d,\"places\":[", counts.here);
+    for (std::size_t p = 0; p < tg.places.size(); ++p) {
+        if (p) out += ',';
+        append_string(out, tracker_text::name(tg.places[p]));
+    }
+    out += "],\"treasures\":[";
+    for (std::size_t i = 0; i < treasure_tracker::all.size(); ++i) {
+        const auto& t = treasure_tracker::all[i];
+        out += tracker_text::format("%s{\"place\":%u,\"flag\":%u,\"sub\":%u,\"reward\":%u,\"line\":", i ? "," : "", t.place, t.flag, t.sub,
+                                    treasure_tracker::rewards[i].load(std::memory_order_relaxed));
+        append_string(out, treasure_tracker::row_text(tg, i, true));
+        out += '}';
+    }
+    return out + "]}";
+}
 #endif
 
 // Once at startup, after anything else that installs extra ImGui drawing.
@@ -42,6 +83,7 @@ inline void install(const djinn_tracker::Game& djinn, const treasure_tracker::Ga
     djinn_tracker::install(djinn);
     treasure_tracker::install(treasure);
 #ifdef GBARECOMP_HAVE_IMGUI
+    gbarecomp::game_report = report;
 #if defined(__ANDROID__)
     gbarecomp::config_ui_set_trackers_page(draw_page);
 #else

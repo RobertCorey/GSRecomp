@@ -30,6 +30,8 @@
 extern "C" uint32_t g_runtime_break_pc;
 
 #include "cpu_state.h"
+#include "game_hotkeys.h"
+#include "game_report.h"
 #include "gba_audio.h"
 #include "gba_bus.h"
 #include "gba_io.h"
@@ -1115,6 +1117,36 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
         extract_uint(req, "\"arg\"", arg);
         if (!ctx.second_screen) { emit_error(out, "no second screen here"); return; }
         out = "{\"ok\":true,\"screen\":" + ctx.second_screen(kind, static_cast<int>(arg)) + '}';
+        return;
+    }
+    if (contains("\"game_report\"")) {
+        if (!game_report) { emit_error(out, "this game reports nothing"); return; }
+        out = "{\"ok\":true,\"report\":" + game_report() + '}';
+        return;
+    }
+    // A press of one of the game's own hotkeys (game_hotkeys.h), as the
+    // window's keyboard and controller give it; acts with the next frame.
+    if (contains("\"game_hotkey\"")) {
+        std::string name;
+        extract_string(req, "\"name\"", name);
+        for (const auto& key : game_hotkeys()) {
+            if (name != key.name) continue;
+            if (key.pressed) key.pressed();
+            if (key.held) { key.held(true); key.held(false); }
+            out = "{\"ok\":true}";
+            return;
+        }
+        emit_error(out, "no such hotkey");
+        return;
+    }
+    // The Infinite HP and Infinite PP cheats, whose setting is the window's.
+    if (contains("\"infinite\"")) {
+        uint64_t hp = 0, pp = 0;
+        extract_uint(req, "\"hp\"", hp);
+        extract_uint(req, "\"pp\"", pp);
+        runtime_set_infinite_hp(hp ? 1 : 0);
+        runtime_set_infinite_pp(pp ? 1 : 0);
+        out = "{\"ok\":true}";
         return;
     }
     if (contains("\"quit\"")) {

@@ -370,15 +370,44 @@ inline std::string buttons_for(gba::GbaBus& b, unsigned id) {
     return out;
 }
 
+// Does the room have a Psynergy event (type 5) for this field effect kind at
+// all? The games' searches walk the whole table on every call (85 records on
+// The Lost Age's world map), and only ever return a record with type 5 (word &
+// 0xF) whose ability, byte 1 of the word, has that kind.
+inline bool room_reacts_to(gba::GbaBus& b, std::uint32_t events, unsigned kind) {
+    for (std::uint32_t at = events;; at += 12u) {
+        const std::uint32_t event = b.read32(at);
+        if (event == 0xFFFFFFFFu) return false;
+        if ((event & 0xFu) == 5u &&
+            b.read8(ability((event >> 8) & 0xFFu) + game->kind_offset) == kind)
+            return true;
+    }
+}
+
+// The buttons pressed this frame, kept while the game's own routines are
+// asked: with many Psynergy known they can run into the next frame, whose
+// interrupt clears the press, and A would then do nothing at all.
+struct KeepPress {
+    gba::GbaBus& b;
+    std::uint32_t at, pressed;
+    explicit KeepPress(gba::GbaBus& bus)
+        : b(bus), at(game->auto_cast->pressed), pressed(bus.read32(at)) {}
+    ~KeepPress() { if (b.read32(at) != pressed) b.write32(at, pressed); }
+};
+
 // Auto Field Psynergy, from the poll's entry: the shortcut word for A, or 0
 // when A would talk, check or meet nothing that reacts. Room-wide events are
 // left out, so A never casts just for being in a room.
 inline std::uint32_t auto_word(gba::GbaBus& b, std::uint32_t field) {
     const AutoCast& a = *game->auto_cast;
     if (!(b.read16(a.a_mask) & b.read32(a.pressed))) return 0;
-    if (!b.read32(field + a.events) || a.a_acts()) return 0;
+    const std::uint32_t events = b.read32(field + a.events);
+    if (!events) return 0;
+    const KeepPress keep(b);
+    if (a.a_acts()) return 0;
     for (const unsigned id : castable(b)) {
         const unsigned kind = b.read8(ability(id) + game->kind_offset);
+        if (!room_reacts_to(b, events, kind)) continue;
         for (unsigned i = 0; i < a.category_count; ++i) {
             const std::uint32_t event = a.find(a.categories[i], kind);
             if (event && !(b.read32(event) & a.anywhere)) return word(b, id);
@@ -392,7 +421,8 @@ inline std::uint32_t auto_word(gba::GbaBus& b, std::uint32_t field) {
 // one Select sets in the poll), so the poll is answered "nothing pressed".
 inline bool a_only_opens_menu(gba::GbaBus& b) {
     const AutoCast& a = *game->auto_cast;
-    const std::uint32_t pressed = b.read32(a.pressed);
+    const KeepPress keep(b);
+    const std::uint32_t pressed = keep.pressed;
     return (b.read16(a.a_mask) & pressed) && !(b.read16(a.menu_mask) & pressed) &&
            !a.a_acts();
 }

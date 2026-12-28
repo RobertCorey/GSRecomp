@@ -144,22 +144,24 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Walking speed and encounters
 - Label: beta
 - Rule: Walking faster leads to the same places and through no wall. Fewer fights are the same fights.
-- Shown by: `nothing yet`, `game: option walking speed`
+- Shown by: `nothing yet`, `game: option walking speed`, `game: option encounter rate`
 
 ### Better Psynergy
 - Label: beta
 - Rule: A shortcut does what choosing the Psynergy in the menu does, at the same cost.
-- Shown by: `nothing yet`, `game: option better psynergy`, `game: option retreat travel`, `game: reveal circle * x2`
+- Shown by: `nothing yet`, `game: option better psynergy`, `game: option auto psynergy`, `game: option psynergy ring`, `game: option retreat travel`,
+  `game: reveal circle * x2`
 
 ### Trackers and HP bars
 - Label: beta
 - Rule: They only show: what they say agrees with the game's memory, and nothing in it changes.
-- Shown by: `nothing yet`, `game: option enemy hp bar`
+- Shown by: `nothing yet`, `game: option tracker lists`, `game: beta randomizer treasure * x4`, `game: beta randomizer gifts`,
+  `game: beta randomizer djinn * x3`, `tbs full: saves: * x600`, `game: option enemy hp bar`
 
 ### Cheats and save editor
 - Label: beta
 - Rule: They change what they name and nothing else, and off is off.
-- Shown by: `nothing yet`, `game: option rewards`, `window: save editor`
+- Shown by: `nothing yet`, `game: option rewards`, `game: option infinite`, `game: option drop chance`, `game: option debug rooms`, `window: save editor`
 
 ### Walk through walls
 - Label: beta

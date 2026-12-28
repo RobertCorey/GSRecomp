@@ -102,7 +102,7 @@ inline constexpr PlaceName place_names[] = {
     {0x5E, 43},
 };
 inline constexpr EntranceName entrance_names[] = {
-    {61, 4, 0x23},
+    {28, 5, 0xA}, {61, 4, 0x23},
 };
 inline constexpr Container containers[] = {
     {1, "Chest"},

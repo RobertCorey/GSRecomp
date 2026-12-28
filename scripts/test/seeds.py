@@ -9,6 +9,7 @@ import build
 import full
 import game
 import modes
+from trackers import SUMMONS, TABLET, agree, contents, lists, ticked
 
 building, made = threading.Lock(), set()
 
@@ -99,9 +100,11 @@ def empty(g):
 
 
 def treasures(g, rom):
-    """The treasures of the room: [(flag, presses for the game's own way to open it: writes)], mimics apart."""
-    field, room, out, mimics = g.u32(g.FIELD), g.room(), {}, {}
+    """The treasures of the room: [(flag, presses for the game's own way to open it: writes)], mimics apart, and which of them really
+    are there: rooms share their lists, and a few in the lists are nowhere."""
+    field, room, out, mimics, there = g.u32(g.FIELD), g.room(), {}, {}, set()
     if g.which == "tbs":                                    # a trigger that is examined, with an item or coins
+        cells = g.read(0x02010000, 0x10000)[2::4]           # what each cell of the map answers to
         for i in range(200):
             kind, subject, flag, value = struct.unpack("<IhhI", g.read(g.u32(field + 0x10) + 12 * i, 12))
             if kind == 0xFFFFFFFF:
@@ -109,7 +112,9 @@ def treasures(g, rom):
             if kind & 15 == 3 and value >> 20 in (1, 2) and flag != -1 and flag & 0xFFF not in out:
                 out[flag & 0xFFF] = [(field + 0x17A, struct.pack("<H", subject & 0xFF))] + \
                     ([(g.u32(field + g.HERO) + 6, struct.pack("<H", kind & 0xF000))] if kind & 0x400 else [])      # only from this side
-        return out, mimics
+                if subject & 0xFF in cells:
+                    there.add(flag & 0xFFF)
+        return out, mimics, there
     at, h = 0x000F2204, lambda a: struct.unpack_from("<h", rom, a)[0]
     while h(at):
         here, flag = h(at) & 0x3FFF, h(at + 2)
@@ -118,11 +123,13 @@ def treasures(g, rom):
             if here:
                 actor = g.u32(field + 0x14 + 4 * (64 + row))
                 sprite = g.u32(actor + 0x50) if actor else 0
+                if actor:
+                    there.add(h(at + 4) & 0xFFF)
                 buried = [(sprite + 5, (0x3F, 0))] if sprite >> 24 in (2, 3) else []      # as Scoop leaves it
                 (mimics if h(at) & 0xFFFF == 0x81 else out)[h(at + 4) & 0xFFF] = \
                     [(field + 0x160, struct.pack("<H", 0x4000 | 64 + row))] + buried
             at, row = at + 8, row + 1
-    return out, mimics
+    return out, mimics, there
 
 
 PARTS = 4                                                   # of the game's rooms, each opened with another seed
@@ -132,6 +139,8 @@ ENTERS_NOT = {"tbs": {139}, "tla": {311}}                   # rooms that send on
 LATER = {"tbs": {(8, 1, (0x87A,)): {0x8AD, 0x8AE}, (8, 19, ()): {0xF9E}, (136, 1, (0x950,)): {0x8BD}, (61, 3, (0x895,)): {0xF6A},
                  (111, 1, ()): {0xF93}, (111, 5, ()): {0xF94}}, "tla": {}}
 HOLDS = {"tbs": (58, 63, 47, 47), "tla": (76, 51, 60, 79)}          # how many treasures each part opens
+# In a room that several places share, the door by which one is in the place of this treasure.
+DOORS = {"tbs": {0xF28: 5, 0xF69: 4, **{f: 2 for f in range(0xF8C, 0xF92)}}, "tla": {0xF12: 7, 0xF92: 5}}
 MIMICS = {0xE70 + i: hp for i, hp in enumerate((0, 431, 536, 676, 707, 879, 907, 936, 1008))}       # The Lost Age's, and their HP
 
 
@@ -149,9 +158,21 @@ def settle(g):
         g.tap("A", 30)
 
 
+# In the game's lists, but in no room: a jar with 2 coins in Vale, four spots in Lemuria's ground, a chest in Magma Rock.
+NOWHERE = {"tbs": {0xF44}, "tla": {0xFB6, 0xFB7, 0xFB8, 0xFBE, 0xFF3}}
+
+
+def differs(g, want):
+    """Does the Treasure Tracker list all the field's treasures, with these contents?"""
+    says = contents(lists(g))
+    return [f"the Treasure Tracker says {says.get(f)} for treasure {f:X}, which holds {want[f]}" for f in sorted(set(want) - NOWHERE[g.which])
+            if says.get(f) != want[f]][:4] + [f"the Treasure Tracker lists {f:X}, which is nowhere" for f in NOWHERE[g.which] & set(says)]
+
+
 def treasure(view, mark, G, part):
     """Goes to a quarter of the game's rooms, opens every treasure there as the game itself does, and compares what comes with what
-    the run says. The seed is the part's own. Then a file without a run must have the usual shops and prices again."""
+    the run says. The Treasure Tracker must list each with what came, tick that one and no other, and name the place one is in. The seed
+    is the part's own. Then a file without a run must have the usual shops, prices and list again."""
     with open(game.ROM[G.which], "rb") as f:
         rom = f.read()
     run, wrong = run_bytes(1000003 * (part + 1), bargains=part % 2), []
@@ -161,13 +182,13 @@ def treasure(view, mark, G, part):
         return [full.Skip(e)]
     mine = [r for i, r in enumerate(ROOMS[G.which]) if i % PARTS == part]
     visits = [(room, 0, (), None) for room in mine] + [(*k, v) for k, v in LATER[G.which].items() if k[0] in mine]
-    opened = set()
+    opened, exists = set(), set()
     with G(view) as g:
         modes.begin(g)
         g.keys("SE*4 .*60 B*4 .*60")
         g.poke([(modes.RUN, run)])
         g.run(10)
-        wrong += shops(g, want)
+        wrong += shops(g, want) + differs(g, want["field"])
         start, there = g.dir + "/start.st", g.dir + "/there.st"
         g.store(start)
         for room, entrance, story, late in visits:
@@ -180,13 +201,15 @@ def treasure(view, mark, G, part):
                 if room not in ENTERS_NOT[G.which]:
                     wrong.append(f"room {room} cannot be entered: the party is in room {g.room()}")
                 continue
-            here, mimics = treasures(g, rom)
+            tablets = {(t["flag"], t["sub"]) for t in lists(g)["treasures"]}
+            here, mimics, real = treasures(g, rom)
+            others = {} if late else {flag: writes for flag, writes in here.items() if flag not in want["field"] and flag in real}
             here = {flag: writes for flag, writes in here.items() if flag in (late or want["field"])}
             if late:
                 mimics = {}
                 if set(here) != late:
                     wrong.append(f"room {room} by entrance {entrance} has {sorted(here)}, not {sorted(late)}")
-            if not here and not mimics:
+            if not here and not mimics and not others:
                 continue
             settle(g)
             empty(g)
@@ -194,6 +217,7 @@ def treasure(view, mark, G, part):
             for flag, writes in here.items():
                 g.load(there)
                 g.run(2)
+                before = ticked(lists(g))
                 g.poke(writes)
                 g.run(30)
                 for _ in range(40):
@@ -206,7 +230,32 @@ def treasure(view, mark, G, part):
                     if not wrong:
                         g.shot(f"treasure-{G.which}-{part}")
                     wrong.append(f"seed {run.hex()}, room {room}, treasure {flag:X}: {kind} {value} by the run, but bags and coins hold {got}")
+                if flag in DOORS[G.which]:
+                    g.poke([(g.GO + 2, struct.pack("<H", DOORS[G.which][flag]))])
+                    g.run(5)
+                now = lists(g)
+                places = {now["places"][t["place"]] for t in now["treasures"] if t["flag"] == flag}
+                at = now["places"][now["here"]] if now["here"] >= 0 else None
+                if {f for f, _ in ticked(now) ^ before} != ({flag} if places else set()) or flag in real and places != {at}:
+                    wrong.append(f"room {room}, treasure {flag:X}: the Treasure Tracker changes {sorted(ticked(now) ^ before)}, has it under "
+                                 f"{sorted(places)}, and says one is in {at}")
                 opened.add(flag)
+                exists |= real & {flag}
+            for flag, writes in others.items():             # tablets, and what no run changes
+                g.load(there)
+                g.run(2)
+                before = ticked(lists(g))
+                g.poke(writes)
+                g.run(30)
+                for _ in range(40):
+                    if g.battle() or g.mode() == "free" and g.flag(flag):
+                        break
+                    g.tap("A", 20)
+                tick = ticked(lists(g)) ^ before
+                if not g.flag(flag) or tick != ({(flag, TABLET)} if (flag, TABLET) in tablets else set()):
+                    wrong.append(f"room {room}, {flag:X}: the Treasure Tracker changes {sorted(tick)}")
+                if (flag, TABLET) in tablets and not g.u8(SUMMONS + (flag >> 3)) >> (flag & 7) & 1:
+                    wrong.append(f"the tablet {flag:X} gives no summon of that number")
             for flag, writes in mimics.items():
                 g.load(there)
                 g.run(2)
@@ -225,18 +274,25 @@ def treasure(view, mark, G, part):
         g.load(start)
         g.poke([(modes.RUN, bytes(8))])
         g.run(10)
-        wrong += ["without a run, " + w for w in shops(g, usual)]
+        wrong += ["without a run, " + w for w in shops(g, usual) + differs(g, usual["field"])]
         if len(opened) != HOLDS[G.which][part]:
             wrong.append(f"{len(opened)} treasures were opened here, not {HOLDS[G.which][part]}")
+        if exists & NOWHERE[G.which]:
+            wrong.append(f"these treasures exist after all: {sorted(f'{f:X}' for f in exists & NOWHERE[G.which])}")
+        found[G.which][part] = exists
         seen[G.which][part] = opened
         if len(seen[G.which]) == PARTS and not wrong:
             left = set(want["field"]) - set().union(*seen[G.which].values())
             if left:
                 wrong.append(f"nobody opened {sorted(f'{f:X}' for f in left)}")
+            left = set().union(*seen[G.which].values()) - set().union(*found[G.which].values()) - NOWHERE[G.which] - {0xF5D}      # lies there as a person does
+            if left:
+                wrong.append(f"in no room, but in the Treasure Tracker's list: {sorted(f'{f:X}' for f in left)}")
         return wrong[:8] + g.complaints()
 
 
 seen = {"tbs": {}, "tla": {}}
+found = {"tbs": {}, "tla": {}}
 
 # The Djinn that stand in a room, by the flag of their place: room and actor. The others: MET.
 DJINN = {"tbs": {49: (36, 27), 50: (69, 18), 52: (23, 21), 53: (107, 14), 69: (55, 12), 70: (72, 22), 71: (83, 14), 73: (161, 26),
@@ -261,6 +317,7 @@ MET = {"tbs": {48: (2, 1, (), 2, 90, 8), 51: (2, 1, (), 2, 92, 8), 72: (2, 1, ()
                98: (45, 1, (0x8FF,), 0x1C014, 10, 10), 99: (170, 7, (0x927,), 0x1C314, 15, 15),     # for the mushroom, for the doll
                103: (236, 0, (0x9E7,), 0, 17, 17), 115: (27, 1, (), 0, 14, 14), 117: (63, 6, (0x91B, 0x91E), 2, 31, 12)}}
 STEPS = {"tbs": 0x02000478, "tla": 0x02000498}              # the way walked since the last fight
+PIERS = {"tbs": (), "tla": (55, 77, 78)}                    # given on arrival on the world map: Echo, and Piers's two
 FLINT, STATUE, ECHO, BREATH = 48, 68, 55, 115
 
 
@@ -383,18 +440,18 @@ def meet(g, start, flag, fought):
 def djinn(view, mark, G, part):
     """In a run with Djinn ticked, every Djinni gives one Djinni, never the same twice, and its place is empty then; without a run it gives
     its own. One that is fought has the same HP in both, what was changed in the ROM for it is put back, and a savestate from the middle of
-    the fight brings the change to a program just started. The last part meets those of MET, Echo, and Piers with his two. The usual game is tried in the first places only."""
+    the fight brings the change to a program just started. The Djinn Tracker shows each as it comes. The last part meets those of MET, Echo, and
+    Piers with his two."""
     wrong, given, foes, last = [], {}, [], part == DJINN_PARTS
     with G(view) as g:
         modes.begin(g)
         g.keys("SE*4 .*60 B*4 .*60")
         start = g.dir + "/start.st"
         places = sorted(MET[g.which]) if last else sorted(DJINN[g.which])[part::DJINN_PARTS]
-        for run, those in ((bytes(8), places if last else places[:3]), (run_bytes(4242 + part, djinn=1), places)):
+        for run, those in ((bytes(8), places), (run_bytes(4242 + part, djinn=1), places)):
             g.load(start) if given else None
             g.poke([(modes.RUN, run)])
-            if last:                                        # else the place that gives Flint or Echo gives what their own place does
-                bare(g, FLINT if g.which == "tbs" else ECHO)
+            bare(g, FLINT if g.which == "tbs" else ECHO)    # else the place that gives Flint or Echo gives what their own place does
             g.run(10)
             g.store(start)
             given = {}
@@ -408,6 +465,10 @@ def djinn(view, mark, G, part):
                     wrong.append(f"the Djinni of place {flag} gives {got}, its place is {'empty' if g.flag(flag) else 'not empty'}, the game is in {g.mode()}")
                 else:
                     given[flag], = got
+                    wrong += [f"after the Djinni of place {flag} " + w for w in agree(g, run)]
+                    row, = [d for d in lists(g)["djinn"] if d["flag"] == flag]
+                    if row["shows"] != given[flag]:
+                        wrong.append(f"the Djinn Tracker shows {row['shows']} at place {flag}, which gave {given[flag]}")
             for flags in ((ECHO,), (77, 78)) if last and g.which == "tla" else ():
                 got = sorted(arrive(g, start, *flags))
                 if len(got) != len(flags) or not all(map(g.flag, flags)):
@@ -437,12 +498,13 @@ def djinn(view, mark, G, part):
 # The Broken Seal's first and The Lost Age's last two may change with the seed; the others belong to the story and must not.
 GIFTS = {"tbs": [(7, "talk", 20, 180), (24, "talk", 18, 231), (64, "look", 30, 230), (161, "talk", 8, 234)],
          "tla": [(22, "look", 16, 198), (232, "look", 31, 460), (182, "talk", 31, 415), (240, "talk", 22, 400)]}
+TICKS = {"tbs": {7: 0x81B, 64: 0xF13}, "tla": {22: 0x84A}}     # their flags in the Treasure Tracker, which leaves out the story's
 SCENES = {"tbs": 0x9F1A8, "tla": 0xF17A8}                   # each room's scene, 8 bytes a room
 ASK = {"tbs": {"talk": 0x178, "look": 0x17A}, "tla": {"talk": 0x160, "look": 0x162}}
 
 
 def gifts(view, mark, G):
-    """Takes what people give, without a run and with three seeds: the usual item, then what the run says."""
+    """Takes what people give, without a run and with three seeds: the usual item, then what the run says; the Treasure Tracker too."""
     with open(game.ROM[G.which], "rb") as f:
         rom = f.read()
     wrong, changed = [], 0
@@ -474,6 +536,16 @@ def gifts(view, mark, G):
                     g.tap("A", 16)
                 item = want.get(struct.unpack_from("<H", rom, SCENES[G.which] + 8 * room)[0], {}).get(usual, usual)
                 changed += item != usual
+                for _ in range(150):                        # the flag may come only as the scene ends
+                    if g.mode() == "free":
+                        break
+                    g.tap("A", 30)
+                got, now = {}, lists(g)
+                for t in now["treasures"]:
+                    if t["line"].startswith("x "):
+                        got[t["flag"]] = t["reward"]
+                if got != ({TICKS[G.which][room]: item} if room in TICKS[G.which] else {}):
+                    wrong.append(f"run {run.hex()}, room {room}: after the gift of {item} the Treasure Tracker has {got} (flag: item)")
                 if bags(g) != {item: 1}:
                     wrong.append(f"run {run.hex()}, room {room}: item {item} was to come, the bags hold {bags(g)}")
         if not changed:

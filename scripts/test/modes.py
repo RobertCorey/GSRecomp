@@ -2,6 +2,7 @@
 name says. That a mode which is off changes nothing is shown by all other scenes, which play with everything off, and by `original`."""
 import struct
 
+import trackers
 from game import BATTLE, WORLD, Game, LostAge
 
 # Payload bytes the modes use in a save file, in both games: part of the work memory from 0x02000000 on.
@@ -336,6 +337,48 @@ def enemy_hp_bar(view, mark, G):
         return wrong + ["no HP bar"]
     wide, high = (max(d[i] for d in dots) - min(d[i] for d in dots) + 1 for i in (0, 1))
     return wrong + ([] if 30 <= wide <= 44 and 8 <= high <= 14 else [f"the pictures differ in {wide}x{high} dots, not in a bar of 40x12"])
+
+
+def tracker_lists(view, mark, G):
+    """The trackers at several points of a story: a new game, then more and more found by whoever is in the party, up to everything. Djinn
+    of people who have not joined yet do not count (The Lost Age has Isaac's four ready from the start), those of one who leaves for
+    a while do. What each treasure and Djinni does to the lists: `beta randomizer`."""
+    with G(view, options=dict(DjinnTracker=1, TreasureTracker=1)) as g:
+        begin(g)
+        wrong = ["in a new game " + w for w in trackers.agree(g)]
+        rows = trackers.lists(g)["treasures"]
+        if trackers.lists(g)["djinn_title"].split()[1] != {"tbs": "1/28", "tla": "1/72"}[g.which]:
+            wrong.append(f"a new game with its one Djinni has {trackers.lists(g)['djinn_title']}")
+        start, per = g.dir + "/start.st", {"tbs": 7, "tla": 18}[g.which]
+        g.store(start)
+        for part in range(1, 5):                            # quarters of everything
+            g.load(start)
+            bank = bytearray(g.read(g.FLAGS, 0x200))
+            summons = bytearray(g.read(trackers.SUMMONS, 8))
+            for i, row in enumerate(rows):
+                if i % 4 < part:
+                    into = summons if row["sub"] == trackers.FOUNTAIN else bank
+                    into[row["flag"] >> 3] |= 1 << (row["flag"] & 7)
+            who, bits = g.members(), [[0] * 4 for _ in range(8)]
+            for n in range(4 * per):
+                if n % 4 < part:
+                    bits[who[n % len(who)]][n // per] |= 1 << n % per
+                    flag = 0x30 + n // per * 20 + n % per
+                    bank[flag >> 3] |= 1 << (flag & 7)
+            writes = [(g.FLAGS, bytes(bank))] + ([(trackers.SUMMONS, bytes(summons))] if g.which == "tla" else [])
+            for i in who:
+                writes += [(g.UNITS + 332 * i + 0xF8, struct.pack("<4I", *bits[i])), (g.UNITS + 332 * i + 0x118, bytes(b.bit_count() for b in bits[i]))]
+            g.poke(writes)
+            g.run(5)
+            wrong += [f"with {part} of 4 parts found " + w for w in trackers.agree(g)]
+            before = trackers.lists(g)["djinn_title"]
+            g.poke([(g.FLAGS, (255 & ~(1 << who[-1]), 0))])
+            g.run(5)
+            if trackers.lists(g)["djinn_title"] != before:
+                wrong.append(f"when one hero leaves, {before} becomes {trackers.lists(g)['djinn_title']}")
+        if before.split()[1].split("/")[0] != before.split("/")[1]:
+            wrong.append(f"with everything found it says {before}")
+        return wrong[:8] + g.complaints()
 
 
 def walk_through_walls(view, mark, G):
@@ -741,10 +784,343 @@ TOWNS = {"tbs": {n: (room, "") for n, room in ((3, 5), (5, 20), (8, 30), (11, 36
                  38: (171, "R"), 40: (182, "U"), 45: (199, "U"), 54: (236, "U"), 58: (242, "U"), 59: (266, "U"), 62: (269, "U")}}
 
 
+def taught(g, spells, pp=(300, 200)):
+    """The first hero knows exactly these, the second only the last one, the others nothing."""
+    a, b = (g.UNITS + 332 * i for i in g.members()[:2])
+    return [(a + 0x58, struct.pack("<32I", *spells, *[0] * (32 - len(spells)))), (b + 0x58, struct.pack("<32I", spells[-1], *[0] * 31))] + \
+        [(g.UNITS + 332 * i + 0x58, bytes(128)) for i in g.members()[2:]] + [(hero + 0x36, struct.pack("<H", 500)) for hero in (a, b)] + [(hero + 0x3A, struct.pack("<H", n)) for hero, n in zip((a, b), pp)]
+
+
+def cost(g, spell):
+    table, size = {"tbs": (0x0807EE58, 16), "tla": (0x080B7C14, 12)}[g.which]
+    return g.u8(table + size * spell + 9)
+
+
+def options_of(g):
+    with open(g.dir + "/game_options.ini") as f:
+        return {k: int(v) for k, _, v in (line.strip().partition("=") for line in f) if v.lstrip("-").isdigit()}
+
+
+# Everything that works in the field, by the games' numbers.
+FIELD_PSYNERGY = {"tbs": [12, 24, 33, 78, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149],
+                  "tla": [12, 24, 33, 78, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 151, 152, 153, 154, 156]}
+# Where to stand (room, x, height, y), looking up: something that a Psynergy works on and which, and somebody to talk to.
+REACTS = {"tbs": ((4, 150, 126, 1030, 148),), "tla": ((13, 184, 0, 326, 24), (13, 280, 0, 390, 24))}
+TALKS = {"tbs": (4, 164, 0, 1250), "tla": (10, 50, 0, 292)}
+NOTHING = {"tbs": (5, 186, 16, 474), "tla": (13, 375, 64, 149)}
+
+
+def stand(g, room, x, height, y):
+    g.warp(room, 0)
+    g.run(200)
+    for _ in range(40):
+        if g.mode() == "free" and g.room() == room:
+            break
+        g.tap("B", 30)
+    a = g.u32(g.u32(g.FIELD) + g.HERO)
+    g.poke([(a + 6, struct.pack("<H", 0xC000)), (a + 8, struct.pack("<3i", x << 16, height << 16, y << 16))])
+    g.run(3)
+
+
+def auto_psynergy(view, mark, G):
+    """"A uses the fitting Psynergy", with a party that knows them all: in front of something that one works on, A does what choosing it does,
+    and who has the most PP pays; in front of somebody A talks; where nothing is, A opens the menu. Switched off, A never casts."""
+    wrong, did = [], {}
+    for auto in (0, 1):
+        with G(view, options=dict(AutoFieldPsynergy=auto, FieldPsynergy=1, FieldPsynergyReveal=0, FieldPsynergyRetreat=0)) as g:
+            begin(g)
+            g.keys("ST .*60 B .*60")
+            start, spot = g.dir + "/start.st", g.dir + "/spot.st"
+            g.store(start)
+
+            def now():
+                return [u["pp"] for u in g.party()], g.read(g.FLAGS + 0x40, 0x1C0), g.room(), g.hero()
+            for *at, spell in REACTS[G.which]:
+                g.load(start)
+                g.poke(taught(g, [s for s in FIELD_PSYNERGY[G.which] if s != spell] + [spell], (200, 300)))
+                stand(g, *at)
+                g.store(spot)
+                before = now()
+                if auto:
+                    g.run(4, "A")
+                else:
+                    g.c(cmd="second_screen", kind="cast", arg=spell)
+                g.run(300)
+                did[auto, tuple(at)] = now()
+                if [a - b for a, b in zip(before[0], now()[0])][:2] != [0, cost(g, spell)]:
+                    wrong.append(f"auto {auto}, at {at}: PP {before[0]} become {now()[0]}, Psynergy {spell} costs {cost(g, spell)}")
+                if now()[1] == before[1]:
+                    wrong.append(f"auto {auto}, at {at}: Psynergy {spell} does nothing here")
+                if not auto:
+                    g.load(spot)
+                    g.run(4, "A")
+                    g.run(300)
+                    if now()[0] != before[0]:
+                        wrong.append(f"switched off, A at {at} costs PP: {before[0]} to {now()[0]}")
+            for name, at, mode in (("somebody", TALKS[G.which], "busy"), ("nothing", NOTHING[G.which], "menu")):
+                g.load(start)
+                g.poke(taught(g, FIELD_PSYNERGY[G.which]))
+                stand(g, *at)
+                before = now()
+                g.run(4, "A")
+                g.run(60)
+                if g.mode() != mode or now()[0] != before[0]:
+                    wrong.append(f"auto {auto}, A in front of {name}: {g.mode()}, not {mode}; PP {before[0]} to {now()[0]}")
+            wrong += g.complaints()
+    for *at, spell in REACTS[G.which]:
+        if did[0, tuple(at)] != did[1, tuple(at)]:
+            wrong.append(f"at {at} A does something else than choosing Psynergy {spell}")
+    return wrong
+
+
+def psynergy_ring(view, mark, G):
+    """The ring of icons: it holds what the party can cast in the field, once each, no healing; Left and Right turn it, A casts for its
+    cost by who has the most PP, B leaves; L and R make it that button's shortcut, L2 and R2 theirs, and those cast. While it
+    is open nothing reaches the game, and it opens on the last one cast."""
+    words = {"tbs": 0x02000460, "tla": 0x02000480}[G.which]
+    heal, spells = {"tbs": 93, "tla": 93}[G.which], [24, MOVE, 141]
+    wrong = []
+    with G(view, options=dict(FieldPsynergy=1, FieldPsynergyReveal=0, FieldPsynergyRetreat=0)) as g:
+        begin(g)
+        g.keys("ST .*60 B .*60")
+        g.warp({"tbs": 5, "tla": 44}[g.which], 1)
+        g.run(400)
+        who = g.members()
+        g.poke(taught(g, [141, heal, 24, MOVE], (300, 200)) + [(words, bytes(4))])
+        g.run(10)
+
+        def press(name):
+            g.c(cmd="game_hotkey", name=name)
+            g.run(6)
+
+        def pp():
+            return [u["pp"] for u in g.party()][:2]
+
+        def shortcuts():
+            return struct.unpack("<2H", g.read(words, 4))
+
+        def casts(what, spell, caster):
+            before = pp()
+            what()
+            g.run(6)
+            if not g.until(lambda: g.mode() == "free", 900):
+                wrong.append(f"after Psynergy {spell} the hero does not get to walk")
+            g.run(30)
+            want = [n - (cost(g, spell) if i == caster else 0) for i, n in enumerate(before)]
+            if pp() != want or options_of(g).get("PsynergyLastCast") != spell:
+                wrong.append(f"Psynergy {spell}: PP {before} become {pp()}, not {want}; the last cast is {options_of(g).get('PsynergyLastCast')}")
+        spot, start = g.hero(), g.dir + "/start.st"
+        g.store(start)
+        press("PsynergyMenu")
+        seen = []
+        for _ in range(len(spells) + 1):                    # once round, L on each
+            g.run(4, "LB")
+            g.run(8)
+            seen.append(shortcuts()[0])
+            g.run(4, "R")
+            g.run(8)
+        if seen != [s | who[0] << 10 for s in spells + spells[:1]]:
+            wrong.append(f"the ring holds {[(s & 1023, s >> 10) for s in seen]} (Psynergy, hero), not {spells} of hero {who[0]}")
+        mark("ring", g)
+        for key in "UDLR":
+            g.run(20, key)
+        g.keys("SE ST")
+        if g.hero() != spot or g.mode() != "free":
+            wrong.append(f"while the ring is open the keys reach the game: {g.mode()}, hero from {spot} to {g.hero()}")
+        before = pp()
+        g.tap("B", 30)
+        if pp() != before:
+            wrong.append("B in the ring costs PP")
+        g.run(20, "D")
+        if g.hero() == spot:
+            wrong.append("after B the hero does not walk")
+        g.load(start)
+        g.run(10)
+        press("PsynergyMenu")                               # on the first
+        g.tap("L", 12)                                      # back past it, to the last
+        g.run(4, "RB")
+        g.run(8)
+        press("PsynergyL2")
+        g.tap("L", 12)
+        press("PsynergyR2")
+        if shortcuts()[1] & 1023 != 141 or [options_of(g).get("PsynergyShortcut" + b) for b in ("L2", "R2")] != [141, MOVE]:
+            wrong.append(f"R, L2 and R2 were given 141, 141 and {MOVE}: {shortcuts()}, {options_of(g)}")
+        casts(lambda: g.run(4, "A"), MOVE, 0)
+        for key, spell in (("PsynergyL2", 141), ("PsynergyR2", MOVE)):
+            casts(lambda: press(key), spell, 0)
+        g.poke([(g.UNITS + 332 * i + 0x3A, struct.pack("<H", n)) for i, n in zip(who, (100, 200))])
+        press("PsynergyMenu")                               # opens on Move, the last cast, which now the second hero has the most PP for
+        casts(lambda: g.run(4, "A"), MOVE, 1)
+        g.tap("SE", 60)
+        before = g.mode()
+        press("PsynergyMenu")
+        g.tap("B", 60)
+        g.tap("B", 60)
+        if before != "menu" or g.mode() != "free":
+            wrong.append(f"the hotkey in the game's own menu: {before}, then {g.mode()}")
+        g.poke([(g.UNITS + 332 * i + 0x58, bytes(128)) for i in who])
+        press("PsynergyMenu")
+        at = g.hero()
+        g.run(20, "D")
+        g.run(20, "U")
+        g.run(20, "L")
+        if g.hero() == at:
+            wrong.append("with no Psynergy to show, the hotkey stops the hero")
+        wrong += g.complaints()
+    return wrong
+
+
+def infinite(view, mark, G):
+    """The cheats Infinite HP and Infinite PP: each fills up its own of the two and leaves the other, in the field and in a fight, for the
+    heroes and not for the enemies; switched off, what is lost stays lost. A Challenge Mode game has neither."""
+    wrong = []
+    for solo in (False, True):
+        with G(view) as g:
+            begin(g, solo=solo)
+            who, start = g.members(), g.dir + "/start.st"
+            low = [(g.UNITS + 332 * i + 0x38, struct.pack("<2h", 5, 1)) for i in who]
+            g.poke(low)
+            g.run(5)
+            g.store(start)
+
+            def look():
+                return [(u["hp"] == u["hpmax"], u["pp"] == u["ppmax"]) for u in g.party()]
+            for hp in (0, 1):
+                for pp in (0, 1):
+                    g.load(start)
+                    g.c(cmd="infinite", hp=hp, pp=pp)
+                    g.run(5)
+                    want = [(bool(hp) and not solo, bool(pp) and not solo)] * len(who)
+                    if look() != want:
+                        wrong.append(f"solo {solo}, HP {hp}, PP {pp}: (full HP, full PP) are {look()}, not {want}")
+            g.c(cmd="infinite", hp=0, pp=0)
+            g.poke(low)
+            g.run(30)
+            if any(a or b for a, b in look()):
+                wrong.append(f"solo {solo}, switched off again: {look()}")
+            if solo:
+                continue
+            g.load(start)
+            g.c(cmd="infinite", hp=1, pp=1)
+            foes = meet(g)
+            low, down = False, sum(hp for hp, _ in foes)
+            for _ in range(400):
+                if not g.battle():
+                    break
+                g.tap("A", 20)
+                now = g.foes()
+                if now and sum(hp for hp, _ in now) < down:
+                    low = True
+                if g.battle() and look() != [(True, True)] * len(who):
+                    g.run(2)
+                    if g.battle() and look() != [(True, True)] * len(who):
+                        wrong.append(f"in the fight the heroes have {[(u['hp'], u['pp']) for u in g.party()]}")
+                        break
+            if g.battle() or not low:
+                wrong.append(f"with both on the fight goes on, enemies at {g.foes()}")
+            wrong += g.complaints()
+    return wrong
+
+
+def drop_chance(view, mark, G):
+    """The cheat for found items: the same fight's last blow with 24 different dice. At 0x nothing is ever found, at 10x more often, and
+    whatever is found at the usual chance is found then too."""
+    wrong, found, state = [], {}, ""
+    dice = {"tbs": 0x020023A8, "tla": 0x020054C8}[G.which]
+    for step in (0, 2, 5):
+        with G(view, options=dict(DropMultiplier=step)) as g:
+            begin(g)
+            g.strengthen()
+            state = g.dir + "/fight.st"
+            meet(g)
+            g.store(state)
+            found[step] = []
+            for n in range(24):
+                g.load(state)
+                g.poke([(dice, struct.pack("<I", 0x1234567 * n + 1))])
+                bags = lambda: sorted(x for u in g.members() for x in struct.unpack("<15H", g.read(g.UNITS + 332 * u + 0xD8, 30)) if x)
+                before = bags()
+                g.fight()
+                found[step].append(bags() != before)
+            wrong += g.complaints()
+    if any(found[0]) or any(a and not b for a, b in zip(found[2], found[5])) or sum(found[5]) <= sum(found[2]):
+        wrong.append(f"items found in 24 fights: {sum(found[0])} at 0x, {sum(found[2])} usually, {sum(found[5])} at 10x")
+    return wrong
+
+
+def encounter_rate(view, mark, G):
+    """The setting for fights on the way: over the same steps the game's own count to the next fight grows as usual, half as fast, not at
+    all, or twice as fast, and the hero walks the same."""
+    count, ends = [], []
+    at = {"tbs": 0x02000478, "tla": 0x02000498}[G.which]
+    for rate in range(4):
+        with G(view, options=dict(EncounterRate=rate)) as g:
+            begin(g)
+            g.keys("ST .*60 B .*60")
+            g.poke([(at, bytes(4))])
+            for _ in range(4):
+                g.run(40, "L" if g.which == "tbs" else "U")
+                g.run(40, "R" if g.which == "tbs" else "D")
+            count.append(g.u32(at))
+            ends.append((g.mode(), g.hero()))
+    usual, half, off, double = count
+    if not usual or off or double != 2 * usual or abs(2 * half - usual) > usual // 10:
+        return [f"the count to the next fight: usually {usual}, half {half}, off {off}, double {double}"]
+    return [f"the hero ends elsewhere: {ends}"] if len(set(ends)) > 1 else []
+
+
+def debug_rooms(view, mark, G):
+    """The cheat Debug rooms in Retreat: below the towns the list has the games' leftover test rooms; going there costs nothing, and Retreat
+    there leads back to the very spot. Switched off, they are not in the list."""
+    wrong, (count, first) = [], {"tbs": (10, 191), "tla": (12, 313)}[G.which]
+    town = list(TOWNS[G.which])[0]
+    for on in (0, 1):
+        with G(view, options=dict(DebugRoomsInRetreat=on, FieldPsynergy=0, FieldPsynergyReveal=0, FieldPsynergyRetreat=1)) as g:
+            begin(g)
+            g.keys("ST .*60 B .*60")
+            start, bank = g.dir + "/start.st", bytearray(g.read(g.FLAGS + 0x30, 0x10))
+            for n in TOWNS[G.which]:
+                bank[n >> 3] &= ~(1 << (n & 7))
+            bank[town >> 3] |= 1 << (town & 7)
+            g.poke([(g.FLAGS + 0x30, bytes(bank))])
+            g.run(20)
+            g.store(start)
+            spot, before = g.hero(), [u["pp"] for u in g.party()]
+            for row in (1, 2, count) if on else (1,):
+                g.load(start)
+                g.run(5)
+                g.c(cmd="second_screen", kind="cast", arg=RETREAT)
+                g.run(60)
+                for _ in range(row):
+                    g.tap("D", 12)
+                g.tap("A", 60)
+                g.until(lambda: g.mode() == "free", 900)
+                g.run(120)
+                pp = [u["pp"] for u in g.party()]
+                if not on:
+                    if first <= g.room() < first + count:
+                        wrong.append(f"switched off, the second row still leads to room {g.room()}")
+                    continue
+                if g.room() != first + row - 1 or pp != before and row < 9:        # "Menu test" itself gives levels
+                    wrong.append(f"row {row + 1} leads to room {g.room()}, not {first + row - 1}; PP {before} to {pp}")
+                    continue
+                g.c(cmd="second_screen", kind="cast", arg=RETREAT)
+                for _ in range(20):
+                    g.tap("A", 40)
+                    if g.room() == WORLD:
+                        break
+                g.until(lambda: g.mode() == "free", 1200)
+                if g.room() != WORLD or g.hero() != spot:
+                    wrong.append(f"Retreat in room {first + row - 1} leads to room {g.room()} at {g.hero()}, not back to {spot}")
+            wrong += g.complaints()
+    return wrong
+
+
 def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
-          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar)]
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar, tracker_lists,
+                                                                  auto_psynergy, psynergy_ring, infinite, drop_chance, encounter_rate, debug_rooms)]
