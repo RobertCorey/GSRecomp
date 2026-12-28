@@ -63,6 +63,8 @@ struct Spell {
 
 struct State {
     std::span<const int> hero_sprites;  // battle sprite per hero id, -1 none
+    std::uint32_t map = 0;              // u16, the map number: 1 on the title screen, 2 and up in the game
+    bool loaded = false;                // a file is; the games keep a new game's party in memory before that
     unsigned tick = 0;
     std::map<unsigned, std::string> class_names;
     // Rebuilt only when the party or what it has learned changes.
@@ -73,7 +75,10 @@ inline State state;
 
 // After save_editor, run_sheet, radial_psynergy and djinn_tracker: their
 // tables say where everything is.
-inline void install(std::span<const int> hero_sprites) { state.hero_sprites = hero_sprites; }
+inline void install(std::span<const int> hero_sprites, std::uint32_t map) {
+    state.hero_sprites = hero_sprites;
+    state.map = map;
+}
 
 // --- names --------------------------------------------------------------------
 inline std::string hero_name(gba::GbaBus& b, unsigned id) {
@@ -304,7 +309,12 @@ inline void frame() {
     const std::vector<unsigned> party = rp::party(b);
     take_taps(b, party);
     if (++state.tick % kEvery) return;
-    if (party.empty()) { cp::publish_game("null"); return; }  // no file loaded yet
+    // 0 is power-on and the way to the title, but also between two rooms of
+    // The Lost Age: there it stays as it was.
+    const unsigned map = b.read16(state.map);
+    if (party.empty() || map == 1u) state.loaded = false;
+    else if (map > 1u) state.loaded = true;
+    if (!state.loaded) { cp::publish_game("null"); return; }
     refresh_spells(b, party);
 
     Json j;

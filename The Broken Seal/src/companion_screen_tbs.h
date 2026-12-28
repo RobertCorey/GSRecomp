@@ -41,7 +41,7 @@ inline void install() {
     // USA-only addresses end
     // Other languages move this code and other games' patches change it.
     if (gs::rom_version() == gs::RomVersion::Usa && !gs::romhack()) field_use::install(kUse);
-    companion_screen::install(kSprites);
+    companion_screen::install(kSprites, 0x02000400u);
 }
 
 }  // namespace gsr::companion_screen::tbs

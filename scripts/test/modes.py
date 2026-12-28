@@ -413,6 +413,13 @@ def second_screen(view, mark, G):
                 g.keys(keys)
             ends.append({k: v for k, v in g.state().items() if k != "picture"})
             wrong += g.complaints()
+    with G(view) as g:                                      # power-on to the title screen: the memory already holds a new game's party
+        for i in range(70):
+            g.run(10)
+            shown = g.c(cmd="second_screen", on=1)["game"]
+            if shown:
+                wrong.append(f"no file is loaded, at frame {10 * i + 10} it shows {[h['n'] for h in shown['party']]}")
+                break
     if ends[0] != ends[1]:
         wrong.append(f"showing it changes the memory: {[k for k in ends[0] if ends[0][k] != ends[1][k]]}")
 

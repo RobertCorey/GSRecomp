@@ -480,7 +480,7 @@ void install_second_screen() {
     };
     // Other languages move this code and other games' patches change it.
     if (tla_rom::version() == tla_rom::Version::English && !tla_rom::romhack()) gsr::field_use::install(kUse);
-    gsr::companion_screen::install(kSprites);
+    gsr::companion_screen::install(kSprites, kTlaMapIdAddr);
 }
 
 // The entries a question holds the game at.
