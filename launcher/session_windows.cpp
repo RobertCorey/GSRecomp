@@ -25,6 +25,7 @@
 #include "launcher_online.h"
 #include "collection_session.h"
 #include "collection_preferences.h"
+#include "../engine/src/gba/child_handles.h"
 #include "../engine/src/runtime/handover.h"
 #include "../engine/src/runtime/seamless.h"
 #include "../engine/src/runtime/soft_reset.h"
@@ -1376,7 +1377,8 @@ int run_game(const fs::path& root, std::wstring rom) {
     std::vector<wchar_t> mutable_command(command.begin(), command.end());
     mutable_command.push_back(L'\0');
 
-    STARTUPINFOW startup{};
+    STARTUPINFOEXW started{};
+    STARTUPINFOW& startup = started.StartupInfo;
     startup.cb = sizeof(startup);
     HANDLE out_read = nullptr, out_write = nullptr;
     HANDLE err_read = nullptr, err_write = nullptr;
@@ -1437,8 +1439,10 @@ int run_game(const fs::path& root, std::wstring rom) {
     // The game is a console-subsystem exe, so Windows would give it a console
     // window. A player release hides it; its output still reaches the
     // session log through the pipes above.
-    const DWORD creation_flags = CREATE_UNICODE_ENVIRONMENT |
+    DWORD creation_flags = CREATE_UNICODE_ENVIRONMENT |
         (kReleaseLauncher ? CREATE_NO_WINDOW : 0);
+    const gba::ChildHandles handles({out_write, err_write});  // it runs for hours: none of the launcher's own files
+    if (inherit_handles) handles.give(started, creation_flags);
     bool handed_over = false;
     if (g_handover_next) {
         gbarecomp::handover::Launch launch;

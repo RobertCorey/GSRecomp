@@ -13,6 +13,7 @@
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
 #  include <windows.h>
+#  include "child_handles.h"
 #else
 #  include <cerrno>
 #  include <dlfcn.h>
@@ -254,20 +255,23 @@ int run_process(const std::vector<std::string>& args, const std::string& logpath
     HANDLE hin = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ, &sa,
                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 
-    STARTUPINFOA si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput  = hin;
-    si.hStdOutput = hlog;
-    si.hStdError  = hlog;
+    STARTUPINFOEXA si{};
+    si.StartupInfo.cb = sizeof(si.StartupInfo);
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput  = hin;
+    si.StartupInfo.hStdOutput = hlog;
+    si.StartupInfo.hStdError  = hlog;
+    DWORD flags = CREATE_NO_WINDOW;
+    const gba::ChildHandles handles({hin, hlog});  // and none of the game's own files
+    handles.give(si, flags);
 
     PROCESS_INFORMATION pi{};
     std::vector<char> cl(cmdline.begin(), cmdline.end());
     cl.push_back('\0');
 
     BOOL ok = CreateProcessA(nullptr, cl.data(), nullptr, nullptr,
-                             /*bInheritHandles=*/TRUE, CREATE_NO_WINDOW,
-                             nullptr, nullptr, &si, &pi);
+                             /*bInheritHandles=*/TRUE, flags,
+                             nullptr, nullptr, &si.StartupInfo, &pi);
     if (!ok) {
         if (err) *err = "CreateProcess(compiler) failed: " +
                         std::to_string(GetLastError());

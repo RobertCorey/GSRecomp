@@ -3,12 +3,14 @@
 
 #include <cerrno>
 #include <cstdio>
-#include <fstream>
 #include <system_error>
 
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
 #  include <windows.h>
+#  include <fcntl.h>
+#  include <io.h>
+#  include <sys/stat.h>
 #endif
 
 namespace gba {
@@ -30,14 +32,22 @@ bool replace_file(const fs::path& path, const void* data, std::size_t len,
     fs::path tmp = path;
     tmp += ".tmp";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+#ifdef _WIN32
+        // Not for a program started meanwhile, such as the compiler: it would
+        // keep the file open, and the rename below fails while it does.
+        const int number = _wopen(tmp.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);
+        std::FILE* f = number < 0 ? nullptr : _fdopen(number, "wb");
+        if (!f && number >= 0) _close(number);
+#else
+        std::FILE* f = std::fopen(tmp.c_str(), "wb");
+#endif
         if (!f) {
             if (err) *err = "could not open for write " + tmp.string();
             return false;
         }
-        if (len) f.write(static_cast<const char*>(data), static_cast<std::streamsize>(len));
-        f.close();  // close() flushes; a late write error shows up here
-        if (!f) {
+        const bool wrote = !len || std::fwrite(data, 1, len, f) == len;
+        // fclose() flushes; a late write error shows up here
+        if (std::fclose(f) != 0 || !wrote) {
             if (err) *err = "could not write " + tmp.string();
             fs::remove(tmp, ec);
             return false;
