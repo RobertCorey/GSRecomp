@@ -52,8 +52,9 @@ import scenes  # noqa: E402
 ENGINE_TESTS = {"test_rom_arm", "test_rom_thumb", "codegen_tests", "armv4t_tests", "thumb_tests", "public_repository_audit"}
 # What ram_heal_tests says when compiled code is not opened at the start: all of it passes once that is switched on.
 AT_START = r"warm|disk(-backed)? PIC|restart exact bytes"
-# With --quick these still play from power-on: what they check is the start, a save, a savestate, or an answer to New Game's questions.
-BOOTS = re.compile(r"\b(opening|start|closing|save|savestate|autosave|seamless|load|beta|challenge)\b")
+# With --quick these still play from power-on: what they check is the start, a save, a savestate, or an answer to New Game's questions; or it compares copies
+# of which some have options and so start there anyway.
+BOOTS = re.compile(r"\b(opening|music choice|start|closing|save|savestate|autosave|seamless|load|beta|challenge)\b")
 NAMES = {"tbs": "The Broken Seal", "tla": "The Lost Age"}
 # The ROMs the scenes were written with. Others may work; names and presses can differ.
 TESTED = {"tbs": "5c4695205413df7db52b9a184815a07783999971", "tla": "b500663220cb9bf56b9f8e8c0c544f1d6fa3a824"}
