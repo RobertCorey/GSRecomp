@@ -2,8 +2,8 @@
 // two online features, both of which only run when the player agrees:
 //
 //   * Updates: on start the launcher asks GitHub for the project's newest
-//     release (pre-releases included). The player can open its GitHub page
-//     or choose to download and verify the matching package.
+//     release (which ones count: kTakesPrereleases). The player can open its
+//     GitHub page or choose to download and verify the matching package.
 //   * Bug reports: the "Send report" button uploads a report archive to the
 //     project's report service (The Broken Seal/tools/report_service/
 //     worker.js). The service's address is not in the source: only the
@@ -41,7 +41,7 @@ namespace gsr_online {
 
 constexpr const char* kReleaseVersion = GSR_RELEASE_VERSION;
 constexpr const char* kReleasesApiHost = "api.github.com";
-constexpr const char* kReleasesApiPath = "/repos/" GSR_RELEASE_REPOSITORY "/releases?per_page=1";
+constexpr const char* kReleasesApiPath = "/repos/" GSR_RELEASE_REPOSITORY "/releases?per_page=100";
 constexpr const char* kReleasesPage = "https://github.com/" GSR_RELEASE_REPOSITORY "/releases";
 constexpr const char* kReportHost = GSR_REPORT_HOST;
 constexpr const char* kReportPath = "/report";
@@ -252,24 +252,89 @@ struct Release {
     std::string asset_sha256;
 };
 
+// Whether `newer` is a later version than `older`: numeric release tags with
+// an optional v prefix and prerelease suffix. Nothing for any other tag.
+inline std::optional<bool> ordered_tags(std::string_view older, std::string_view newer) {
+    const auto split = [](std::string_view tag, std::vector<std::string_view>& parts,
+                          std::string_view& suffix) {
+        if (tag.starts_with("v") || tag.starts_with("V")) tag.remove_prefix(1);
+        const auto dash = tag.find('-');
+        if (dash != tag.npos) {
+            suffix = tag.substr(dash + 1);
+            tag = tag.substr(0, dash);
+        }
+        for (;;) {
+            const auto dot = tag.find('.');
+            auto part = tag.substr(0, dot);
+            if (part.empty() || part.find_first_not_of("0123456789") != part.npos) return false;
+            part.remove_prefix(std::min(part.find_first_not_of('0'), part.size() - 1));
+            parts.push_back(part);
+            if (dot == tag.npos) return true;
+            tag.remove_prefix(dot + 1);
+        }
+    };
+    std::vector<std::string_view> current, newest;
+    std::string_view current_suffix, newest_suffix;
+    if (!split(older, current, current_suffix) ||
+        !split(newer, newest, newest_suffix)) return std::nullopt;
+    const auto count = std::max(current.size(), newest.size());
+    current.resize(count, "0");
+    newest.resize(count, "0");
+    for (std::size_t i = 0; i < count; ++i) {
+        if (current[i].size() != newest[i].size()) return current[i].size() < newest[i].size();
+        if (current[i] != newest[i]) return current[i] < newest[i];
+    }
+    if (current_suffix.empty()) return false;
+    if (newest_suffix.empty()) return true;
+    // Project tags use a short label with an optional trailing serial number.
+    const auto label = [](std::string_view suffix) {
+        auto end = suffix.size();
+        while (end && suffix[end - 1] >= '0' && suffix[end - 1] <= '9') --end;
+        return std::pair{suffix.substr(0, end), suffix.substr(end)};
+    };
+    const auto [old_label, old_serial] = label(current_suffix);
+    const auto [new_label, new_serial] = label(newest_suffix);
+    if (old_label != new_label) return old_label < new_label;
+    if (old_serial.size() != new_serial.size()) return old_serial.size() < new_serial.size();
+    return old_serial < new_serial;
+}
+
+// A full version is not told of pre-releases: those marked so on GitHub, and
+// tags with a suffix, as 1.1.0-beta1, in case the mark was forgotten. A version
+// with a suffix is told of everything. The original project marks all of its
+// releases as pre-release, so a build from there takes the first one listed.
+constexpr bool kTakesPrereleases =
+    !kFork || std::string_view(kReleaseVersion).find('-') != std::string_view::npos;
+
 // The newest release's tag, name, page and notes, without its downloads
-// (the launcher's What's New window). Null when the reply holds none.
+// (the launcher's What's New window). Null when the reply holds none for this
+// build. A fork's is the highest version, not the last one published: that may
+// be a later fix of an older version.
 inline const Json* read_newest_release(const std::string& reply, Json* root, Release* out,
                                        std::string* error) {
     if (!JsonParser(reply).parse(root) || root->kind != Json::Array) {
         *error = "GitHub's answer could not be read.";
         return nullptr;
     }
-    if (root->items.empty()) {
+    const Json* newest = nullptr;
+    for (const Json& item : root->items) {
+        const std::string tag = item.str("tag_name");
+        if (kFork && !ordered_tags(tag, tag)) continue;  // not a version
+        const Json* prerelease = item.get("prerelease");
+        if (!kTakesPrereleases && ((prerelease && prerelease->boolean) || tag.find('-') != tag.npos))
+            continue;
+        if (!newest || (kFork && ordered_tags(newest->str("tag_name"), tag).value_or(false)))
+            newest = &item;
+    }
+    if (!newest) {
         *error = "There are no releases yet.";
         return nullptr;
     }
-    const Json& rel = root->items.front();
-    out->tag = rel.str("tag_name");
-    out->title = rel.str("name");
-    out->page = rel.str("html_url");
-    out->notes = rel.str("body");
-    return &rel;
+    out->tag = newest->str("tag_name");
+    out->title = newest->str("name");
+    out->page = newest->str("html_url");
+    out->notes = newest->str("body");
+    return newest;
 }
 
 enum class ReleasePlatform { Windows, Linux, LinuxArm64, Android, MacOS };
@@ -353,55 +418,9 @@ inline bool parse_newest_release(const std::string& reply, ReleasePlatform platf
     return true;
 }
 
-// Compare numeric release tags with optional v prefix and prerelease suffix.
-inline std::optional<bool> ordered_update(const Release& release) {
-    const auto split = [](std::string_view tag, std::vector<std::string_view>& parts,
-                          std::string_view& suffix) {
-        if (tag.starts_with("v") || tag.starts_with("V")) tag.remove_prefix(1);
-        const auto dash = tag.find('-');
-        if (dash != tag.npos) {
-            suffix = tag.substr(dash + 1);
-            tag = tag.substr(0, dash);
-        }
-        for (;;) {
-            const auto dot = tag.find('.');
-            auto part = tag.substr(0, dot);
-            if (part.empty() || part.find_first_not_of("0123456789") != part.npos) return false;
-            part.remove_prefix(std::min(part.find_first_not_of('0'), part.size() - 1));
-            parts.push_back(part);
-            if (dot == tag.npos) return true;
-            tag.remove_prefix(dot + 1);
-        }
-    };
-    std::vector<std::string_view> current, newest;
-    std::string_view current_suffix, newest_suffix;
-    if (!split(kReleaseVersion, current, current_suffix) ||
-        !split(release.tag, newest, newest_suffix)) return std::nullopt;
-    const auto count = std::max(current.size(), newest.size());
-    current.resize(count, "0");
-    newest.resize(count, "0");
-    for (std::size_t i = 0; i < count; ++i) {
-        if (current[i].size() != newest[i].size()) return current[i].size() < newest[i].size();
-        if (current[i] != newest[i]) return current[i] < newest[i];
-    }
-    if (current_suffix.empty()) return false;
-    if (newest_suffix.empty()) return true;
-    // Project tags use a short label with an optional trailing serial number.
-    const auto label = [](std::string_view suffix) {
-        auto end = suffix.size();
-        while (end && suffix[end - 1] >= '0' && suffix[end - 1] <= '9') --end;
-        return std::pair{suffix.substr(0, end), suffix.substr(end)};
-    };
-    const auto [old_label, old_serial] = label(current_suffix);
-    const auto [new_label, new_serial] = label(newest_suffix);
-    if (old_label != new_label) return old_label < new_label;
-    if (old_serial.size() != new_serial.size()) return old_serial.size() < new_serial.size();
-    return old_serial < new_serial;
-}
-
 inline bool is_newer_release(const Release& release) {
     return update_checks_enabled() && !release.tag.empty() &&
-           ordered_update(release).value_or(release.tag != kReleaseVersion);
+           ordered_tags(kReleaseVersion, release.tag).value_or(release.tag != kReleaseVersion);
 }
 
 // Release notes (GitHub markdown) as plain text for display: headings keep
