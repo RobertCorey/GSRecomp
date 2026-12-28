@@ -804,6 +804,32 @@ void test_nothing_there_reads_code() {
     }
 }
 
+// What the BIOS leaves on its bus. Its Halt waits inside the BIOS, so the game
+// goes on through the SWI exit, whichever interrupt woke it. The Broken Seal
+// reads byte 5 there, through an empty pointer, for an effect on a person.
+void test_bios_bus_after_halt() {
+    gba::GbaBus bus;
+    gbarecomp::set_active_bus(&bus);
+    const auto cpu = g_cpu;
+    const int no_bios = g_runtime_no_bios;
+    runtime_set_no_bios(1);
+    bus.write32(0x03007FFCu, 0x00000138u);  // the handler: straight back
+    for (const uint32_t halt : {1u, 0u}) {
+        g_cpu.cpsr = 0x1Fu;
+        g_cpu.R[13] = 0x03007E00u;
+        g_cpu.banked_sp[ARM_BANK_IRQ] = 0x03007FA0u;
+        g_runtime_irq_from_halt = halt;
+        runtime_irq(0x08001000u);
+        check_eq("bios_bus", "goes on where it was", g_cpu.R[15], 0x08001000u);
+        check_eq("bios_bus", halt ? "after Halt" : "after an interrupt",
+                 bus.bios_open_bus(), halt ? 0xE3A02004u : 0xE55EC002u);
+    }
+    g_runtime_irq_from_halt = 0u;
+    runtime_set_no_bios(no_bios);
+    g_cpu = cpu;
+    gbarecomp::set_active_bus(nullptr);
+}
+
 // While an instruction leaves the cartridge bus alone, the console reads ahead
 // (WAITCNT 0x4014: 4 cycles for a first fetch, 2 for the next ones). mGBA's
 // totals: 2 cycles each for a load, a store of four registers and a multiply,
@@ -954,6 +980,7 @@ int main() {
     test_unused_register_bits_read_as_zero();
     test_no_register_reads_open_bus();
     test_nothing_there_reads_code();
+    test_bios_bus_after_halt();
     test_cartridge_read_ahead();
     test_savestate_forgets_read_ahead();
     test_video_memory_waits();
