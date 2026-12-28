@@ -6436,6 +6436,7 @@ int main(int argc, char** argv) {
     gbarecomp::debug::set_host_section({save_room_behind_menu, load_room_behind_menu});
     // gbarecomp keeps one savestate-load hook.
     gbarecomp::set_savestate_load_hook([] {
+        gsr::unpacker_guard_forget();
         gsr::retreat_travel::reset();
         gsr::qol::reset();
         gsr::radial_psynergy::reset();
