@@ -65,7 +65,7 @@ def plan(which, seed, points):
         out["options"]["WalkThroughWalls"] = 1
     if extra.random() < 0.3:                                # another song in every place, by a fixed shuffle, and in fights
         song = -extra.randrange(1, 1000)
-        out["options"].update({f"AreaMusic_{i}_0": song for i in range(400)}, MusicShuffle=-song)
+        out["options"].update({f"AreaMusic_{i}_0": song for i in range(400)}, MusicShuffle=-song, AreaMusic=1)
         out["options"].update({f"BattleMusic_{i}": extra.randrange(1, 120) for i in range(1, 120)})
     kind = r.random()
     if points and kind < 0.7:

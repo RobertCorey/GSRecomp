@@ -374,26 +374,28 @@ def walk_through_walls(view, mark, G):
 
 
 def music_choice(view, mark, G):
-    """Music picked for a place: another song is heard there. With the choices switched off it sounds and plays as if none were made. (The
+    """Music picked for a place: another song is heard there. With the choices switched off it sounds and plays as if none were made, also
+    where they were never switched on: up to 0.9.6 the game kept picks without that. (The
     memory is compared before the test's own way into the place, which loads a savestate: once a player has used the switch, a song
     starts anew after loading, on purpose; area_music.h, on_load.)"""
     picks = {f"AreaMusic_{i}_0": -5 for i in range(400)}    # every place another song, by one fixed shuffle
     heard = []
-    for options in (None, picks, dict(picks, AreaMusic=0)):
+    for options in (None, dict(picks, AreaMusic=1), dict(picks, AreaMusic=0), picks):
         with G(view, options=options) as g:
             begin(g)
             before = g.state()
             g.warp({"tbs": 5, "tla": 44}[g.which], 1)
             g.run(400)
             heard.append((g.listen(120), before))
-            if options is picks and g.complaints():
+            if options and g.complaints():
                 return g.complaints()
-    (none, before), (picked, _), (off, after) = heard
+    (none, before), (picked, _), *silent = heard
     wrong = [] if any(none) and any(picked) else ["there is no music to hear"]
     if picked == none:
         wrong.append("the picked song is not heard")
-    if off != none or before != after:
-        wrong.append(f"switched off, the picks still change something: sound {off != none}, {[k for k in before if before[k] != after[k]]}")
+    for how, (off, after) in zip(("switched off", "never switched on"), silent):
+        if off != none or before != after:
+            wrong.append(f"{how}, the picks still change something: sound {off != none}, {[k for k in before if before[k] != after[k]]}")
     return wrong
 
 

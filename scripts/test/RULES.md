@@ -190,7 +190,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Music mods
 - Label: beta
 - Rule: A recording plays where its song would and loops where it loops; without one the original's music plays. A song picked for a
-  place or a fight is heard there; with no picks, or with them switched off, nothing changes.
+  place or a fight is heard there; with no picks, or while they are not switched on, nothing changes.
 - Shown by: `nothing yet`, `window: music mod`, `game: option music choice`
 
 ### Second screen
