@@ -92,6 +92,33 @@ void run(const fs::path& base) {
     check(files(old) == before, "the old folder was changed");
 }
 
+// Stopped before one of its files, in folders with accents and Japanese letters: what came is whole, and importing once more
+// brings the rest, with each save's own parts.
+void stopped(const fs::path& base) {
+    const fs::path old = base / fs::path(u8"vieux é 黄金の太陽"), now = base / fs::path(u8"neu ü 新");
+    release(old);
+    release(now);
+    std::map<std::string, std::string> want;
+    for (const char* name : {"ROMs/one.gba", "Controls/pad.ini", "Saves/The Broken Seal.sav", "Saves/The Broken Seal.sav4-9",
+                             "Saves/The Lost Age.sav", "games/The Lost Age/game_options.ini"})
+        write(old / name, want[name] = std::string("old ") + name);
+    for (const char* blocked : {"Saves/The Broken Seal.sav4-9", "Saves/The Lost Age.sav", "games/The Lost Age/game_options.ini"}) {
+        fs::remove_all(now);
+        release(now);
+        try {
+            pv::import_files(old, now, [&](const std::string& name) { if (name == blocked) throw std::runtime_error("stopped"); });
+            check(false, std::string("never came to ") + blocked);
+        } catch (const std::exception&) {}
+        for (const auto& [name, text] : files(now))
+            check(name == "Music/README.txt" || (want.count(name) && text == want[name]), "left after a stopped import: " + name);
+        const auto rest = import(old, now);
+        const auto have = files(now);
+        for (const auto& [name, text] : want)
+            check(have.count(name) && have.at(name) == text, "still missing after importing again: " + name);
+        check(rest.kept.empty(), std::string("the rest was taken for another player's files: ") + blocked);
+    }
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -99,6 +126,7 @@ int main(int, char**) {
     try {
         fs::create_directories(root);
         run(fs::canonical(root));
+        stopped(fs::canonical(root));
     } catch (const std::exception& e) { check(false, e.what()); }
     std::error_code ignored;
     fs::remove_all(root, ignored);
