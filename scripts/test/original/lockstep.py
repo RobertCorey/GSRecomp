@@ -19,7 +19,8 @@ PEOPLE = {"tbs": (66, 0x70), "tla": (80, 0x80)}            # how many the place'
 SEED = {"tbs": 0x03001CB4, "tla": 0x030011BC}
 LEFTOVERS = {"tbs": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)], "tla": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)]}
 # What goes by refreshes and not by frames of play: the sound, the counts of refreshes, and how far a frame's work gets.
-BY_REFRESH = {"tbs": [(0x02003000, 0x02005000), (0x03000990, 0x030009B0), (0x03000DF8, 0x03001804), (0x03001CCC, 0x03001CD4), (0x03001D28, 0x03001D2C),
+# 0x02002090 is how many copies wait for the next refresh; what they are is compared.
+BY_REFRESH = {"tbs": [(0x02002090, 0x02002094), (0x02003000, 0x02005000), (0x03000990, 0x030009B0), (0x03000DF8, 0x03001804), (0x03001CCC, 0x03001CD4), (0x03001D28, 0x03001D2C),
                       (0x03001E44, 0x03001E48), (0x03001B00, 0x03001B04)],
               "tla": [(0x02003000, 0x02007800), (0x03000990, 0x030009B0), (0x03000AE8, 0x03000D40), (0x03001100, 0x03001104),
                       (0x030011D4, 0x030011DC), (0x03001138, 0x03001144), (0x03001184, 0x03001188), (0x03001230, 0x03001234), (0x03001158, 0x0300117C), (0x03006FC0, 0x03007800)]}
