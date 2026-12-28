@@ -34,6 +34,11 @@ struct GameTables {
     ShopPools pools;
     unsigned item_count, shops;  // item records; shop records (0 unused)
     std::span<const std::uint16_t> region_sections = {};
+    std::span<const std::uint16_t> mimics = {};  // field spots whose record names a fight, not a content
+
+    bool mimic(const Spot& spot) const {
+        return spot.kind == SpotKind::Field && std::find(mimics.begin(), mimics.end(), spot.key) != mimics.end();
+    }
 };
 
 struct Randomizer {
@@ -124,6 +129,9 @@ struct Randomizer {
         for (std::size_t i = 0; i < tables.spots.size(); ++i) {
             const Spot& spot = tables.spots[i];
             const Content& to = plan.contents[i];
+            // A Mimic keeps its fight and what it drops. The draw still counts
+            // its spot, so that the runs already begun stay as they are.
+            if (tables.mimic(spot)) continue;
             if (spot.kind == SpotKind::Field) field[spot.key] = to;
             else if (!to.coins) gifts[{spot.key, static_cast<std::uint16_t>(spot.value)}] = static_cast<std::uint16_t>(to.value);
         }
@@ -213,7 +221,7 @@ struct Randomizer {
         run_sheet::Section treasure{gbarecomp::ui_text("Treasure"), {}};
         for (std::size_t i = 0; i < tables.spots.size(); ++i) {
             const Spot& spot = tables.spots[i];
-            if (spot.fixed) continue;
+            if (spot.fixed || tables.mimic(spot)) continue;
             const Content& to = plan.contents[i];
             std::string row = std::string(spot.place) + ": " +
                               (to.coins ? std::to_string(to.value) + " " + gbarecomp::ui_text("coins")

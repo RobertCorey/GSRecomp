@@ -180,7 +180,8 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Randomizer
 - Label: beta
 - Rule: The same seed and choices give the same run, on every system. The run survives saving. Nothing the story needs disappears.
-- Shown by: `nothing yet`, `game: beta randomizer`
+  Every treasure and shop holds what the run says; a Mimic stays a Mimic. Loading a file without a run brings the usual game back.
+- Shown by: `nothing yet`, `game: beta randomizer`, `game: beta randomizer *`, `engine: mode_rules`
 
 ### Challenge Mode
 - Label: beta

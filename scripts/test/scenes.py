@@ -9,6 +9,7 @@ import struct
 import game
 import modes
 import seamless as handover
+import seeds
 from game import BATTLE, WORLD, Game, LostAge
 
 
@@ -509,9 +510,9 @@ SCENES = {
     "tbs": [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound, seamless)]
          + [(f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)]
          + [(f"{n} {v}", f, v) for v in WIDE for n, f in (("same play", same_play), ("same picture", same_picture))]
-         + modes.cases("tbs"),
+         + modes.cases("tbs") + seeds.cases("tbs"),
     "tla": [("lost age places", places, NORMAL), ("lost age seamless", arrival, NORMAL)]
          + [("lost age " + f.__name__, in_lost_age(f), NORMAL) for f in (fight, save, savestate, sound)]
          + [(f"lost age {n} {v}", f, v) for v in WIDE for n, f in (("places", places), ("fight", in_lost_age(fight)),
                                                                    ("same play", in_lost_age(same_play)), ("same picture", in_lost_age(same_picture)))]
-         + modes.cases("tla")}
+         + modes.cases("tla") + seeds.cases("tla")}

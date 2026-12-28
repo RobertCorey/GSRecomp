@@ -111,6 +111,17 @@ add_test(NAME effect_sources COMMAND gsr_effect_sources_test)
 add_executable(gsr_new_game_flow_test tests/cpp/new_game_flow_test.cpp)
 add_test(NAME new_game_flow COMMAND gsr_new_game_flow_test)
 
+# The randomizers' save bytes and run codes, and their rules over many seeds.
+# The second needs a player's ROM: scripts/test/modes.py runs it.
+add_executable(gsr_mode_rules_test tests/cpp/mode_rules_test.cpp)
+add_executable(gsr_mode_seeds_test EXCLUDE_FROM_ALL tests/cpp/mode_seeds_test.cpp)
+foreach(target gsr_mode_rules_test gsr_mode_seeds_test)
+    target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/../shared_game"
+        "${CMAKE_SOURCE_DIR}/../engine/src/gba" "${CMAKE_SOURCE_DIR}/../engine/src/armv4t"
+        "${CMAKE_SOURCE_DIR}/../engine/src/runtime" "${CMAKE_SOURCE_DIR}/../engine/src/debug")
+endforeach()
+add_test(NAME mode_rules COMMAND gsr_mode_rules_test)
+
 # Saves of the emulators, as the launcher imports them: no ROM.
 add_executable(gsr_emulator_save_test tests/cpp/emulator_save_test.cpp)
 target_include_directories(gsr_emulator_save_test PRIVATE "${CMAKE_SOURCE_DIR}/../engine/src/gba")
