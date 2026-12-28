@@ -247,6 +247,7 @@ DJINN = {"tbs": {49: (36, 27), 50: (69, 18), 52: (23, 21), 53: (107, 14), 69: (5
                  104: (228, 15), 105: (280, 11), 116: (69, 19), 118: (107, 18), 119: (155, 10), 121: (243, 18), 123: (250, 8),
                  124: (266, 19)}}
 DJINN_PARTS = 2
+ENEMIES = {"tbs": (0x08080EC8, 0xFA * 0x54), "tla": (0x080B9E7C, 0x17B * 0x4C)}      # one record each: level, HP, strength, skills, coins, experience
 # The others are met on the world map, or only when something has happened. The game lists what every room answers to (12 bytes each:
 # kind, subject, condition, what to do). To meet one of these, its own line is put first and made to answer to a talk with an actor.
 # Place: (room, entrance, story flags, the line's kind and subject, who is talked to).
@@ -269,6 +270,25 @@ def owned(g):
             for i in range(20) if held >> i & 1}
 
 
+def enemies(g):
+    """The table of all enemies as the game reads it now, and as the ROM file has it."""
+    at, size = ENEMIES[g.which]
+    with open(game.ROM[g.which], "rb") as f:
+        f.seek(at - 0x08000000)
+        return g.read(at, size), f.read(size)
+
+
+def fight(g, flag, fought):
+    """Notes how strong the Djinni is; the first whose numbers were changed for the fight is kept in a savestate."""
+    if flag in fought:
+        return
+    fought[flag] = [most for _, most in g.foes()]
+    now, file = enemies(g)
+    if now != file and "changed" not in fought:
+        fought["changed"] = now
+        g.store(g.dir + "/fight.st")
+
+
 def djinni(g, start, flag, fought):
     """Goes to a Djinni and talks to it, wins if it wants a fight. Which Djinn that brought; None if the place is not free to enter."""
     room, actor = DJINN[g.which][flag]
@@ -288,7 +308,7 @@ def djinni(g, start, flag, fought):
     for _ in range(400):
         g.tap("A", 20)
         if g.battle() and g.foes():
-            fought[flag] = [most for _, most in g.foes()]
+            fight(g, flag, fought)
         if g.mode() == "menu" or g.mode() == "free" and g.flag(flag):       # a menu: it did not answer
             break
     return owned(g) - before
@@ -344,7 +364,7 @@ def meet(g, start, flag, fought):
         if g.battle():
             g.strengthen()
             if g.foes():
-                fought[flag] = [most for _, most in g.foes()]
+                fight(g, flag, fought)
         if g.mode() == "free":
             if g.flag(flag):
                 break
@@ -362,7 +382,8 @@ def meet(g, start, flag, fought):
 
 def djinn(view, mark, G, part):
     """In a run with Djinn ticked, every Djinni gives one Djinni, never the same twice, and its place is empty then; without a run it gives
-    its own. One that is fought has the same HP in both. The last part meets those of MET, Echo, and Piers with his two. The usual game is tried in the first places only."""
+    its own. One that is fought has the same HP in both, what was changed in the ROM for it is put back, and a savestate from the middle of
+    the fight brings the change to a program just started. The last part meets those of MET, Echo, and Piers with his two. The usual game is tried in the first places only."""
     wrong, given, foes, last = [], {}, [], part == DJINN_PARTS
     with G(view) as g:
         modes.begin(g)
@@ -380,6 +401,9 @@ def djinn(view, mark, G, part):
             foes.append({})
             for flag in those:
                 got = (meet if last else djinni)(g, start, flag, foes[-1])
+                g.run(5)
+                if len(set(enemies(g))) > 1:
+                    wrong.append(f"after the Djinni of place {flag} the enemies in the ROM are not as they were")
                 if not got or len(got) != 1 or not g.flag(flag):
                     wrong.append(f"the Djinni of place {flag} gives {got}, its place is {'empty' if g.flag(flag) else 'not empty'}, the game is in {g.mode()}")
                 else:
@@ -395,7 +419,16 @@ def djinn(view, mark, G, part):
         if len(set(given.values())) != len(given) or all(k == v for k, v in given.items()):
             wrong.append(f"in the run they give {given}")
         # A Djinni that is fought is as strong as the place's own.
+        changed = foes[1].pop("changed", None)
+        if "changed" in foes[0] or not foes[0] or not changed:
+            wrong.append(f"fights of the usual game: {foes[0]}; numbers changed for a fight in the run: {bool(changed)}")
         wrong += [f"the Djinni of place {f} has {foes[1].get(f)} HP in the run, {hp} without" for f, hp in foes[0].items() if foes[1].get(f) != hp]
+        if changed:
+            with G(view) as again:
+                again.load(g.dir + "/fight.st")
+                again.run(60)                               # the game's next wait for a frame sees to it, within half a second
+                if enemies(again)[0] != changed:
+                    wrong.append("a savestate from the middle of a fight, loaded in a new program, has other enemies")
         wrong += g.complaints()
     return wrong[:8]
 

@@ -310,6 +310,51 @@ void check_fights(const rd::Game& g, gba::GbaBus& b, const std::vector<std::uint
     require(same_rom(), "the last fight leaves the ROM changed");
 }
 
+// The skills of enemies that Random Psynergy draws are read once, by the
+// lowest level of who has them. A savestate from the middle of a fight can
+// make that moment one where an enemy has another's level. Call it first.
+void check_skills_in_a_fight(const rd::Game& g, gba::GbaBus& b, const std::vector<std::uint8_t>& rom) {
+    const auto& e = g.run->enemies;
+    const auto lowest = [&](const std::uint8_t* image, unsigned skill) {
+        int level = 100;
+        for (int i = 0; i < e.count; ++i) {
+            const std::uint8_t* record = image + (e.address - 0x08000000u) + std::size_t{e.stride} * static_cast<std::size_t>(i);
+            for (std::uint32_t k = 0; record[0xF] && k < 8; ++k)
+                if ((record[e.abilities + 2 * k] | record[e.abilities + 2 * k + 1] << 8) == static_cast<int>(skill))
+                    level = std::min<int>(level, record[0xF]);
+        }
+        return level;
+    };
+    const auto taught = [&](unsigned skill) {
+        const auto& spells = rp::pool(*g.run).spells;
+        return std::any_of(spells.begin(), spells.end(), [&](const rp::Spell& s) { return s.id == skill; });
+    };
+    rp::Config config;
+    config.djinn = true;
+    bool telling = false;                                   // a fight that does move a skill's lowest level
+    for (config.seed = 1; config.seed < 200 && !telling; ++config.seed) {
+        const auto run = rp::encode(config);
+        for (unsigned i = 0; i < 8; ++i) b.write8(g.run->config + i, run[i]);
+        for (int i = 0; i < g.count && !telling; ++i) {
+            b.write16(g.pending, static_cast<std::uint16_t>(300u + g.djinn[i].element * 20u + g.djinn[i].index));
+            rd::frame(g);
+            // Not by enemy_skills: asking it here would already read them. The kinds are those a hero can use
+            // and no class teaches.
+            const std::uint8_t* rows = rom.data() + (g.run->abilities.address - 0x08000000u);
+            for (unsigned id = 3; id < static_cast<unsigned>(g.run->abilities.count) && !telling; ++id)
+                telling = rp::hero_kind(rows[std::size_t{g.run->abilities.size} * id + 1]) && !taught(id) && lowest(rom.data(), id) < 100 &&
+                          lowest(b.rom_ptr(), id) != lowest(rom.data(), id);
+        }
+    }
+    require(telling, "no fight moves a skill's lowest level");
+    for (const auto& s : rp::enemy_skills(*g.run))
+        require(s.level == std::clamp(lowest(rom.data(), s.id), 1, rp::pool(*g.run).top_level),
+                "skill " + std::to_string(s.id) + " has level " + std::to_string(s.level) + " after a fight was on when it was read");
+    b.write16(g.pending, 0);
+    for (unsigned i = 0; i < 8; ++i) b.write8(g.run->config + i, 0);
+    rd::frame(g);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -320,7 +365,8 @@ int main(int argc, char** argv) {
     const std::vector<std::uint8_t> rom{std::istreambuf_iterator<char>(file), {}};
     if (rom.size() < 0x100000u) return std::fprintf(stderr, "cannot read %s\n", argv[2]), 2;
     static gba::GbaBus bus;
-    bus.set_rom(rom.data(), rom.size());
+    std::vector<std::uint8_t> image = rom;                  // the running game's: a fight changes it, `rom` stays as the file is
+    bus.set_rom(image.data(), image.size());
     gbarecomp::set_active_bus(&bus);
     const rp::Game& psynergy = tla ? lost_age() : rp::tbs::game();
     const rd::Game& djinn = tla ? lost_age_djinn() : rd::tbs::game();
@@ -329,6 +375,7 @@ int main(int argc, char** argv) {
     gsr::challenge::install(rules);
     if (rp::pool(psynergy).spells.size() != (tla ? 154u : 74u))
         return std::fprintf(stderr, "the class table is not where the USA/Europe ROM has it\n"), 2;
+    check_skills_in_a_fight(djinn, bus, rom);
     check_puzzles(psynergy, tla ? std::span<const std::uint16_t>(kPuzzlesLostAge) : kPuzzlesBrokenSeal);
     rp::Rng pick(20261228u, 98, 0);
     for (unsigned n = 0; n < seeds && failures <= 10; ++n) {

@@ -275,6 +275,7 @@ inline void match_strength(const Game& g, gba::GbaBus& b, std::uint32_t seed) {
     strength.key = key;
     const std::size_t own = fight_record(g, b, n), other = fight_record(g, b, fight_for(g, b, spot, given.element));
     if (!own || !other || own == other) return;
+    random_psynergy::enemy_skills(*g.run);                  // kept for good, with the enemies' levels as the ROM has them
     auto* rom = const_cast<std::uint8_t*>(b.rom_ptr());
     const random_psynergy::EnemyTable& e = g.run->enemies;
     strength.at = other;
