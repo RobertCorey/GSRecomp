@@ -46,7 +46,7 @@ static void write_build(const fs::path& rom) {
         gsr_launcher::sha1_file(root / game.engine, &record.engine_sha1);
         gsr_launcher::sha1_file(root / game.library, &library);
         record.library_sha1 = library;
-        std::ofstream(root / game.build_stamp) << gsr_player::write_build_record(record);
+        std::ofstream(root / game.build_stamp, std::ios::binary) << gsr_player::write_build_record(record);
     }
 }
 

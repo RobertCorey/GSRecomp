@@ -70,7 +70,7 @@ void run(const fs::path& base) {
     check(result.copied == 6 && result.kept.empty(), "first import: " + std::to_string(result.copied) + " copied, " +
           std::to_string(result.kept.size()) + " kept");
     check(have["Music/README.txt"] == "of release new", "a file of this release was replaced");
-    check(have["games/The Broken Seal/local/launcher-rom.txt"].find((now / "ROMs/one.gba").string()) == 0,
+    check(have["games/The Broken Seal/local/launcher-rom.txt"].find((now / "ROMs" / "one.gba").string()) == 0,
           "the ROM last used is not the copy in this release");
     check(!pv::first_start(now), "asked again after an import");
 
