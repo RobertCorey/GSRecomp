@@ -346,8 +346,10 @@ Successful packaging does not replace a gameplay check of the release.
 
 Both packages include the player notes from `scripts/release/` (one copy
 for both platforms): `README.txt` at the top and `Music/README.txt` about
-music mods. They also include `licenses/ENGINE_LICENSE.txt` (PolyForm
-Noncommercial), `licenses/THIRD_PARTY_ATTRIBUTION.md` and the platform's
+music mods. The Mac zip has `README.txt` beside the app as well, because macOS
+blocks the app the first time and the notes say how to open it. They also
+include `licenses/ENGINE_LICENSE.txt` (PolyForm Noncommercial),
+`licenses/THIRD_PARTY_ATTRIBUTION.md` and the platform's
 `THIRD_PARTY_NOTICES.txt`. Keep these files in the download.
 
 Linux by hand: `bash scripts/make_release_linux.sh` on a 64-bit Linux

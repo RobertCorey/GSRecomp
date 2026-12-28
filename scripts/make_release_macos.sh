@@ -249,9 +249,14 @@ rm -rf "$app" "$archive"
 mv "$new" "$app"
 # Without extended attributes: other unzip programs would write them as files
 # inside the signed app.
-ditto -c -k --norsrc --noextattr --noqtn --keepParent "$app" "$archive"
+# The notes beside the app: how to open it the first time has to be read before.
+mkdir "$work/download"
+cp -R "$app" "$work/download/"
+cp "$root/scripts/release/README.txt" "$work/download/"
+ditto -c -k --norsrc --noextattr --noqtn "$work/download" "$archive"
 unzip -q "$archive" -d "$work/unzipped"
 codesign --verify --deep --strict "$work/unzipped/$(basename "$app")"
+cmp "$root/scripts/release/README.txt" "$work/unzipped/README.txt"
 "$python" "$root/scripts/check_release_package.py" "$archive"
 echo "App:      $app (macOS $minimum or newer)"
 echo "Download: $archive ($(du -h "$archive" | cut -f1))"
