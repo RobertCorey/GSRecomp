@@ -13,6 +13,10 @@
 //   3. What is not ticked stays as it was.
 //   4. Each weapon and piece of armor has one home, when they are ticked.
 //   5. Every other item is found as often as before.
+//      Rules 4 and 5 count what the draw put on The Lost Age's eight Mimics,
+//      and that is found nowhere: a run lacks up to eight finds, never one of
+//      rule 1. Leaving the Mimics out of the draw would change the runs
+//      already begun; it needs a new version of the save bytes.
 //   6. No shop loses all its goods; none sells a story or Psynergy item it
 //      did not sell before.
 //   7. A Mimic keeps its fight.
@@ -61,7 +65,7 @@ void require(bool condition, const std::string& message) {
 // Left out: Lucky Medals and Game Tickets, which only the games of luck take.
 constexpr std::uint16_t kNeededBrokenSeal[] = {65, 184, 185, 220, 221, 223, 224, 225, 230, 231, 232, 234, 235, 237, 242, 243, 244,
                                                200, 201, 202, 203, 204, 205, 206, 207};
-constexpr std::uint16_t kNeededLostAge[] = {65, 222, 223, 224, 242, 243, 244, 245, 326, 439, 440, 441, 448, 449, 451, 452, 453, 454, 455, 456, 457, 458, 459,
+constexpr std::uint16_t kNeededLostAge[] = {65, 222, 223, 224, 242, 243, 244, 245, 326, 439, 440, 441, 448, 449, 451, 452, 453, 454, 455, 456, 457, 458, 459, 460,
                                             198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 213, 214, 215, 217};
 std::span<const std::uint16_t> needed;
 bool is_needed(std::uint32_t id) { return std::find(needed.begin(), needed.end(), id) != needed.end(); }
@@ -113,6 +117,7 @@ void check(tr::Randomizer& r, const Rom& pristine, Rom& rom, std::uint32_t items
         else if (gear(old.value) == 2) ++before[old.value];
         if (!old.coins && is_needed(old.value)) require(now == old, where + " no longer gives item " + std::to_string(old.value) + ", which the story needs");
         if (!now.coins && is_needed(now.value)) require(now == old, where + " gives item " + std::to_string(now.value) + ", which belongs elsewhere");
+        if (r.tables.mimic(spot)) require(now.coins || (!kept(now.value) && !is_needed(now.value)), where + " is a Mimic, and item " + std::to_string(now.value) + " is lost on it");
         const bool off = c.pooled_loot && (old.coins ? !c.coins : !enabled[gear(old.value)]);
         if (spot.fixed || off || (!old.coins && kept(old.value)))
             require(now == old, where + " changed, though it should stay");
@@ -135,7 +140,7 @@ void check(tr::Randomizer& r, const Rom& pristine, Rom& rom, std::uint32_t items
                 if (item >= items.size()) return;
                 if (gear(item) < 2) ++sold[item];
                 const bool sold_before = std::count(was.begin(), was.end(), item) || std::count(was_rare.begin(), was_rare.end(), item);
-                require(!kept(item) || sold_before, shop + " sells story item " + std::to_string(item));
+                require(!(kept(item) || is_needed(item)) || sold_before, shop + " sells story item " + std::to_string(item));
             }
         for (const auto item : was)
             if (kept(item) || is_needed(item)) require(std::count(now.begin(), now.end(), item) > 0, shop + " no longer sells item " + std::to_string(item));

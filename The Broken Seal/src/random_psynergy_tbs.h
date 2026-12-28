@@ -51,8 +51,10 @@ constexpr int kClasses = 203, kPoolClasses = 85;
 // no one learned Ply). Growth 12 raises the vines on Crossbone Isle; only
 // classes past the pool teach it, so no hero ever learned it By hero, nor By
 // class without one of those classes (player report, December 2026).
+// Douse 33 clears the storms of Suhalla Desert. The Killer Ape before it drops
+// the Douse Drop, but into full bags it is lost, and the Ape comes only once.
 // Later keys are appended so the earlier ones keep their holders.
-constexpr Key kKeys[] = {{24, 0xFu}, {78, 0x7u}, {93, 0xFu}, {12, 0xFu}};
+constexpr Key kKeys[] = {{24, 0xFu}, {78, 0x7u}, {93, 0xFu}, {12, 0xFu}, {33, 0xFu, true}};
 
 // Enemy skills: enemy records live at
 // 0x08080EC8 + (id - 8) * 0x54, 0xFA of them (the getter 0x08077198 takes

@@ -127,7 +127,9 @@ struct Line { std::uint16_t id; const char* text; };
 // A Psynergy that opens puzzles: whoever holds it knows it by the time they
 // join. `holders`: bit per hero id who may hold it. In a challenge only picks
 // hold them, from level 1.
-struct Key { std::uint16_t id; std::uint8_t holders; };
+// `late`: given after all draws, so that the runs already begun only gain it
+// (or learn it sooner), with everything else as it was.
+struct Key { std::uint16_t id; std::uint8_t holders; bool late = false; };
 
 constexpr int kMaxHeroes = 8;
 
@@ -560,22 +562,31 @@ inline Plan make_plan(const Game& g, std::uint32_t seed, const gsr::challenge::C
     plan.count = kCountMin + static_cast<int>(run.below(kCountMax - kCountMin + 1));
 
     // The puzzle Psynergy: a holder each, known by the time they join.
-    Rng keys(seed, 1, 0);
-    for (int k = 0; k < g.key_count; ++k) {
+    const auto give = [&](const Key& key, Rng& keys) {
         std::vector<unsigned> can;
         if (challenge.size > 0) {
             for (int i = 0; i < challenge.size; ++i) can.push_back(challenge.picks[i]);
         } else {
             for (unsigned id = 0; id < static_cast<unsigned>(g.heroes); ++id)
-                if (g.keys[k].holders & (1u << id)) can.push_back(id);
+                if (key.holders & (1u << id)) can.push_back(id);
         }
-        if (can.empty()) continue;
+        if (can.empty()) return;
         const unsigned hero = can[keys.below(static_cast<unsigned>(can.size()))];
-        if (hero >= static_cast<unsigned>(g.heroes)) continue;
+        if (hero >= static_cast<unsigned>(g.heroes)) return;
         const int level = challenge.size > 0 ? 1
             : 1 + static_cast<int>(keys.below(static_cast<unsigned>(g.join_level[hero])));
-        plan.grants[hero].push_back({level, g.keys[k].id});
-    }
+        auto& list = plan.grants[hero];
+        const auto drawn = std::find_if(list.begin(), list.end(), [&](const Grant& o) { return o.id == key.id; });
+        if (drawn == list.end()) list.push_back({level, key.id});
+        else drawn->level = std::min(drawn->level, level);
+    };
+    Rng keys(seed, 1, 0), late_keys(seed, 6, 0);
+    for (int k = 0; k < g.key_count; ++k)
+        if (!g.keys[k].late) give(g.keys[k], keys);
+    const auto give_late = [&] {
+        for (int k = 0; k < g.key_count; ++k)
+            if (g.keys[k].late) give(g.keys[k], late_keys);
+    };
 
     // Fair Play: a starter (a pick) learns one early heal at its usual level.
     if (fair_play) {
@@ -600,6 +611,7 @@ inline Plan make_plan(const Game& g, std::uint32_t seed, const gsr::challenge::C
 
     if (by_class) {
         plan.classes = class_lists(g, seed, with_enemy_skills);
+        give_late();
         for (auto& list : plan.grants)
             std::stable_sort(list.begin(), list.end(), by_level);
         return plan;
@@ -617,8 +629,10 @@ inline Plan make_plan(const Game& g, std::uint32_t seed, const gsr::challenge::C
                        left.end());
         for (const int level : levels)
             plan.grants[hero].push_back({level, draw(rng, left, level, plan.last_level, pool(g).top_level)});
-        std::stable_sort(plan.grants[hero].begin(), plan.grants[hero].end(), by_level);
     }
+    give_late();
+    for (auto& list : plan.grants)
+        std::stable_sort(list.begin(), list.end(), by_level);
     return plan;
 }
 
@@ -648,7 +662,8 @@ inline std::vector<Grant> class_and_keys(const Game& g, unsigned cls) {
     const std::uint8_t* records = class_records(g);
     if (records && cls < static_cast<unsigned>(g.classes.count))
         out = learn_list(g, class_record(records, static_cast<int>(cls)));
-    for (int k = 0; k < g.key_count; ++k) out.push_back({1, g.keys[k].id});
+    for (int k = 0; k < g.key_count; ++k)
+        if (!g.keys[k].late) out.push_back({1, g.keys[k].id});
     return out;
 }
 

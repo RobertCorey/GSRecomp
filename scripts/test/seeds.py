@@ -190,6 +190,7 @@ def treasure(view, mark, G, part):
                     g.tap("A", 20)
                 g.until(g.foes, 600, 30)
                 g.run(60)
+                # 0xE70 has the fight number 0, which no treasure number can overwrite: that it is a fight is enough.
                 if flag != 0xE70 and [most for _, most in g.foes()] != [MIMICS[flag]]:
                     wrong.append(f"seed {run.hex()}, room {room}: the Mimic {flag:X} is a fight with {g.foes()} (HP, most)")
             if g.complaints():

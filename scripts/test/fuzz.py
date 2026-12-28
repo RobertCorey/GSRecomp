@@ -249,6 +249,8 @@ class Run:
         else:
             self.start()
             self.watched(self.g.new_game, kind == "new")
+        if self.p.get("second"):                            # connected from the start, so a replay has it too
+            self.watched(lambda: self.g.c(cmd="second_screen", kind="", arg=0))
 
     def do(self, step, note=True):
         if note:

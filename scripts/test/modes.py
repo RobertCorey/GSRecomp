@@ -424,10 +424,13 @@ def second_screen(view, mark, G):
 
     def tap(g, kind, arg):
         before = screen(g)["report"]["n"]
-        screen(g, kind, arg)
-        g.run(12)
-        said = screen(g)["report"]
-        return said["ok"] if said["n"] != before else None
+        for _ in range(3):                                  # a tap is void after 0.4 seconds, which a busy computer may take
+            screen(g, kind, arg)
+            g.run(12)
+            said = screen(g)["report"]
+            if said["n"] != before:
+                return said["ok"]
+        return None                                         # not a word: what it named is not there
 
     def hero(g, i):
         return g.UNITS + 332 * i
@@ -498,7 +501,7 @@ def second_screen(view, mark, G):
                     wrong.append(f"a tap for what is not there ({bad:X}) changed {still} to {numbers()}")
             g.keys("ST*4 .*90")                             # the menu is open
             for kind, arg in ("use", herb), ("heal", (heals or [{"id": 0}])[0]["id"] | who << 16), ("cast", 141):
-                if tap(g, kind, arg) or numbers() != still:
+                if tap(g, kind, arg) is not False or numbers() != still:
                     wrong.append(f"in the menu, a tap ({kind}) changed {still} to {numbers()}")
             g.keys("B*4 .*90 B*4 .*90")
             meet(g)

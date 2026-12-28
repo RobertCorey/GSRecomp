@@ -151,13 +151,6 @@ void check_puzzles(const rp::Game& g, std::span<const std::uint16_t> puzzles) {
     for (int k = 0; k < g.key_count; ++k) keys.insert(g.keys[k].id);
     for (int c = 0; c < g.classes.count; ++c)
         for (const rp::Grant& grant : rp::learn_list(g, rp::class_record(rp::class_records(g), c))) taught.insert(grant.id);
-    // The Broken Seal's Douse: the first place that cannot be passed without it is Suhalla Desert, and the Killer Ape in Mogall
-    // Forest, whom nobody gets past without a fight, always drops the Douse Drop (item, chance 1 in 2^0).
-    if (&g != &lost_age()) {
-        const std::uint8_t* ape = gbarecomp::active_bus()->rom_ptr() + 0x80EC8u + 70u * 0x54u;
-        require(ape[0x4E] == 201 && ape[0x4F] == 0 && ape[0x50] == 1, "the Killer Ape is not sure to drop the Douse Drop");
-        taught.erase(33);
-    }
     for (const std::uint16_t id : puzzles)
         require(keys.count(id) || !taught.count(id), "puzzle Psynergy " + std::to_string(id) + " comes from a class, and nobody is sure to learn it");
 }
