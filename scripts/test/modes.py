@@ -88,6 +88,39 @@ def hard(view, mark, G):
     return wrong
 
 
+def hard_switched(view, mark, G):
+    """Difficulty in the settings of a game that has begun: A keeps it and it is saved, B leaves it as it was, and back on Normal the same enemy
+    has what it always had."""
+    def settings(g, turns, last="A"):
+        for k in ("ST", "D", "D", "A", "D", "D", "D", "D", *turns, last, "B", "B", "B"):
+            g.tap(k, 60, 6)
+
+    wrong, saves, met = [], {}, {}
+    # name: (which save it starts from, turns of the row, key that ends it). All take the same time, so that the same enemy comes.
+    for name, start, turns, last in (("on", None, "RR", "A"), ("still on", "on", "RL", "A"), ("off again", "on", "LL", "A"), ("given up", "on", "LL", "B")):
+        with G(view) as g:
+            if start is None:
+                begin(g)
+                settings(g, turns, last)
+                g = save_and_continue(g, view)
+                g.close()
+                saves[name] = g.save_path
+                continue
+        with G(view, save=saves[start]) as g:
+            if not g.resume():
+                return ["the save does not go on"]
+            settings(g, turns, last)
+            met[name] = meet(g)
+            mark(name, g)
+            wrong += g.complaints()
+    hard, off, same = met["still on"], met["off again"], met["given up"]
+    if hard != [[a * 3 // 2, b * 3 // 2] for a, b in off]:
+        wrong.append(f"enemies had {hard} (HP, most) on Hard and have {off} back on Normal, not two thirds")
+    if same != hard:
+        wrong.append(f"after B the enemies have {same}, before it {hard}")
+    return wrong
+
+
 def randomizer(view, mark, G):
     """Everything random: the save notes every choice, the heroes know other Psynergy than usual, a fight can be won, and the run is
     the same one after a save and Continue. Without, the save holds nothing of it. The seed differs each time (so its memory is not compared); a failure names it.
@@ -135,7 +168,7 @@ def everybody(g):
 
 def challenge(view, mark, G):
     """Challenge Mode with one, two and three heroes, in The Lost Age also four: only those chosen stand, and not whoever is there anyway:
-    at the start, after a save, Continue and a fight, and when somebody joins who was not chosen. That nothing revives them is not tried."""
+    at the start, after a save, Continue and a fight, and when somebody joins who was not chosen."""
     with G(view) as g:
         begin(g)
         if any(g.read(CHALLENGE, 4)) or not all(u["hp"] for u in g.party()):
@@ -182,6 +215,85 @@ def challenge(view, mark, G):
     return wrong
 
 
+def challenge_defeat(view, mark, G):
+    """A fight lost in Challenge Mode by a hero the game does not think of: the Sanctum brings back one of the party, and in a challenge that
+    has to be the hero who was chosen, or nobody is left to play with. The save of that goes on."""
+    wrong = []
+    pick = WHO[G.which][1]                                  # Garet or Jenna alone; the game brings back Isaac or Felix
+    with G(view) as g:
+        begin(g, heroes=(1,))
+
+        def standing(when):
+            up = [i for i in everybody(g) if g.unit(i)["hp"]]
+            return [] if up == [pick] else [f"{when} heroes {up} stand, not {[pick]}"]
+        wrong += standing("at the start")
+        meet(g)
+        at, foes = g.u32(g.FOES), len(g.foes())
+        g.poke([(at + 332 * i + o, struct.pack("<H", 900)) for i in range(foes) for o in (0x10, 0x34, 0x38)])
+        for n in range(400):
+            if not g.battle():
+                break
+            if n % 8 == 7:
+                g.poke([(g.UNITS + 332 * pick + 0x38, struct.pack("<H", 1))] if g.unit(pick)["hp"] else [])
+            g.tap("A", 20)
+        else:
+            return ["the fight is not lost"]
+        g.run(900)
+        mark("after it", g)
+        wrong += standing("after the lost fight")
+        if wrong:
+            g.shot(f"challenge-defeat-{g.which}")
+        g = save_and_continue(g, view)
+        with g:
+            wrong += standing("after Continue")
+            wrong += g.complaints()
+    return wrong
+
+
+def challenge_revive(view, mark, G):
+    """Water of Life and the Sanctum bring back a chosen hero, not one who was left out, and take nothing for trying: no item, no coins."""
+    wrong = []
+    left, friend = (0, 1) if G.which == "tbs" else (4, 5)
+    with G(view) as g:
+        begin(g, heroes=(3, 1))
+        first, bag = everybody(g)[0], lambda: g.read(g.UNITS + 332 * first + 0xD8, 8)
+        hp = lambda: (g.unit(friend)["hp"], g.unit(left)["hp"])
+        down = [(g.UNITS + 332 * friend + 0x38, bytes(2)), (g.COINS, struct.pack("<I", 5000))]
+        g.poke(down + [(g.UNITS + 332 * first + 0xD8, struct.pack("<3H", 189, 189, 189) + bytes(24))])
+        to_left, to_friend = ("R", "R") if g.which == "tbs" else ("RR", "L")        # from the one with the item, who stands first
+        for k in "ARRAAAA" + to_left + "A":
+            g.tap(k, 60, 6)
+        mark("item refused", g)
+        if hp() != (0, 0) or bag()[4:6] != struct.pack("<H", 189):
+            wrong.append(f"Water of Life for hero {left}, who was left out: HP {hp()}, bag {bag().hex()}")
+        for k in to_friend + "A":
+            g.tap(k, 60, 6)
+        g.run(200)
+        if not hp()[0] or hp()[1] or bag()[4:6] == struct.pack("<H", 189):
+            wrong.append(f"Water of Life for hero {friend}, who was chosen: HP {hp()}, bag {bag().hex()}")
+        for _ in range(6):
+            g.tap("B", 40, 6)
+        g.warp(*{"tbs": (9, 1), "tla": (12, 1)}[g.which])
+        g.run(300)
+        g.poke(down)
+        for frames, k in ((20, "U"), (16, "R"), (50, "U"), (16, "L"), (30, "U")) if g.which == "tbs" else ((60, "U"),):
+            g.run(frames, k)                                # to the healer
+        for _ in range(24):
+            if g.coins() < 5000:
+                break
+            g.tap("A", 90, 6)
+        paid = g.coins()
+        if not hp()[0] or hp()[1] or paid == 5000:
+            g.shot(f"challenge-revive-{g.which}")
+            wrong.append(f"the Sanctum: HP {hp()} of heroes {friend}, chosen, and {left}, left out; {paid} of 5000 coins")
+        for _ in range(12):                                 # and again: now nobody needs it
+            g.tap("A", 90, 6)
+        mark("Sanctum", g)
+        if hp()[1] or g.coins() != paid:
+            wrong.append(f"the Sanctum once more: HP {hp()}, {g.coins()} coins, before {paid}")
+        return wrong + g.complaints()
+
+
 HALL = {"tbs": 190, "tla": 312}                             # the Battle Arena's hall, entered by the game's own scene code
 
 
@@ -201,6 +313,20 @@ def choose_one(g):
     g.run(100)
 
 
+def into_the_circle(g):
+    """From the receptionist to the arena, when a fight is arranged."""
+    for _ in range(3):
+        g.tap("B", 120, 6)
+    for frames, key in (14, "D"), (40, "R"), (20, "U"), (15, "R"), (40, "U"):
+        g.run(frames, key)
+        g.run(30)
+    for _ in range(12):                                     # "Good luck!", and through the gate
+        g.tap("A", 60, 6)
+        g.run(30, "U")
+        if g.battle():
+            break
+
+
 def custom_battle(view, mark, G):
     """Custom Battle: one opponent chosen with the receptionist, into the circle, and won. Switched off, she asks nothing more."""
     with G(view, options={"CustomBattle": 0}) as g:
@@ -217,16 +343,7 @@ def custom_battle(view, mark, G):
         if "1 opponents chosen" not in g.log():
             g.shot("custom-battle-choice")
             return ["no opponent was chosen"]
-        for _ in range(3):
-            g.tap("B", 120, 6)
-        for frames, key in (14, "D"), (40, "R"), (20, "U"), (15, "R"), (40, "U"):
-            g.run(frames, key)
-            g.run(30)
-        for _ in range(12):                                 # "Good luck!", and through the gate
-            g.tap("A", 60, 6)
-            g.run(30, "U")
-            if g.battle():
-                break
+        into_the_circle(g)
         g.run(400)
         if not g.battle() or len(g.foes()) != 1:
             g.shot("custom-battle")
@@ -237,6 +354,58 @@ def custom_battle(view, mark, G):
         g.run(300)
         if g.room() != HALL[g.which]:
             wrong.append(f"after the fight the party is in room {g.room()}")
+        return wrong + g.complaints()
+
+
+def custom_battle_crowded(view, mark, G):
+    """Custom Battle with as many of the biggest monsters as fit, against four heroes: more pictures than the console has room for. The menu
+    has to get its own all the same, and everybody looks the same in the Console view as in the middle of a wide one."""
+    cleared, grants, team = {"tbs": (0x0200044F, 0x03001B10, (0, 1, 2, 3)), "tla": (0x02000021, 0x020036E0, (4, 5, 6, 7))}[G.which]
+    with G(view, options={"CustomBattle": 1}) as g:
+        to_receptionist(g)
+        g.poke([(cleared, b"\1"), (g.FLAGS, (0, sum(1 << i for i in team))), (g.PARTY, bytes(team))]    # every monster is there to choose
+               + [(g.UNITS + 332 * i + o, struct.pack("<H", 900)) for i in team for o in (0x10, 0x34, 0x38)])
+        for k in "AAAA":
+            g.tap(k, 90, 6)
+        g.tap("R", 30)                                      # the bosses, and the last of them
+        for _ in range(30):
+            g.tap("RB", 12)
+        for _ in range(12):
+            if "opponents chosen" in g.log():
+                break
+            g.tap("A", 90, 6)
+        into_the_circle(g)
+        g.run(400)
+        if not g.battle():
+            g.shot("custom-battle-crowded")
+            return ["the fight does not come"]
+        table = struct.unpack("<192H", g.read(grants, 384))
+        if not any(size > 16 and 0x8000 <= at < 0xFFFF for size, at in zip(table[::2], table[1::2])):
+            return ["the pictures fit in the console's memory: this shows nothing"]
+        wrong, state = [], g.dir + "/crowded.st"
+        g.store(state)
+        pictures = []
+        for v in (view, "320x160"):
+            with G(v, options={"CustomBattle": 1}) as other:
+                other.load(state)
+                other.run(3)
+                w, h, data = other.picture()
+                size, left = len(data) // (w * h), (w - 240) // 2
+                pictures.append(b"".join(data[(y * w + left) * size:(y * w + left + 240) * size] for y in range(h)))
+        if pictures[0] != pictures[1]:
+            wrong.append("the Console view shows other pictures than the middle of the wide view")
+        for _ in range(40):
+            if commands(g):
+                break
+            g.tap("A", 30)
+        else:
+            wrong.append("the menu does not open")
+        g.run(60)
+        mark("menu", g)
+        if any(g.read(0x06000000, 32)):                     # where the menu's pictures went when they got no room
+            wrong.append("the empty tile of the background is overwritten")
+        if wrong:
+            g.shot("custom-battle-crowded")
         return wrong + g.complaints()
 
 
@@ -553,6 +722,6 @@ def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
-             lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
+             lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded)] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
           lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, encounters, autosave, enemy_hp_bar)]

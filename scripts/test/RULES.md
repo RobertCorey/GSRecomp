@@ -161,12 +161,12 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Custom Battle
 - Label: beta
 - Rule: The chosen enemies and arena come, the fight ends, and the party and the save are afterwards as they were.
-- Shown by: `nothing yet`, `game: beta custom battle`, `game: custom battle link *`
+- Shown by: `nothing yet`, `game: beta custom battle`, `game: beta custom battle crowded`, `game: custom battle link *`
 
 ### Hard Mode
 - Label: beta
 - Rule: Enemies have the higher numbers that the menu names, once and not twice, also after loading. Nothing else changes.
-- Shown by: `nothing yet`, `game: beta hard`
+- Shown by: `nothing yet`, `game: beta hard`, `game: beta hard switched`
 
 ### Randomizer
 - Label: beta
@@ -176,7 +176,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Challenge Mode
 - Label: beta
 - Rule: Only the chosen heroes fight. The choice survives saving.
-- Shown by: `nothing yet`, `game: beta challenge`, `game: challenge pick again *`
+- Shown by: `nothing yet`, `game: beta challenge`, `game: beta challenge defeat`, `game: beta challenge revive`, `game: challenge pick again *`
 
 ### Music mods
 - Label: beta
