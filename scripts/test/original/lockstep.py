@@ -93,6 +93,7 @@ class Pair:
         self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
         self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
         self.met, self.after = b"", []                      # after: the rows of .late where seed, place or people differ, by name
+        self.sent, self.following = "", False               # the buttons of the last step; is it a recording, see follow()
         self.held = ""                                      # the buttons of the last frame, also from one play() to the next
         self.gap = False                                    # in_the_gap() was so in a frame that is not compared
         self.shut = -99                                     # when the last of those pages was left
@@ -288,7 +289,8 @@ class Pair:
     def step(self, keys=""):
         """One frame in both. Returns the differences, [] when there are none, None when they cannot be compared now: one
         is in the middle of its work, or needed more refreshes for it."""
-        self.g.run(1, keys)
+        self.g.run(1, self.sent if self.early and not self.following else keys)     # just before the refresh's routine: that one
+        self.sent = keys                                    # still has the buttons that the original had a frame ago
         self.seen = self.o.picture() if self.card else None
         self.chance = self.o.run(1, keys)["chances"] > 0
         self.frames += 1
@@ -340,6 +342,7 @@ class Pair:
         """n frames with the same keys in one go. True when nothing differs after them; else both are back at the start."""
         if not self.level or self.streak:
             return False
+        self.sent = keys
         self.g.run(n, keys)
         if self.card:
             self.o.run(n - 1, keys)
@@ -448,7 +451,7 @@ class Pair:
     def follow(self, keys):
         """As play(), for the presses of a recording: they go by the recompiled game's own frames. What it plays while the two
         meet again is part of the recording, or the presses after it would come too late."""
-        start = self.ran
+        start, self.following = self.ran, True
         while self.ran - start < len(keys):
             at = self.ran - start
             n = 1
