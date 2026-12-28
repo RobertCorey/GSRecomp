@@ -20,6 +20,7 @@
 //     hook.
 // step_once() drives execution through `runtime_dispatch`.
 
+#include "companion_bridge.h"
 #include "runtime.h"
 #include "soft_reset.h"
 #include "view_config.h"
@@ -41,7 +42,6 @@ extern "C" unsigned long long g_cost_irq_handler_ns;
 extern "C" unsigned long long g_cost_irq_handler_calls;
 
 #include "asset_picker.h"
-#include "companion_bridge.h"
 #include "crc32.h"
 #include "env_flag.h"
 #include "file_replace.h"
@@ -2549,6 +2549,11 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             shown.clear();
             return do_savestate_load(p, e);
         };
+        ctx.second_screen = [](const std::string& kind, int arg) {
+            companion::set_display(true, true);
+            if (!kind.empty()) companion::action(kind, arg);
+            return companion::snapshot_json();
+        };
         // As when a player picks another view or drags the window's edge.
         ctx.set_view = [&](int width, int height) -> bool {
             if (!fixed_widescreen_allowed || !park_and_wait(2000)) return false;
@@ -2563,11 +2568,6 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         };
         ctx.fp_save = [](const std::string& p) {
             return runtime_fp_save_file(p.c_str());
-        };
-        ctx.second_screen = [](bool on, const std::string& kind, int arg) {
-            companion::pretend_display(on);
-            if (!kind.empty()) companion::action(kind, arg);
-            return companion::snapshot_json();
         };
         ctx.misses_query = []() {
             return gbarecomp::self_heal_misses_json();

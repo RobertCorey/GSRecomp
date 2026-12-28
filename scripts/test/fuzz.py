@@ -67,6 +67,7 @@ def plan(which, seed, points):
         song = -extra.randrange(1, 1000)
         out["options"].update({f"AreaMusic_{i}_0": song for i in range(400)}, MusicShuffle=-song, AreaMusic=1)
         out["options"].update({f"BattleMusic_{i}": extra.randrange(1, 120) for i in range(1, 120)})
+    out["second"] = extra.random() < 0.3                    # a handheld's second screen is there, and tapped
     kind = r.random()
     if points and kind < 0.7:
         out["start"] = ["checkpoint", r.choice(points)]
@@ -168,7 +169,7 @@ class Run:
     """Plays a plan and tells what broke."""
     def __init__(self, p, exe, folder):
         self.p, self.exe, self.folder, self.g, self.done, self.copies = p, exe, folder, None, [], []
-        self.seen, self.logs = 0, []
+        self.seen, self.logs, self.taps = 0, [], random.Random(p["seed"] + 2_000_003)
         os.makedirs(folder, exist_ok=True)
 
     def start(self, save=None, view=None):
@@ -248,6 +249,8 @@ class Run:
         else:
             self.start()
             self.watched(self.g.new_game, kind == "new")
+        if self.p.get("second"):                            # connected from the start, so a replay has it too
+            self.watched(lambda: self.g.c(cmd="second_screen", kind="", arg=0))
 
     def do(self, step, note=True):
         if note:
@@ -283,6 +286,9 @@ class Run:
                 self.watched(g.run, 200)
         elif what == "twice":
             self.twice(step[1], step[2])
+        elif what == "tap":
+            self.watched(lambda: g.c(cmd="second_screen", kind=step[1], arg=step[2]))
+            self.watched(g.run, 8)
         elif what == "strong":
             self.watched(g.strengthen)
         elif what == "modes":
@@ -291,6 +297,24 @@ class Run:
             self.watched(g.poke, gifts(g, random.Random(step[1])))
             self.watched(g.strengthen)
         self.look()
+
+    def tap(self):
+        """Now and then a tap on the second screen, in any moment: something it offers, or something it does not."""
+        if not self.p.get("second") or self.taps.random() > 0.15:
+            return
+        r, g = self.taps, self.g
+        said = self.watched(lambda: g.c(cmd="second_screen", kind="", arg=0))["screen"]["game"]
+        if not said or not said["party"]:
+            return
+        who, target = r.choice(said["party"]), r.choice(said["party"])["id"]
+        kind, arg = "use", r.randrange(1 << 21)
+        if r.random() < 0.5 and said["psy"]:
+            spell = r.choice(said["psy"])
+            kind, arg = ("heal", spell["id"] | target << 16) if spell["heal"] else ("cast", spell["id"])
+        elif r.random() < 0.9 and who["items"]:
+            item = r.choice(who["items"])
+            arg = item["s"] | who["id"] << 4 | target << 8 | item["id"] << 12
+        self.do(["tap", kind, arg])
 
     def twice(self, keys, copy):
         """From one savestate the same presses must lead to the same place, also in a copy of the program that has seen nothing
@@ -377,6 +401,7 @@ class Run:
                 step = ["run", presses(r, self.watched(self.g.mode))]
                 frames -= sum(n for _, n in step[1])
             self.do(step)
+            self.tap()
 
     def clean(self):
         for g in self.copies:

@@ -28,14 +28,13 @@ namespace gbarecomp::companion {
 inline constexpr const char* kOptionScreen = "SecondScreen";
 // A second display is connected: the menu offers the setting.
 bool display_present();
+// Says whether there is one and whether it can be touched: the app, or a test.
+void set_display(bool present, bool touch);
 // The player's choice. Until they choose: on when that display is a touch
 // screen, off when it is not (a TV that shows a copy of the phone).
 bool screen_enabled();
 void set_screen_enabled(bool on);
 inline bool showing() { return display_present() && screen_enabled(); }
-
-// For the tests: as if a second touch screen were connected, or none.
-void pretend_display(bool on);
 
 // --- the game's part (emulation thread) ------------------------------------
 void publish_game(std::string json_object);

@@ -9,6 +9,10 @@
 
 namespace gsr::treasure::tla_data {
 
+// The treasure table's Mimic records (kind 0x81): their content word is the
+// number of the fight.
+inline constexpr std::uint16_t mimics[] = {0xE70, 0xE71, 0xE72, 0xE73, 0xE74, 0xE75, 0xE76, 0xE77, 0xE78};
+
 struct RegionalVisit {
     std::string_view place;
     std::uint16_t section;

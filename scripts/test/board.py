@@ -90,7 +90,7 @@ def helpers(path):
             words = re.findall(r"^\s*(?:from|import) ([\w.]+)", f.read(), re.M)
     except OSError:
         return path, "game.py"
-    more = {w.replace(".", "/") + ".py" for w in words if w.startswith("bugs.") or w in ("scenes", "modes", "seamless")}
+    more = {w.replace(".", "/") + ".py" for w in words if w.startswith("bugs.") or w in ("scenes", "modes", "seamless", "seeds")}
     return path, *sorted(more), "game.py"
 
 
@@ -101,7 +101,7 @@ def files_of(what, name):
     if what == "game":
         words = name.split()
         if words[0] != "bug":
-            return "scenes.py", "modes.py", "seamless.py", "game.py"
+            return "scenes.py", "modes.py", "seeds.py", "seamless.py", "game.py"
         words = words[3:] if words[1:3] == ["lost", "age"] else words[1:]
         return helpers("bugs/" + "_".join(words[:-1]) + ".py")
     return {"full": (f"full/{name.split(':')[0]}.py", "full/checkpoints.py", "game.py"), "window": ("window.py", "hands.py", "hands.mm", "game.py"),

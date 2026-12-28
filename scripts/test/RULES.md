@@ -180,7 +180,10 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Randomizer
 - Label: beta
 - Rule: The same seed and choices give the same run, on every system. The run survives saving. Nothing the story needs disappears.
-- Shown by: `nothing yet`, `game: beta randomizer`
+  Every seed can be finished: what the story asks for stays where it is, and somebody knows each Psynergy that puzzles need.
+  Every treasure, shop and gift holds what the run says; a Mimic stays a Mimic, and what the draw put on one of the eight in The Lost
+  Age is found nowhere (nothing the story needs). Loading a file without a run brings the usual game back.
+- Shown by: `nothing yet`, `game: beta randomizer`, `game: beta randomizer *`, `engine: mode_rules`
 
 ### Challenge Mode
 - Label: beta
@@ -197,7 +200,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: beta
 - Rule: Android only, with a second display: it shows what the game's memory says. A tap does what the game's own menu would do, at the
   same cost, or nothing. Without a second display, or switched off, nothing changes.
-- Shown by: `nothing yet`, `game: option second screen`
+- Shown by: `nothing yet`, `game: option second screen`, `game: option second screen menu`
 
 ### Import from an older version
 - Label: beta
@@ -208,4 +211,4 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Other languages and romhacks
 - Label: beta
 - Rule: The main story's rule, with that ROM as the original. This includes the Arabic patches of the Japanese ROMs.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `engine: arabic_text`

@@ -111,6 +111,22 @@ add_test(NAME effect_sources COMMAND gsr_effect_sources_test)
 add_executable(gsr_new_game_flow_test tests/cpp/new_game_flow_test.cpp)
 add_test(NAME new_game_flow COMMAND gsr_new_game_flow_test)
 
+# The randomizers' save bytes and run codes, and their rules over many seeds.
+# The second needs a player's ROM: scripts/test/modes.py runs it.
+add_executable(gsr_mode_rules_test tests/cpp/mode_rules_test.cpp)
+add_executable(gsr_mode_seeds_test EXCLUDE_FROM_ALL tests/cpp/mode_seeds_test.cpp)
+foreach(target gsr_mode_rules_test gsr_mode_seeds_test)
+    target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/../shared_game"
+        "${CMAKE_SOURCE_DIR}/../engine/src/gba" "${CMAKE_SOURCE_DIR}/../engine/src/armv4t"
+        "${CMAKE_SOURCE_DIR}/../engine/src/runtime" "${CMAKE_SOURCE_DIR}/../engine/src/debug")
+endforeach()
+add_test(NAME mode_rules COMMAND gsr_mode_rules_test)
+
+# The Arabic patches' letters, with the engine's own font for notices.
+add_executable(gsr_arabic_text_test tests/cpp/arabic_text_test.cpp "${CMAKE_SOURCE_DIR}/../engine/src/runtime/host_overlay.cpp")
+target_include_directories(gsr_arabic_text_test PRIVATE "${CMAKE_SOURCE_DIR}/../shared_game" "${CMAKE_SOURCE_DIR}/../engine/src/runtime")
+add_test(NAME arabic_text COMMAND gsr_arabic_text_test)
+
 # Saves of the emulators, as the launcher imports them: no ROM.
 add_executable(gsr_emulator_save_test tests/cpp/emulator_save_test.cpp)
 target_include_directories(gsr_emulator_save_test PRIVATE "${CMAKE_SOURCE_DIR}/../engine/src/gba")
@@ -1176,6 +1192,13 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
         set(GBARECOMP_LINK_BIOS OFF CACHE BOOL "Link the local recompiled BIOS")
         add_subdirectory("${GBARECOMP_ROOT}" gbarecomp_build EXCLUDE_FROM_ALL)
     endif()
+
+    # Random Psynergy and Random Djinn over many seeds, with the game's memory
+    # but no game: needs a player's ROM, scripts/test/modes.py runs it.
+    add_executable(gsr_mode_plans_test EXCLUDE_FROM_ALL tests/cpp/mode_plans_test.cpp
+        "${GBARECOMP_ROOT}/tools/bios_smoke/dispatch_stub.cpp")
+    target_include_directories(gsr_mode_plans_test PRIVATE "${GSR_LAUNCHER_DIR}/../shared_game")
+    target_link_gbarecomp_runtime_stack(gsr_mode_plans_test)
 
     # The player builder (player_builder/): translates the player's ROM
     # with gba_recompile and compiles the game code with the bundled GCC.

@@ -77,9 +77,9 @@ void call_activity([[maybe_unused]] const char* method) {
 }  // namespace
 
 bool display_present() { return g_display.load(); }
-void pretend_display(bool on) {
-    g_touch.store(on);
-    g_display.store(on);
+void set_display(bool present, bool touch) {
+    g_touch.store(touch);
+    g_display.store(present);
 }
 bool screen_enabled() { return game_option_get(kOptionScreen, g_touch.load() ? 1 : 0) != 0; }
 void set_screen_enabled(bool on) {
@@ -241,8 +241,7 @@ void JNICALL native_action(JNIEnv* env, jclass, jstring kind, jint arg) {
 }
 
 jboolean JNICALL native_wanted(JNIEnv*, jclass, jboolean display, jboolean touch) {
-    g_touch.store(touch != JNI_FALSE);
-    g_display.store(display != JNI_FALSE);
+    set_display(display != JNI_FALSE, touch != JNI_FALSE);
     return showing() ? JNI_TRUE : JNI_FALSE;
 }
 

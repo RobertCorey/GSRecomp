@@ -325,7 +325,7 @@ class Game:
 
     def read(self, a, n):
         cmd, base = {2: ("read_ewram", 0x02000000), 3: ("read_iwram", 0x03000000), 5: ("read_pal", 0x05000000),
-                     6: ("read_vram", 0x06000000), 7: ("read_oam", 0x07000000)}[a >> 24]
+                     6: ("read_vram", 0x06000000), 7: ("read_oam", 0x07000000), 8: ("read_rom", 0x08000000)}[a >> 24]
         out = b""
         while len(out) < n:
             k = min(n - len(out), 0x8000)
@@ -397,18 +397,20 @@ class Game:
     def party(self): return [self.unit(i) for i in self.members()]
 
     def poke(self, writes):
-        """[(work RAM address, bytes, or (keep, set) bits of one byte)], by way of a savestate: the game has no other door."""
+        """[(address in either work RAM, bytes, or (keep, set) bits of one byte)], by way of a savestate: the game has no other door."""
         self.steps.append(["poke", [(a, d.hex() if isinstance(d, bytes) else d) for a, d in writes]])
         path, self.quiet = self.dir + "/poke.st", True
         self.store(path)
         with open(path, "rb") as f:
             b = bytearray(f.read())
-        ram = self.read(0x02000000, 0x40000)
-        o = b.find(ram)
-        if o < 0:
-            raise RuntimeError("work RAM not found in the savestate")
+        found = {}
         for a, d in writes:
-            a += o - 0x02000000
+            start, size = (0x03000000, 0x8000) if a >> 24 == 3 else (0x02000000, 0x40000)
+            if start not in found:
+                found[start] = b.find(self.read(start, size))
+                if found[start] < 0:
+                    raise RuntimeError("work RAM not found in the savestate")
+            a += found[start] - start
             if isinstance(d, tuple):
                 d = bytes([b[a] & d[0] | d[1]])
             b[a:a + len(d)] = d

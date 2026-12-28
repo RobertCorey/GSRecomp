@@ -46,7 +46,7 @@ constexpr std::uint32_t kRoom = 0x02000420u;
 
 inline Randomizer state{{tla_data::spots,
                          {tla_data::shop_items, tla_data::shop_weapons, tla_data::shop_armour},
-                         kItemCount, kShops, tla_data::region_sections}};
+                         kItemCount, kShops, tla_data::region_sections, tla_data::mimics}};
 inline std::vector<std::uint8_t> pristine_table;  // the treasure table
 
 inline std::uint32_t item_table() { return TLA_ROM(0x080B2364u); }

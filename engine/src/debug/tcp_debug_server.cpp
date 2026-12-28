@@ -792,6 +792,11 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
         cmd_read_region(ctx.bus->ewram_ptr(), 256 * 1024, req, out, 0x02000000u);
         return;
     }
+    if (contains("\"read_rom\"")) {                        // as it is now: the randomizer writes into it
+        if (!ctx.bus) { emit_error(out, "bus unavailable"); return; }
+        cmd_read_region(ctx.bus->rom_ptr(), ctx.bus->rom_size(), req, out, 0x08000000u);
+        return;
+    }
     if (contains("\"read_io\"")) {
         if (!ctx.bus) { emit_error(out, "bus unavailable"); return; }
         cmd_read_io_dynamic(*ctx.bus, req, out);
@@ -1076,16 +1081,6 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
         out = buf;
         return;
     }
-    if (contains("\"second_screen\"")) {
-        uint64_t on = 1, arg = 0;
-        std::string kind;
-        extract_uint(req, "\"on\"", on);
-        extract_uint(req, "\"arg\"", arg);
-        extract_string(req, "\"tap\"", kind);
-        if (ctx.second_screen) out = ctx.second_screen(on != 0, kind, static_cast<int>(arg));
-        else emit_error(out, "second_screen callback not wired");
-        return;
-    }
     if (contains("\"savestate_load\"")) {
         if (!ctx.savestate_load) {
             emit_error(out, "savestate_load callback not wired");
@@ -1111,6 +1106,15 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
                       static_cast<unsigned>(pc),
                       static_cast<unsigned long long>(frame_counter(ctx)));
         out = buf;
+        return;
+    }
+    if (contains("\"second_screen\"")) {
+        std::string kind;
+        uint64_t arg = 0;
+        extract_string(req, "\"kind\"", kind);
+        extract_uint(req, "\"arg\"", arg);
+        if (!ctx.second_screen) { emit_error(out, "no second screen here"); return; }
+        out = "{\"ok\":true,\"screen\":" + ctx.second_screen(kind, static_cast<int>(arg)) + '}';
         return;
     }
     if (contains("\"quit\"")) {
