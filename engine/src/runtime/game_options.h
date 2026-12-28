@@ -27,8 +27,11 @@ inline constexpr const char* kOptionMusicMod = "MusicMod";
 inline constexpr const char* kOptionMusicVolume = "MusicVolume";
 inline constexpr const char* kOptionEffectsVolume = "EffectsVolume";
 inline constexpr const char* kOptionSpeechVolume = "SpeechVolume";
-// F1 > Music: the player's own area and battle tracks. On when absent.
+// F1 > Music: the player's own area and battle tracks. Off when absent, for
+// the game and the launcher: picks kept by versions up to 0.9.6 without it
+// were never heard. A pick made now writes it.
 inline constexpr const char* kOptionAreaMusic = "AreaMusic";
+inline constexpr int kAreaMusicDefault = 0;
 inline constexpr const char* kOptionConfirmQuit = "ConfirmQuit";
 
 void game_options_load(const std::string& path);

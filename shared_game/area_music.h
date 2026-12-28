@@ -46,7 +46,7 @@ public:
     // version 0.9.6 a pick alone left it off and wrote nothing here: such
     // picks were never heard and stay silent.
     static bool choices_enabled() {
-        return gbarecomp::game_option_get(gbarecomp::kOptionAreaMusic, 0) != 0;
+        return gbarecomp::game_option_get(gbarecomp::kOptionAreaMusic, gbarecomp::kAreaMusicDefault) != 0;
     }
     // Saves one row; 0 is its default. Any other choice also turns the
     // choices on, so what the player just picked is heard. An area's row

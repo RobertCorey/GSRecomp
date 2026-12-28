@@ -1154,7 +1154,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             music_on[game] = music_found[game] && choice.value_or(false);
             music_ask[game] = music_found[game] && !choice;
             area_music_on[game] = gsr_collection::music_mod_choice(
-                options_file(game), gbarecomp::kOptionAreaMusic).value_or(true);
+                options_file(game), gbarecomp::kOptionAreaMusic).value_or(gbarecomp::kAreaMusicDefault != 0);
         }
     };
     if (preview.empty()) refresh_music();

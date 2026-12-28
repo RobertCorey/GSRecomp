@@ -530,6 +530,23 @@ def second_screen_menu(view, mark, G):
 
     with G(view) as g:
         begin(g)
+        save_and_continue(g, view).close()
+        with G(view, save=g.save_path) as again:            # the list under Continue, with a saved file marked, and moved about in
+            again.run(1000)
+            for k in ("ST ST A" if g.which == "tbs" else "ST ST ST A A").split() + ["D", "U"] * 2:
+                for part in range(5):
+                    again.run(20) if part else again.tap(k, 14, 6)
+                    if shown := again.c(cmd="second_screen", kind="", arg=0)["screen"]["game"]:
+                        wrong.append(f"no file is loaded yet, on the way to Continue after {k} it shows {[h['n'] for h in shown['party']]}, room {again.room()}")
+                        break
+            again.tap("A", 100, 6)
+            again.until(lambda: again.mode() == "free", 1200)
+            again.run(30)
+            if not again.c(cmd="second_screen", kind="", arg=0)["screen"]["game"]:
+                wrong.append("a file is loaded and it shows nothing")
+
+    with G(view) as g:
+        begin(g)
         g.keys("ST .*60 B .*60")                            # who has opened no menu yet does not count as walking
         who = g.members()[0]
         at = g.UNITS + 332 * who
@@ -593,7 +610,26 @@ def second_screen_menu(view, mark, G):
         if how[0] is not False or g.unit(who) != now:
             wrong.append(f"a Herb that is gone: {how}, {now['hp']} HP {g.unit(who)['hp']}")
 
+        g.load(start)
+        g.poke([(at + 0x38, struct.pack("<h", now["hpmax"]))])
+        g.run(30)
+        before = g.unit(who)
+        how = tap("heal", cure["id"] | who << 16)
+        if how[0] is not False or g.unit(who) != before:
+            wrong.append(f"Cure with full HP: {how}, {before['pp']} PP {g.unit(who)['pp']}")
+
         mark("second screen", g)
+        wrong += g.complaints()
+    with G(view, options={"SecondScreen": 0}) as g:         # there, but switched off: it is told nothing, and a tap does nothing
+        begin(g)
+        g.keys("ST .*60 B .*60")
+        g.poke([(g.UNITS + 332 * who + 0x38, struct.pack("<h", 10))])
+        g.run(30)
+        before = g.unit(who)
+        g.c(cmd="second_screen", kind="heal", arg=cure["id"] | who << 16)
+        g.run(12)
+        if g.c(cmd="second_screen", kind="", arg=0)["screen"]["game"] or g.unit(who) != before:
+            wrong.append(f"switched off, a tap changed {before} to {g.unit(who)}, or it is told something")
         wrong += g.complaints()
     return wrong
 

@@ -662,8 +662,7 @@ inline std::vector<Grant> class_and_keys(const Game& g, unsigned cls) {
     const std::uint8_t* records = class_records(g);
     if (records && cls < static_cast<unsigned>(g.classes.count))
         out = learn_list(g, class_record(records, static_cast<int>(cls)));
-    for (int k = 0; k < g.key_count; ++k)
-        if (!g.keys[k].late) out.push_back({1, g.keys[k].id});
+    for (int k = 0; k < g.key_count; ++k) out.push_back({1, g.keys[k].id});
     return out;
 }
 

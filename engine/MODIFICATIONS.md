@@ -345,7 +345,7 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   window. This keeps the resumed playback from sampling newly wrapped data.
 - **Area soundtrack integration.** The host exposes an
   optional game-owned F1 Music page (hidden unless registered), and a shared
-  `AreaMusic` enable key (on when absent). Integer options support batch edits and prefix resets under
+  `AreaMusic` enable key (off when absent; a pick turns it on). Integer options support batch edits and prefix resets under
   one lock and one atomic file replacement (including whole-music shuffles). Recording metadata accepts a display title; m4a replacement
   accepts a requested-header/playing-header pair, so game-owned native song
   substitutions select the matching recording and fall back to those native

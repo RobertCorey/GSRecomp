@@ -50,8 +50,9 @@ track, excluding their original and current choices. You can always select
 a specific track from the dropdown instead, or use the row's **Reset**.
 
 Choices are saved separately for each game. **Reset** restores just that
-row's default. **Enable area music choices** is on by default. Turning it off
-keeps your selections for later; picking a track turns it back on. The
+row's default. **Enable area music choices** is off until you
+pick a track, which turns it on. Turning it off keeps your selections for
+later. The
 launcher has the same switch.
 
 Earlier track-specific swaps remain visible as extra rows beneath their

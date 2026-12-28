@@ -205,6 +205,27 @@ void check_psynergy(const rp::Game& g, gba::GbaBus& b, unsigned bits, const gsr:
             "the same seed gives other Psynergy");
 }
 
+// Challenge Mode alone: the leader knows every puzzle Psynergy, in any class.
+void check_leader(const rp::Game& g, gba::GbaBus& b, const gsr::challenge::Config& party) {
+    rp::store(g, {});
+    gsr::challenge::store(party);
+    const unsigned hero = party.picks[0];
+    const std::uint32_t record = g.records + hero * g.record_size;
+    for (int cls = 1; cls < g.classes.count; ++cls) {
+        if (!rp::class_type(rp::class_record(rp::class_records(g), cls))) continue;
+        for (unsigned i = 0; i < rp::kSlots; ++i) b.write32(record + rp::kAbilities + i * 4u, 0);
+        for (unsigned i = 0; i < rp::kItemSlots; ++i) b.write16(record + rp::kItems + i * 2u, 0);
+        b.write8(record + rp::kLevel, 1);
+        b.write8(record + rp::kClass, static_cast<std::uint8_t>(cls));
+        const std::string who = "the leader, hero " + std::to_string(hero) + " in class " + std::to_string(cls);
+        if (!rp::rebuild(g, b, hero)) return require(false, who + ": the game's own list is used");
+        std::set<std::uint16_t> now;
+        for (unsigned i = 0; i < rp::kSlots; ++i) now.insert(b.read16(record + rp::kAbilities + i * 4u) & rp::kIdMask);
+        for (int k = 0; k < g.key_count; ++k)
+            require(now.count(g.keys[k].id), who + " does not know puzzle Psynergy " + std::to_string(g.keys[k].id));
+    }
+}
+
 // All places visited in a random order; `owned` Djinn are there before.
 void check_djinn(const rd::Game& g, gba::GbaBus& b, rp::Rng& pick, int owned) {
     const std::vector<int> target = rd::plan(g, seed_now);
@@ -264,6 +285,7 @@ int main(int argc, char** argv) {
                 if (std::count(party.picks.begin(), party.picks.begin() + i, hero) == 0) party.picks[i++] = hero;
             }
             check_psynergy(psynergy, bus, choice_now, party);
+            if (n < 8) check_leader(psynergy, bus, party);
         }
         check_djinn(djinn, bus, pick, 0);
         check_djinn(djinn, bus, pick, static_cast<int>(pick.below(static_cast<unsigned>(djinn.count))));
