@@ -459,16 +459,28 @@ def custom_battle_crowded(view, mark, G):
             return ["the pictures fit in the console's memory: this shows nothing"]
         wrong, state = [], g.dir + "/crowded.st"
         g.store(state)
-        pictures = []
-        for v in (view, "320x160"):
-            with G(v, options={"CustomBattle": 1}) as other:
+        if len(g.foes()) < 3:
+            return [f"no crowd: {g.foes()}"]
+        card = dict.fromkeys(("GSR_GPU_FIELD", "GSR_GPU_FIELD_ONLY", "GSR_GPU_FIELD_WIDE"), "0")
+
+        def middle(v, env, frames):
+            """240 pixels from the middle, above the text and its blinking arrow, of these pictures in a row."""
+            out = []
+            with G(v, options={"CustomBattle": 1}, env=env) as other:
                 other.load(state)
-                other.run(3)
-                w, h, data = other.picture()
-                size, left = len(data) // (w * h), (w - 240) // 2
-                pictures.append(b"".join(data[(y * w + left) * size:(y * w + left + 240) * size] for y in range(h)))
-        if pictures[0] != pictures[1]:
+                for n in frames:
+                    other.run(n)
+                    w, h, data = other.picture()
+                    size, left = len(data) // (w * h), (w - 240) // 2
+                    out.append(b"".join(data[(y * w + left) * size:(y * w + left + 240) * size] for y in range(130)))
+            return out
+        wide = middle("320x160", {}, (3,))[0]
+        if middle(view, {}, (3,))[0] != wide:
             wrong.append("the Console view shows other pictures than the middle of the wide view")
+        # Without the graphics card a picture comes one earlier, and colours are rounded another way, by a level or two.
+        off = min(max(abs(a - b) for a, b in zip(own, wide)) for own in middle(view, card, (2, 1, 1)))
+        if off > 16:
+            wrong.append(f"the console's own drawing shows other pictures than the graphics card, up to {off} of 255 apart")
         for _ in range(40):
             if commands(g):
                 break

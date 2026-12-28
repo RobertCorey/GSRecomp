@@ -353,7 +353,7 @@ void tla_sprite_memory_on_entry(std::uint32_t pc) {
 
 int tla_sprite_memory_battle_tile(std::uint16_t attr0, std::uint16_t attr2) {
     gba::GbaBus* b = bus();
-    return b && b->read32(kTlaBattleSlot) != 0u ? sprites::tile(attr0, attr2) : -1;
+    return b && b->obj_extra() && b->read32(kTlaBattleSlot) != 0u ? sprites::tile(attr0, attr2) : -1;
 }
 
 void tla_sprite_memory_restore() {
