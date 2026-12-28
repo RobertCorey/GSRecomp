@@ -119,19 +119,20 @@ HEROES = [dict(name=n, level=28 + i, experience=60000 + i, djinn=(1 << i, 2 << i
           for i, n in enumerate((b"Robin", b"Gerald", b"Iwan", b"Mia"))]
 
 
-def start_felix(t):
-    """The Lost Age after the hand-over, by the buttons a player presses, to the world map with the opening skipped. What went wrong."""
+def start_felix(t, answers="A A A"):
+    """The Lost Age after the hand-over, by the buttons a player presses, to the world map with the opening skipped. What went wrong.
+    answers: to Difficulty, the party, and the opening, which is the first row of each."""
     t.run(700)
     if not 1 <= t.log().count("[seamless]") <= 3:
         return ["The Lost Age does not take the save by itself: " + t.log()[-300:]]
-    # END, others' names: No, (the import, by itself), Isaac's name: END, Normal, whole party, skip the opening, Continue, no Autosave.
+    # END, others' names: No, (the import, by itself), Isaac's name: END, the answers, Continue, no Autosave.
     for k in "ST A D A".split():
         t.tap(k, 60, 6)
     t.run(500)
     if "Imported Clear Data" not in t.log():
         t.shot("not imported")
         return ["no Clear Data was imported"]
-    for k in "ST A A A A ST A".split():
+    for k in f"ST A {answers} ST A".split():
         t.tap(k, 60, 6)
     t.run(500)
     if t.room() != 2:

@@ -1925,12 +1925,33 @@ namespace {
 
 // Challenge Mode's revive blocks (challenge_mode.h).
 // A left-out hero answers every revive like a living one.
+// Colosso's finals (rooms 143 to 145): the official lets Isaac begin only when the party's count is 1, that is when his friends have gone
+// to cheer at the stages. Chosen heroes always come straight back (join_picks), so the finals never began. In a Challenge they
+// need not go: it is enough that everybody else has gone, or that no stage has a place left (flags 0x201 to 0x204), which chosen heroes
+// may have taken more than once.
+// The check is `bl count; cmp r0, #1; bgt` at 02009C90 of the room's code; the other count there is followed by something else.
+bool challenge_finals_may_begin(std::uint32_t lr) {
+    const std::uint32_t room = bus_read_u16(0x02000400u);
+    if (room < 143u || room > 145u || (lr >> 24) != 0x02u || bus_read_u16(lr) != 0x2801u ||
+        (bus_read_u16(lr + 2u) & 0xFF00u) != 0xDC00u) return false;
+    namespace ch = gsr::challenge;
+    const ch::Config c = ch::current();
+    if (c.size == 0) return false;
+    if ((bus_read_u8(0x02000040u + (0x200u >> 3)) & 0x1Eu) == 0x1Eu) return true;
+    for (unsigned id = 1; id < 4; ++id)  // Isaac stays
+        if (ch::joined(*ch::bus(), id) && !ch::picked(c, id)) return false;
+    return true;
+}
+
 void challenge_on_entry(std::uint32_t pc) {
     namespace ch = gsr::challenge;
     if (pc == GS_ROM(0x0807961Cu)) {
         // Join (character): returns the member count. Full party: refused.
         std::uint32_t count = 0;
         if (ch::refuse_join(g_cpu.R[0], &count)) gbarecomp::guest_return_now(pc, count);
+    } else if (pc == GS_ROM(0x08077148u)) {
+        // The number of heroes in the party.
+        if (challenge_finals_may_begin(g_cpu.R[14] & ~1u)) gbarecomp::guest_return_now(pc, 1u);
     } else if (pc == GS_ROM(0x08077F70u)) {
         // End of the opening: wakes ids 0 and 1 by name.
         ch::wake_picks(0x34u, 0x36u, 0x3Au, 0x16u);

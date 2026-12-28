@@ -3,6 +3,8 @@ name says. That a mode which is off changes nothing is shown by all other scenes
 import random
 import struct
 
+import game
+import seamless
 from game import WORLD, Game, LostAge
 
 # Payload bytes the modes use in a save file, in both games: part of the work memory from 0x02000000 on.
@@ -292,6 +294,72 @@ def challenge_revive(view, mark, G):
         if hp()[1] or g.coins() != paid:
             wrong.append(f"the Sanctum once more: HP {hp()}, {g.coins()} coins, before {paid}")
         return wrong + g.complaints()
+
+
+def challenge_finals(view, mark, G):
+    """Colosso's finals begin when Isaac's friends have gone to cheer at the four stages. Those chosen for a challenge stay with him; the
+    others still have to go, or no stage has a place left."""
+    wrong = []
+    for name, ivan, stages, begins in ("Ivan went", 0, 0, True), ("Ivan has not gone", 4, 0, False), ("no place left", 4, 0x1E, True):
+        with G(view) as g:
+            begin(g, heroes=(3, 1))                         # Mia and Garet; Isaac is there anyway
+            for k in ("ST", "B", "B"):
+                g.tap(k, 60, 6)
+            g.poke([(g.FLAGS, (0xF0, 0x0B | ivan)), (g.PARTY, bytes((3, 0, 1, 2)))])
+            g.warp(143, 3)
+            g.run(400)
+            for _ in range(80):                             # the rules
+                if g.mode() == "free":
+                    break
+                g.tap("B", 50)
+            g.poke([(g.FLAGS + (0x200 >> 3), (0xE1, stages))])
+            g.run(60, "D")                                  # to the official
+            before = g.hero()
+            for _ in range(5):
+                g.tap("A", 80)
+            g.run(60)
+            gone = g.hero() is None or abs(g.hero()[0] - before[0]) > 100
+            mark(name, g)
+            if gone != begins:
+                g.shot(f"challenge-finals-{ivan}-{stages}")
+                wrong.append(f"{name}: the first final {'begins' if gone else 'does not begin'}")
+            wrong += g.complaints()
+    return wrong
+
+
+def modes_and_seamless(view, mark, G):
+    """Modes and Seamless Mode. A challenge ends with The Broken Seal: its ending goes on to the credits as if Seamless Mode were off. The Lost
+    Age from a game that had Hard Mode asks for itself: Normal is Normal and Hard is Hard. Of the challenges it lets nobody have "Solo" with a
+    party that was handed over. What is handed over is the same in both."""
+    wrong = []
+    if G.which == "tbs":
+        with G(view, options=seamless.ON) as g:
+            begin(g, heroes=(1,))
+            if seamless.to_the_end(g):
+                g.shot("challenge-seamless")
+                wrong.append("the ending of a challenge asks to save for The Lost Age")
+            code = seamless.left(g, 600)
+            return wrong + ([] if code is None else [f"the ending of a challenge leaves the game with code {code}"])
+
+    def fill(first, second):                                # the first game's own Hard Mode
+        first[0x46A] = 2
+    for name, answers in ("plain", "A A A"), ("modes", "D A D A U A A"):
+        save = game.WORK + f"/run/seamless-modes-{name}.sav"
+        seamless.made_up(save, seamless.HEROES, 4321, fill=fill)
+        with seamless.lost_age(view, save, 1) as t:
+            wrong += seamless.start_felix(t, answers)
+            if wrong:
+                return wrong
+            wrong += [f"{name}: {w}" for w in seamless.carried(t, seamless.HEROES, 4321)]
+            rule, up = t.read(CHALLENGE, 4), [i for i in everybody(t) if t.unit(i)["hp"]]
+            if any(rule) or up != everybody(t):
+                wrong.append(f"{name}: the save says {rule.hex()}, heroes {up} stand of {everybody(t)}")
+            if t.u8(0x020004C7) != (2 if name == "modes" else 0):
+                wrong.append(f"{name}: Difficulty is {t.u8(0x020004C7)}")
+            meet(t)
+            mark(name, t)
+            wrong += t.complaints()
+    return wrong
 
 
 HALL = {"tbs": 190, "tla": 312}                             # the Battle Arena's hall, entered by the game's own scene code
@@ -722,6 +790,7 @@ def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
-             lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded)] + \
+             lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded, modes_and_seamless)
+             + ((challenge_finals,) if which == "tbs" else ())] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
           lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, encounters, autosave, enemy_hp_bar)]
