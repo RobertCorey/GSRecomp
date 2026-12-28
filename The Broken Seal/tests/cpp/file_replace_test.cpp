@@ -96,7 +96,8 @@ struct Writer {
 void killed(const char* self, const fs::path& path) {
     std::mt19937 chance(1);
     int halfway = 0;
-    for (int i = 0; i < 40; ++i) {
+    int kills = 0;
+    for (; kills < 40 || (halfway == 0 && kills < 400); ++kills) {     // more on a busy computer, where a writer starts late
         const char before = read(path)[0], letter = before == 'a' ? 'b' : 'a';
         Writer writer(self, path, letter);
         std::this_thread::sleep_for(std::chrono::milliseconds(20 + chance() % 60));
@@ -109,7 +110,7 @@ void killed(const char* self, const fs::path& path) {
         }
     }
     check(halfway > 0, "no writer was killed in the middle of a file, so this showed nothing");
-    std::printf("killed 40 times, %d of them halfway through a file\n", halfway);
+    std::printf("killed %d times, %d of them halfway through a file\n", kills, halfway);
 }
 
 void together(const char* self, const fs::path& path) {

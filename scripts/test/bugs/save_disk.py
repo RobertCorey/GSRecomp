@@ -3,6 +3,7 @@ full. The game goes on and says so; the old save stays whole; the new one is on 
 import filecmp
 import os
 import shutil
+import signal
 import tarfile
 
 import alone
@@ -47,12 +48,19 @@ class Disk:
             with open(self.folder, "w"):
                 pass
 
-    def unblock(self):
+    def unblock(self, a):
+        """The game stands still meanwhile, where that can be done: it could make the folder anew between the two."""
         if self.there:
             android.shell(f"rm {self.there} && mv {self.there}-away {self.there}")
-        else:
+            return
+        if os.name != "nt":
+            a.p.send_signal(signal.SIGSTOP)
+        try:
             os.remove(self.folder)
             os.rename(self.folder + " away", self.folder)
+        finally:
+            if os.name != "nt":
+                a.p.send_signal(signal.SIGCONT)
 
 
 def check(G, view, mark):
@@ -126,7 +134,7 @@ def check(G, view, mark):
         _, a = begin("later", twice, REST, there=None)
         if not a.until(lambda: a.text.count("could not create directory") > 2):
             wrong.append("folder comes back: it does not say that it cannot save: " + a.text[-300:])
-        disk.unblock()
+        disk.unblock(a)
         if not a.until(lambda: {2, 5} <= set(disk.files(G))):
             wrong.append("folder comes back: the saves do not come to the disk: " + a.text[-300:])
         a.stop()
@@ -145,7 +153,7 @@ def check(G, view, mark):
         disk.block()
         _, a = begin("locked", twice, REST, there=None)
         a.until(lambda: a.text.count("could not create directory") > 2)
-        disk.unblock()
+        disk.unblock(a)
         if not a.until(lambda: os.path.exists(path + "4-9")):
             wrong.append("a save that cannot be copied holds up the other file: " + a.text[-300:])
         os.chmod(path, 0o600)
@@ -163,7 +171,7 @@ def check(G, view, mark):
     disk.block()
     if not a.until(lambda: a.text.count("could not create directory") > 2):
         wrong.append("blocked: it does not say that it cannot save: " + a.text[-300:])
-    disk.unblock()
+    disk.unblock(a)
     expect(disk, [1], "blocked")
     if not a.until(lambda: 2 in disk.files(G)):
         wrong.append("blocked, then free again: the save does not come to the disk: " + a.text[-300:])
