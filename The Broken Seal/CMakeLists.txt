@@ -135,6 +135,14 @@ add_executable(gsr_settings_file_test tests/cpp/settings_file_test.cpp
     "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_replace.cpp")
 add_test(NAME settings_file COMMAND gsr_settings_file_test)
 
+# Which release the launcher offers as an update, as a full version and as a beta of a fork.
+foreach(version v1.0.0 v1.1.0-beta1)
+    add_executable(gsr_update_check_${version}_test tests/cpp/update_check_test.cpp)
+    target_compile_definitions(gsr_update_check_${version}_test PRIVATE
+        GSR_RELEASE_VERSION="${version}" GSR_RELEASE_REPOSITORY="fork/GSRecomp")
+    add_test(NAME update_check_${version} COMMAND gsr_update_check_${version}_test)
+endforeach()
+
 # Choosing the right, a wrong and a damaged ROM in the launcher. It needs SDL's headers and answers the Mac's file window by itself.
 if(APPLE)
     find_package(PkgConfig QUIET)
