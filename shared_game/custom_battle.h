@@ -59,6 +59,8 @@
 // level.
 // Limits: five kinds at most, and a space of 6 with each enemy costing
 // 2 - (small_enemy(id) != 0).
+// One giant at most: the games draw a single monster made of two halves (Kraken, Fusion Dragon, Serpent, Poseidon, Doom Dragon ...). Of two
+// chosen together one was never seen, and The Lost Age could stop when the other had fallen.
 namespace gsr::custom_battle {
 
 using Rom = std::span<const std::uint8_t>;
@@ -101,6 +103,8 @@ struct Monster {
     unsigned order = ~0u;
     unsigned level = 0;
     bool boss = false;       // on the Bosses page
+    bool giant = false;      // drawn in two halves: one in a fight (custom_battle.cpp, fitting)
+    bool alone = false;      // fights only by itself; set by the game's catalogue
 };
 
 struct Game {

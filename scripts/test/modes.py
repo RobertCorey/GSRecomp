@@ -385,9 +385,16 @@ def into_the_circle(g):
     """From the receptionist to the arena, when a fight is arranged."""
     for _ in range(3):
         g.tap("B", 120, 6)
-    for frames, key in (14, "D"), (40, "R"), (20, "U"), (15, "R"), (40, "U"):
-        g.run(frames, key)
-        g.run(30)
+    g.run(14, "D")
+    counter, chance = g.hero()[0], random.Random(1)
+    for _ in range(80):                                     # past the counter, then up; round whoever stands in the way
+        if g.mode() == "busy":
+            break
+        x, y = g.hero()[:2]
+        side = x < counter + 54
+        g.run(8, "R" if side else "U")
+        if g.mode() != "busy" and g.hero()[:2] == (x, y):
+            g.run(chance.choice((10, 20, 30)) if side else 6, chance.choice("DDL" if side else "LRD"))
     for _ in range(12):                                     # "Good luck!", and through the gate
         g.tap("A", 60, 6)
         g.run(30, "U")
@@ -474,6 +481,66 @@ def custom_battle_crowded(view, mark, G):
             wrong.append("the empty tile of the background is overwritten")
         if wrong:
             g.shot("custom-battle-crowded")
+        return wrong + g.complaints()
+
+
+def custom_battle_giant(view, mark, G):
+    """Custom Battle: of the monsters that are drawn in two halves the games can show one at a time, so a second is not offered, and the fight
+    with one of them and somebody else can be won."""
+    place, name = {"tbs": (15, b"Fusion Dragon"), "tla": (14, b"Serpent")}[G.which]
+    with G(view, options={"CustomBattle": 1}) as g:
+        to_receptionist(g)
+        g.poke([({"tbs": 0x0200044F, "tla": 0x02000021}[G.which], b"\1")]
+               + [(g.UNITS + 332 * i + o, struct.pack("<H", 3000)) for i in g.members() for o in (0x10, 0x34, 0x38)])
+        for k in "AAAA":
+            g.tap(k, 90, 6)
+        g.tap("R", 30)
+        for k in ["RB"] * (place // 6) + ["D"] * (place % 6):
+            g.tap(k, 12)
+        for k in "AAA" + "RAAAA":                           # he, one more, the first that is offered now, no more, fight
+            if "opponents chosen" in g.log():
+                break
+            g.tap(k, 90, 6)
+        into_the_circle(g)
+        g.run(400)
+        at = g.u32(g.FOES)
+        names = [g.read(at + 332 * i, 15).split(b"\0")[0] for i in range(2)] if g.battle() else [b"", b""]
+        if not names[0].startswith(name) or not names[1] or names[1].startswith(name):
+            g.shot(f"custom-battle-giant-{G.which}")
+            return [f"not {name.decode()} and one other kind, but {names}"]
+        g.poke([(at + 332 * i + o, struct.pack("<H", 1)) for i in range(2) for o in (0x10, 0x34, 0x38)])
+        mark("fight", g)
+        if g.fight() is None:
+            return ["the fight does not end"]
+        g.run(300)
+        return ([] if g.room() == HALL[g.which] else [f"after the fight the party is in room {g.room()}"]) + g.complaints()
+
+
+def custom_battle_alone(view, mark, G):
+    """Custom Battle in The Lost Age: Doom Dragon fights alone. Nobody else is offered after him, and he not after somebody else."""
+    with G(view, options={"CustomBattle": 1}) as g:
+        to_receptionist(g)
+        g.poke([(0x02000021, b"\1")])
+        start, wrong = g.dir + "/start.st", []
+        g.store(start)
+        place = ["RB"] * 14                                 # the 85th boss, his first stage
+        for presses, count in (["R", *place, "A", "A", "A", "A"], 1), (["R", "A", "A", *place, "A", "R", "A", "A", "A"], 2):
+            g.load(start)
+            old = len(g.log())
+            for k in ["A"] * 4 + presses:
+                if "opponents chosen" in g.log()[old:]:
+                    break
+                g.tap(k, 12 if k == "RB" else 90, 6)
+            if f"{count} opponents chosen" not in g.log()[old:]:
+                g.shot(f"custom-battle-alone-{count}")
+                wrong.append(f"not {count} chosen: {g.log()[old:][-200:]}")
+        into_the_circle(g)                                  # with the second choice
+        g.run(400)
+        names = [g.read(g.u32(g.FOES) + 332 * i, 15).split(b"\0")[0] for i in range(2)] if g.battle() else []
+        mark("fight", g)
+        if len(names) != 2 or not all(names) or any(n.startswith(b"Doom Dragon") for n in names):
+            g.shot("custom-battle-alone")
+            wrong.append(f"beside somebody else: {names}")
         return wrong + g.complaints()
 
 
@@ -818,7 +885,7 @@ def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
-             lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded, modes_and_seamless)
-             + ((challenge_finals,) if which == "tbs" else (custom_battle_story_boss,))] + \
+             lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded, custom_battle_giant, modes_and_seamless)
+             + ((challenge_finals,) if which == "tbs" else (custom_battle_alone, custom_battle_story_boss))] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
           lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, encounters, autosave, enemy_hp_bar)]

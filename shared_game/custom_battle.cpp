@@ -187,6 +187,7 @@ void build_catalogue() {
         if (n > 1) m.name += " " + std::to_string(n);
         m.cost = call(g_game.small_enemy_pc, m.id) != 0 ? 1u : 2u;
         m.level = bus_read_u8(call(g_game.enemy_data_pc, m.id) + kLevelOffset);
+        m.giant = m.id <= g_game.last_sprite_row && enemy_art(rom, m.id).pieces > 1;
     }
     std::stable_sort(found.begin(), found.end(),
                      [](const Monster& a, const Monster& b) { return a.order < b.order; });
@@ -354,19 +355,23 @@ std::string review(const std::vector<const Monster*>& picks) {
 }
 
 // What the next opponent can be: monsters that fit the space and the five
-// kinds, on one page.
+// kinds, no second giant and nobody beside one who fights alone (Monster), on
+// one page.
 std::vector<const Monster*> fitting(bool bosses) {
     const Picker& p = g_picker;
     std::vector<const Monster*> fits;
     if (p.picks.size() >= kMaxEnemies) return fits;
     unsigned used = 0;
+    bool giant = false;
     std::vector<unsigned> kinds;
     for (const auto* m : p.picks) {
         used += m->cost;
+        giant |= m->giant;
+        if (m->alone) return fits;
         if (std::find(kinds.begin(), kinds.end(), m->id) == kinds.end()) kinds.push_back(m->id);
     }
     for (const auto* m : p.list) {
-        if (m->boss != bosses) continue;
+        if (m->boss != bosses || (giant && m->giant) || (m->alone && !p.picks.empty())) continue;
         const bool new_kind = std::find(kinds.begin(), kinds.end(), m->id) == kinds.end();
         if (unsigned(kinds.size()) + (new_kind ? 1u : 0u) <= kMaxKinds &&
             used + m->cost <= kSpace)
