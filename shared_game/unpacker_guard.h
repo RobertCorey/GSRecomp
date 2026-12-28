@@ -94,6 +94,8 @@ void unpacker_guard_install_format0(std::uint32_t rom_address);
 void unpacker_guard_note_entry(std::uint32_t pc);
 bool unpacker_guard_note_dispatch(std::uint32_t pc, GuardGuestFn fn,
                                   GuardGuestFn expected, RamResolvePath path);
+// A savestate was loaded: the unpack being watched is not the loaded game's.
+void unpacker_guard_forget();
 // The call-return hook (verified_ram_dispatch_return_hook).
 void unpacker_guard_note_return(std::uint32_t return_pc);
 
