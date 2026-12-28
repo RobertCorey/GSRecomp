@@ -756,6 +756,54 @@ void test_no_register_reads_open_bus() {
     check_eq("no_register", "a register still answers", bus.read16(0x04000008u), 0x1234u);
 }
 
+// The same from code in each memory: what mGBA answered when these instructions ran there. (Only past the registers, 04000400 and up,
+// mGBA puts the low half into both halves of a word.)
+void test_nothing_there_reads_code() {
+    const uint16_t thumb[] = {0x6802, 0x600A, 0x8842, 0x604A, 0x7842, 0x608A, 0x46C0, 0x6802, 0x60CA, 0x8802, 0x610A, 0x78C2, 0x614A, 0x4770};
+    const uint32_t arm[] = {0xE5902000u, 0xE5812000u, 0xE1D020B2u, 0xE5812004u, 0xE5D02001u, 0xE5812008u, 0xE12FFF1Eu};
+    std::vector<uint8_t> rom(0x2000);
+    gba::GbaBus bus;
+    bus.set_rom(rom.data(), rom.size());
+    struct Place { const char* name; uint32_t at; uint32_t word0, half4, byte8, wordE, half12, byte16; };
+    const Place places[] = {
+        {"rom",   0x08001000u, 0x88428842u, 0x7842u, 0x46u, 0x88028802u, 0x78C2u, 0x47u},
+        {"ewram", 0x02001000u, 0x88428842u, 0x7842u, 0x46u, 0x88028802u, 0x78C2u, 0x47u},
+        {"iwram", 0x03001000u, 0x600A8842u, 0x604Au, 0x46u, 0x880260CAu, 0x610Au, 0x47u},
+    };
+    const auto put = [&](uint32_t at, const void* code, std::size_t size) {
+        const auto* bytes = static_cast<const uint8_t*>(code);
+        for (std::size_t i = 0; i < size; i += 2) {
+            const uint16_t half = static_cast<uint16_t>(bytes[i] | bytes[i + 1] << 8);
+            if (at >= 0x08000000u) std::memcpy(&rom[at - 0x08000000u + i], bytes + i, 2);
+            else bus.write16(at + static_cast<uint32_t>(i), half);
+        }
+    };
+    for (const auto& p : places) {
+        put(p.at, thumb, sizeof thumb);
+        put(p.at + 0x40u, arm, sizeof arm);
+        for (uint32_t nothing : {0x10000000u, 0x00004000u, 0x01FFFFF0u}) {
+            bus.note_pc(p.at, true);
+            check_eq(p.name, "thumb read32", bus.read32(nothing), p.word0);
+            bus.note_pc(p.at + 0x4u, true);
+            check_eq(p.name, "thumb read16", bus.read16(nothing + 2u), p.half4);
+            bus.note_pc(p.at + 0x8u, true);
+            check_eq(p.name, "thumb read8", bus.read8(nothing + 1u), p.byte8);
+            bus.note_pc(p.at + 0xEu, true);
+            check_eq(p.name, "thumb read32, odd halfword", bus.read32(nothing), p.wordE);
+            bus.note_pc(p.at + 0x12u, true);
+            check_eq(p.name, "thumb read16, odd halfword", bus.read16(nothing), p.half12);
+            bus.note_pc(p.at + 0x16u, true);
+            check_eq(p.name, "thumb read8, odd halfword", bus.read8(nothing + 3u), p.byte16);
+            bus.note_pc(p.at + 0x40u, false);
+            check_eq(p.name, "arm read32", bus.read32(nothing), 0xE1D020B2u);
+            bus.note_pc(p.at + 0x48u, false);
+            check_eq(p.name, "arm read16", bus.read16(nothing + 2u), 0xE5D0u);
+            bus.note_pc(p.at + 0x50u, false);
+            check_eq(p.name, "arm read8", bus.read8(nothing + 1u), 0xFFu);
+        }
+    }
+}
+
 // While an instruction leaves the cartridge bus alone, the console reads ahead
 // (WAITCNT 0x4014: 4 cycles for a first fetch, 2 for the next ones). mGBA's
 // totals: 2 cycles each for a load, a store of four registers and a multiply,
@@ -905,6 +953,7 @@ int main() {
     test_ram_image_common_bus_writer();
     test_unused_register_bits_read_as_zero();
     test_no_register_reads_open_bus();
+    test_nothing_there_reads_code();
     test_cartridge_read_ahead();
     test_savestate_forgets_read_ahead();
     test_video_memory_waits();

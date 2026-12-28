@@ -157,34 +157,29 @@ bool is_eeprom_addr(uint32_t addr, const GbaSave& save) {
 // ─────────────────────────────────────────────────────────────────────
 
 // GBA open-bus: a protected-BIOS or unmapped read returns the recently
-// pre-fetched opcode. It is read straight from the BIOS/ROM image at the
-// prefetch slot:
+// pre-fetched opcode, taken from the memory the code runs in:
 //   - ARM: the word at PC+8.
-//   - THUMB: the PC+4 halfword mirrored into both halves (per GBATEK).
-// The prefetch source is the same image the CPU is fetching from. Never
-// recurse through the bus accessors.
+//   - THUMB: the PC+4 halfword mirrored into both halves; from IWRAM, which
+//     is 32 bits wide, each half keeps what was last fetched into it: the
+//     PC+4 halfword in its own place and the PC+2 one in the other (GBATEK).
+// Never recurse through the bus accessors.
 uint32_t GbaBus::prefetch_word(uint32_t pc, bool thumb) const {
-    auto code32 = [&](uint32_t a) -> uint32_t {
-        if (a < 0x00004000u) return bios_ ? bios_->read32(a & 0x3FFFu) : 0u;
-        if (rom_ && a >= 0x08000000u) {
-            uint32_t o = a - 0x08000000u;
-            if (o + 3u < rom_size_) return load_u32(&rom_[o]);
-        }
+    auto code16 = [&](uint32_t a) -> uint32_t {
+        if (a < 0x00004000u) return bios_ ? bios_->read16(a) : 0u;
+        const Region region = classify(a);
+        const std::size_t o = resolve_offset(a, region);
+        if (region == Region::Ewram) return load_u16(&ewram_[o]);
+        if (region == Region::Iwram) return load_u16(&iwram_[o]);
+        if (region == Region::Rom && rom_ && o + 1u < rom_size_) return load_u16(&rom_[o]);
         return 0u;
     };
-    auto code16 = [&](uint32_t a) -> uint16_t {
-        if (a < 0x00004000u) return bios_ ? bios_->read16(a & 0x3FFFu) : uint16_t{0};
-        if (rom_ && a >= 0x08000000u) {
-            uint32_t o = a - 0x08000000u;
-            if (o + 1u < rom_size_) return load_u16(&rom_[o]);
-        }
-        return 0u;
-    };
-    if (thumb) {
-        uint32_t h = code16(pc + 4u);
-        return h | (h << 16);
-    }
-    return code32(pc + 8u);
+    // Every BIOS instruction asks (latch_bios_prefetch): the short way.
+    if (!thumb && pc + 8u < 0x00004000u) return bios_ ? bios_->read32(pc + 8u) : 0u;
+    if (!thumb) return code16(pc + 8u) | (code16(pc + 10u) << 16);
+    const uint32_t next = code16(pc + 4u);
+    if (classify(pc) != Region::Iwram) return next | (next << 16);
+    const uint32_t last = code16(pc + 2u);
+    return (pc & 2u) ? last | (next << 16) : next | (last << 16);
 }
 
 uint8_t GbaBus::read8(uint32_t addr) {
