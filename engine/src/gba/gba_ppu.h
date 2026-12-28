@@ -322,7 +322,7 @@ private:
     bool has_latched_fb_ = false;
     uint16_t latched_native_dispcnt_ = 0;
     std::array<uint8_t, 0x400> latched_native_io_{};
-    std::array<uint8_t, 96 * 1024> latched_native_vram_{};
+    std::array<uint8_t, 128 * 1024> latched_native_vram_{};   // with the second sprite page, for a game that has one
     std::array<uint8_t, 0x400> latched_native_oam_{};
     std::array<uint8_t, 0x400> latched_native_pal_{};
     using LineIo = std::array<uint8_t, kLineIoBytes>;
@@ -556,7 +556,8 @@ extern "C" int (*g_ws_obj_park_provider)(int oam_index,
 // Per-game full tile number of an OBJ slot, for a game that gives sprites a
 // second 32 KB page (GbaBus::set_obj_extra): the slot's 10-bit tile number
 // plus 0x400 when its artwork is in that page. Returns -1 when it does not
-// know, and the slot keeps its own 10 bits.
+// know, and the slot keeps its own 10 bits. Video memory given to the PPU is
+// then 128 KB (GbaBus::vram_ptr).
 extern "C" int (*g_ws_obj_tile_provider)(int oam_index,
                                           std::uint16_t attr0,
                                           std::uint16_t attr1,

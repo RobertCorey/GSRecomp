@@ -507,6 +507,13 @@ struct SpritePixel {
     }
 };
 
+// Where the tile's artwork begins: the numbers wrap within their own page of 1024 when it is the second one
+// (g_ws_obj_tile_provider), 32 KB after the console's 96.
+uint32_t obj_tile_offset(uint32_t obj_tile_base, uint32_t tile_num, uint32_t tile) {
+    return obj_tile_base + (tile_num & 0x400u ? 0x400u | (tile & 0x3FFu) : tile) * 32u;
+}
+uint32_t obj_vram_end(uint32_t tile_num) { return (tile_num & 0x400u ? 128u : 96u) * 1024u; }
+
 bool obj_texel_opaque(const uint8_t* vram,
                       uint32_t obj_tile_base,
                       bool obj_1d_mapping,
@@ -528,14 +535,14 @@ bool obj_texel_opaque(const uint8_t* vram,
         this_tile = tile_num + (tile_y_in_sprite * 32u) +
                     tile_x_in_sprite * (color256 ? 2u : 1u);
     }
-    uint32_t tile_off = obj_tile_base + this_tile * 32u;
+    uint32_t tile_off = obj_tile_offset(obj_tile_base, tile_num, this_tile);
     if (color256) {
         uint32_t off = tile_off + py_in_tile * 8 + px_in_tile;
-        if (off + 1 > 96u * 1024u) return false;
+        if (off + 1 > obj_vram_end(tile_num)) return false;
         return vram[off] != 0;
     }
     uint32_t off = tile_off + py_in_tile * 4 + (px_in_tile / 2);
-    if (off + 1 > 96u * 1024u) return false;
+    if (off + 1 > obj_vram_end(tile_num)) return false;
     uint8_t b = vram[off];
     uint8_t pal_index = (px_in_tile & 1) ? (b >> 4) : (b & 0x0F);
     return pal_index != 0;
@@ -579,7 +586,7 @@ void mark_obj_window_scanline(bool* mask,
         if (sx & 0x100) sx -= 0x200;
 
         bool color256 = (attr0 & 0x2000u) != 0;
-        uint32_t tile_num = attr2 & 0x3FFu;
+        const uint32_t tile_num = ws_obj_tile(idx, attr0, attr1, attr2);
         int tiles_w = sw / 8;
         int tiles_h = sh / 8;
 
@@ -1045,7 +1052,7 @@ void render_scanline_internal(uint8_t* rgb,
             if (sy >= 160) sy -= 256;
             if (sx & 0x100) sx -= 0x200;
             bool color256 = (attr0 & 0x2000u) != 0;
-            uint32_t tile_num = attr2 & 0x3FFu;
+            const uint32_t tile_num = ws_obj_tile(idx, attr0, attr1, attr2);
             uint32_t palette_bank = (attr2 >> 12) & 0xFu;
             int tiles_w = sw / 8;
             int tiles_h = sh / 8;
@@ -1077,11 +1084,11 @@ void render_scanline_internal(uint8_t* rgb,
                     this_tile = tile_num + (tile_y_in_sprite * 32u) +
                                 tile_x_in_sprite * (color256 ? 2u : 1u);
                 }
-                uint32_t tile_off = obj_tile_base + this_tile * 32u;
+                uint32_t tile_off = obj_tile_offset(obj_tile_base, tile_num, this_tile);
                 uint8_t pal_index;
                 if (color256) {
                     uint32_t off = tile_off + py_in_tile * 8 + px_in_tile;
-                    if (off + 1 > 96u * 1024u) return;
+                    if (off + 1 > obj_vram_end(tile_num)) return;
                     pal_index = vram[off];
                     if (pal_index == 0) {
                         sprite_line[ux0].put(priority, idx, obj_mode == 1, nullptr);
@@ -1089,7 +1096,7 @@ void render_scanline_internal(uint8_t* rgb,
                     }
                 } else {
                     uint32_t off = tile_off + py_in_tile * 4 + (px_in_tile / 2);
-                    if (off + 1 > 96u * 1024u) return;
+                    if (off + 1 > obj_vram_end(tile_num)) return;
                     uint8_t b = vram[off];
                     pal_index = (px_in_tile & 1) ? (b >> 4) : (b & 0x0F);
                     if (pal_index == 0) {
@@ -2186,7 +2193,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
             }
             sx -= g_ws_view_shift_x;
             bool color256 = (attr0 & 0x2000u) != 0;
-            uint32_t tile_num = attr2 & 0x3FFu;
+            const uint32_t tile_num = ws_obj_tile(idx, attr0, attr1, attr2);
             uint32_t palette_bank = (attr2 >> 12) & 0xFu;
             int tiles_w = sw / 8;
             int tiles_h = sh / 8;
@@ -2272,11 +2279,11 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                     this_tile = tile_num + (tile_y_in_sprite * 32u) +
                                 tile_x_in_sprite * (color256 ? 2u : 1u);
                 }
-                uint32_t tile_off = obj_tile_base + this_tile * 32u;
+                uint32_t tile_off = obj_tile_offset(obj_tile_base, tile_num, this_tile);
                 uint8_t pal_index;
                 if (color256) {
                     uint32_t off = tile_off + py_in_tile * 8 + px_in_tile;
-                    if (off + 1 > 96u * 1024u) return;
+                    if (off + 1 > obj_vram_end(tile_num)) return;
                     pal_index = vram[off];
                     if (pal_index == 0) {
                         put_run(nullptr);
@@ -2284,7 +2291,7 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                     }
                 } else {
                     uint32_t off = tile_off + py_in_tile * 4 + (px_in_tile / 2);
-                    if (off + 1 > 96u * 1024u) return;
+                    if (off + 1 > obj_vram_end(tile_num)) return;
                     uint8_t b = vram[off];
                     pal_index = (px_in_tile & 1) ? (b >> 4) : (b & 0x0F);
                     if (pal_index == 0) {
@@ -2712,7 +2719,7 @@ void GbaPpu::latch_native_scene_state(uint16_t dispcnt,
     }
     latched_native_dispcnt_ = dispcnt;
     std::memcpy(latched_native_io_.data(), io, latched_native_io_.size());
-    std::memcpy(latched_native_vram_.data(), vram, latched_native_vram_.size());
+    std::memcpy(latched_native_vram_.data(), vram, g_ws_obj_tile_provider ? latched_native_vram_.size() : 96u * 1024u);
     std::memcpy(latched_native_oam_.data(), oam, latched_native_oam_.size());
     std::memcpy(latched_native_pal_.data(), pal, latched_native_pal_.size());
     latched_native_line_io_ = line_io_;

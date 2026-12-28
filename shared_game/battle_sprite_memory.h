@@ -6,9 +6,10 @@ namespace gsr::custom_battle::sprites {
 
 // The Broken Seal 08003FA4 / 08003F3C: the allocator hands out 96 grants, each
 // {u16 size, u16 byte offset}.
-// The original allocator owns the first page; only its failed fighter
-// requests use the engine's existing second 32 KiB page (measured in a
-// battle capture).
+// The original allocator owns the first page; its failed fighter requests use
+// the engine's existing second 32 KiB page (measured in a battle capture),
+// and so do those that leave a Custom Battle too little of the first
+// (kMenuRoom).
 // The allocator's ROM addresses are The Broken Seal's and live with its caller
 // (custom_battle_tbs.cpp); this header is shared with The Lost Age.
 inline constexpr std::uint32_t kGrants = 0x03001B10u;
@@ -43,6 +44,19 @@ bool live_grant(unsigned owner, Read16 read, std::uint32_t grants = kGrants) {
 template<class Read16>
 bool extra_grant(unsigned owner, Read16 read, std::uint32_t grants = kGrants) {
     return live_grant(owner, read, grants) && read(grants + owner * 4u + 2u) >= kPageStart;
+}
+
+// What a Custom Battle's fighters leave free on the first page, for whatever else asks: menu pictures, portraits, weapons, effects.
+// Those cannot go to the second page, and the game never checks that it got room. Measured: Fusion Dragon, Mystery Woman, Vermin, Warrior
+// Bee and four heroes left 1664 bytes, and the battle menu's icons went to 0601FFFF, which is the start of video memory: every empty
+// tile on the screen showed them. As much as Fusion Dragon and four heroes leave in the game's own fight.
+inline constexpr unsigned kMenuRoom = 0x2000u, kConsoleBlocks = 0x200u;
+inline constexpr unsigned kFreeBlock = 0xFFu;            // in the map of 64-byte blocks: nobody's, else the owner
+template<class Read8>
+bool leaves_menu_room(Read8 read, std::uint32_t map) {
+    unsigned free = 0;
+    for (unsigned i = 0; i < kConsoleBlocks; ++i) free += read(map + i) == kFreeBlock;
+    return free * kBlock >= kMenuRoom;
 }
 
 template<class Read16>

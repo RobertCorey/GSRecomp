@@ -416,6 +416,10 @@ void capture() {
     // behaviour.
     const bool window_open = game_window_open(bus, io);
     if (g_enabled) tla_widescreen_frame(window_open);
+    // Not so a crowded Custom Battle: its fighters are on the second sprite page in every view, whoever draws.
+    else gba::g_ws_obj_tile_provider = [](int, std::uint16_t attr0, std::uint16_t, std::uint16_t attr2) {
+        return tla_sprite_memory_battle_tile(attr0, attr2);
+    };
     gsr::FieldScene scene{};
     gsr::field_scene_capture(&scene, ppu->frame_count(), io.data(), bus->oam_ptr(),
                              bus->pal_ptr(), ppu->latched_native_line_io(),

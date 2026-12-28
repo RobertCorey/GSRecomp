@@ -7057,7 +7057,6 @@ void install_golden_sun_widescreen(std::uint32_t extra_left,
     // guest truncates them into OAM. Missing or stale visible provenance
     // always leaves canonical GBA wrapping in control.
     gba::g_ws_obj_park_provider = golden_sun_obj_park_provider;
-    gba::g_ws_obj_tile_provider = gsr::custom_battle::tbs::sprite_tile;
     gba::g_ws_obj_attr_x_provider = golden_sun_wide_obj_attr_x_provider;
     gba::g_ws_obj_x_provider = nullptr;
     gba::g_ws_obj_y_provider = nullptr;

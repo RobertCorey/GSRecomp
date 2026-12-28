@@ -28,8 +28,9 @@
 //
 // Custom Battle Mode's crowded fights (in the Broken Seal, big monsters plus
 // the party fill the 32 KB). A fighter request that the console cannot grant
-// (0x080142D4 returns 0) is granted from the page instead, in any view, as The
-// Broken Seal does (its battle_sprite_memory.h).
+// (0x080142D4 returns 0), or that would leave the menus no room, is granted
+// from the page instead, in any view, as The Broken Seal does
+// (battle_sprite_memory.h).
 // Battles note no placements, so the builder's 8bpp record (attr0 copy at +4,
 // tile at +8) carries the page in attr2 bit 15 (sprites::kPageMarker, unused
 // palette bits for 8bpp). It is marked at the builder's scratch free
@@ -222,13 +223,19 @@ int tla_sprite_memory_branch(std::uint32_t pc, std::uint32_t original,
     // sprites tell the renderers their page (measured: the party
     // and King Scorpion granted 0x8000..0xBFFF, drawn from the console's).
     const bool field = b->read16(kMapNumber) > 1u && b->read32(kTlaBattleSlot) == 0u;
-    if (caller == kBuilderReturn && original && crowded_fight(*b)) {
+    if (caller == kBuilderReturn && crowded_fight(*b) &&
+        (original || (!(b->read16(entry) == bytes && b->read16(entry + 2u) == g_cpu.R[5]) &&
+                      !sprites::leaves_menu_room([b](std::uint32_t at) { return b->read8(at); }, kBlockMap)))) {
         std::uint32_t used = 0;
         const std::int32_t at = page_first_fit(*b, owner, bytes, &used);
         if (at < 0) {
             note_once(*b, "second sprite page full in battle", owner, bytes, caller);
             return 0;
         }
+        // The blocks the console's first fit has just taken.
+        if (!original)
+            for (unsigned i = 0; i < kBlocks; ++i)
+                if (b->read8(kBlockMap + i) == owner) b->write8(kBlockMap + i, sprites::kFreeBlock);
         b->set_obj_extra(true);
         g_cpu.R[5] = static_cast<std::uint32_t>(at);
         *out_decision = 0u;
