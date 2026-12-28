@@ -128,7 +128,7 @@ A round is: take a lead, write a file in `bugs/` that fails, repair it, then `ga
 
 `run.py original` plays each recompiled game beside the original ROM on an emulator ([mGBA](https://github.com/mgba-emu/mgba), MPL
 2.0, fetched and built once) with the same buttons, and compares the whole work memory after every frame: HP, items, coins, flags,
-positions, random numbers. Without more words it is a short set of about two minutes; `run.py original tla rooms people events menus battles`
+positions, random numbers. Without more words it is a short set of about two minutes; `run.py original tla rooms people events menus battles djinn`
 goes through every room, everybody in it and every group of enemies, which takes hours. The original always starts from a savestate
 of the recompiled game, and does so again wherever one of them needs a refresh longer, so what the recompiled game does on
 purpose has to be left out: nine save files, its battle speed, its Hard Mode, the walking party leader. `--broken` shows that it

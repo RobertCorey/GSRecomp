@@ -2,8 +2,9 @@
 every frame.
 
   run.py original                             a few minutes: some rooms, talks, shops and fights of each game
-  run.py original tla rooms people events menus battles saves ship sound
-                                              all of them, hours; --every 10 for each tenth, --only 44 for one
+  run.py original tla rooms people events menus battles djinn saves ship sound
+                                              all of them, hours; --every 10 for each tenth, --only 44 for one;
+                                              --seed x plays them with other random presses
   run.py original tbs story --checkpoints DIR The Broken Seal's recorded playthrough
   run.py original tla recorded                The Lost Age from New Game to the first town, its shops and the first Djinni
   run.py original --broken                    does it notice? takes one HP from somebody in the original, half way through a fight,
@@ -104,10 +105,11 @@ def one(which, kind, what, program, exe, rom, work, checkpoints, frames, picture
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="run.py original", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, events, menus, battles, saves, ship, sound, story, recorded, transfer")
+    ap.add_argument("what", nargs="*", help="tbs or tla, and rooms, people, events, menus, battles, djinn, saves, ship, sound, story, recorded, transfer")
     ap.add_argument("--only", help="only this room, group of enemies or checkpoint")
     ap.add_argument("--every", type=int, default=1, metavar="N", help="only each Nth")
     ap.add_argument("--frames", type=int, default=0, help="how long to play each, or to talk to each person")
+    ap.add_argument("--seed", default="", help="any word: other random presses than without it")
     ap.add_argument("--pictures", action="store_true")
     ap.add_argument("--card", action="store_true")
     ap.add_argument("--broken", action="store_true")
@@ -115,6 +117,7 @@ def main(argv):
     ap.add_argument("--rom", action="append", default=[])
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="how many pairs play at once")
     a = ap.parse_args(argv)
+    os.environ["GSR_TEST_SEED"] = a.seed
     kinds = [w for w in a.what if w in jobs.KINDS]
     games = [w for w in a.what if w in run.NAMES] or list(run.NAMES)
     if len(kinds) + len([w for w in a.what if w in run.NAMES]) != len(a.what):

@@ -30,7 +30,7 @@ from .lockstep import KEPT, ORIGINAL_WAY, Pair
 ROOMS = {"tbs": range(3, 201), "tla": range(3, 325)}
 OWN = {"tla": {312}, "tbs": {190}}                         # the battle arenas: the link cable, and the recompiled game's own questions
 GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
-FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "saves": 0, "sound": 300, "ship": 2500, "story": 2000, "recorded": 0}
+FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "saves": 0, "sound": 300, "ship": 2500, "story": 2000, "recorded": 0, "djinn": 4000}
 # A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
 SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189), ("saves", 6), ("sound", 2), ("sound", 81), ("sound", 1040)],
          "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400), ("saves", 44), ("ship", 9), ("transfer", 2), ("sound", 2), ("sound", 1069)]}
@@ -461,7 +461,47 @@ def recorded(pair, part, rng, frames):
     pair.follow(keys)
 
 
-KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, saves, ship, sound, story, recorded)}
+def djinn(pair, group, rng, frames):
+    """Djinn unleashed and summoned with in a fight, which is then won; on foot they come back one by one, and the menu sets some."""
+    g = pair.g
+    pair.new_game(skip_opening=True)
+    joined, members = party(g, rng)
+    g.poke(joined + members)
+    g.run(5)
+    g.warp(game.BATTLE, group)
+    if not g.until(g.battle, 400):
+        return
+    g.run(300)
+    g.poke(members)
+    g.run(5)
+    if not pair.together():
+        return
+    press = lambda *keys: [k for key in keys for k in [key] * 4 + [""] * rng.randint(20, 28)]
+    skip = lambda n: (["B"] * 4 + [""] * 12) * (n // 16)    # moves messages on and chooses nothing
+    pair.play(skip(320))
+    for turn in range(3):                                   # Djinn, Djinn or a summon, summons
+        pair.play(press("A") + [k for _ in range(4) for k in press(*("RRAAA" if rng.random() > turn / 3 else "RRRAAA"))] + skip(1100))
+    for _ in range(8):                                      # the fight is won with the next blows
+        foes = g.u32(g.FOES)
+        if not g.battle() or not 0x02000000 <= foes < 0x0203F000:
+            break
+        g.poke([(foes + 332 * i + 0x38, b"\1\0") for i in range(5) if 0 < g.u32(foes + 332 * i + 0x38) % 65536 < 0x8000])
+        if not pair.together():
+            return
+        pair.play(press(*"AAAAAAAAA") + skip(900))
+    if g.battle() or not g.hero():
+        return
+    g.warp(2, 1)
+    g.run(150)
+    if not pair.together():
+        return
+    pair.play(exploring(rng, frames // 2) + press("B", "B", "B", "B"))
+    pair.play(["SE"] * 4 + [""] * 60 + press("R", "A") + stretch(rng, [       # the Djinn page: set or put on standby, trade, all by R
+        (.3, lambda: press("A", "A", "A")), (.2, lambda: press("A", "R", "A", "A")), (.4, lambda: press(rng.choice("DDUR"))),
+        (.1, lambda: press("RB"))], 1500) + press("B", "B", "B", "B", "B") + exploring(rng, frames // 2))
+
+
+KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, djinn, saves, ship, sound, story, recorded)}
 KINDS["transfer"] = None                                    # two originals and no Pair: transfer.py
 
 
@@ -472,6 +512,7 @@ def names(which, kinds):
     if which == "tbs" and "story" in kinds:
         from full import checkpoints
         out += [("story", n) for n, _, _ in checkpoints.checkpoints()]
+    out += [("djinn", r) for r in GROUPS[which]]
     if which == "tla":
         out += [("ship", n) for n in range(64)]
         out += [("transfer", n) for n in transfer.names()]
@@ -484,7 +525,7 @@ def play(which, kind, what, frames, pictures, broken, title, card=False):
     """Plays one job and returns its Pair; both games are still open."""
     if kind == "transfer":
         return transfer.play(what, broken, title)
-    rng, more = random.Random(f"{which} {kind} {what}"), {}
+    rng, more = random.Random(f"{which} {kind} {what}" + os.environ.get("GSR_TEST_SEED", "")), {}
     if kind == "story":
         from full import checkpoints
         base = next(b for n, _, b in checkpoints.checkpoints() if n == what)

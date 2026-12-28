@@ -253,6 +253,7 @@ class Pair:
     def together(self):
         """The original goes on from where the recompiled game is. False where that cannot be (inside the BIOS)."""
         path = self.g.dir + "/adopt.st"
+        self.level = False                                  # leap() must not go back to a moment before this one
         for _ in range(30):
             self.ram(self.g)
             if self.early:
