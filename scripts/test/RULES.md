@@ -209,4 +209,4 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Other languages and romhacks
 - Label: beta
 - Rule: The main story's rule, with that ROM as the original. This includes the Arabic patches of the Japanese ROMs.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `engine: arabic_text`

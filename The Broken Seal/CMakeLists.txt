@@ -122,6 +122,11 @@ foreach(target gsr_mode_rules_test gsr_mode_seeds_test)
 endforeach()
 add_test(NAME mode_rules COMMAND gsr_mode_rules_test)
 
+# The Arabic patches' letters, with the engine's own font for notices.
+add_executable(gsr_arabic_text_test tests/cpp/arabic_text_test.cpp "${CMAKE_SOURCE_DIR}/../engine/src/runtime/host_overlay.cpp")
+target_include_directories(gsr_arabic_text_test PRIVATE "${CMAKE_SOURCE_DIR}/../shared_game" "${CMAKE_SOURCE_DIR}/../engine/src/runtime")
+add_test(NAME arabic_text COMMAND gsr_arabic_text_test)
+
 # Saves of the emulators, as the launcher imports them: no ROM.
 add_executable(gsr_emulator_save_test tests/cpp/emulator_save_test.cpp)
 target_include_directories(gsr_emulator_save_test PRIVATE "${CMAKE_SOURCE_DIR}/../engine/src/gba")
