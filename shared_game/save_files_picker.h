@@ -506,10 +506,16 @@ inline void on_entry(const Game& g, std::uint32_t pc) {
     } else if (pc == pk) {
         // Open on the first file the mode offers from the row asked for,
         // across all nine; the picker finds it itself once it is shown.
-        g_picker = {true, base(g), 0};
-        if (header_valid(extension(g))) set_base(g, base(g));  // nothing left of a box that never closed
-        find_red(g);
         const std::uint32_t mode = g_cpu.R[1];
+        const int was = base(g);
+        // No current file (-1: since the start, or in a new game), or Copy
+        // and Erase, which always ask for row 0: the top of the list, as the
+        // original does, not of the window kept with the files since the
+        // last time.
+        const bool from_top = static_cast<std::int32_t>(g_cpu.R[0]) < 0 || mode == 2 || mode == 3;
+        g_picker = {true, from_top ? 0 : was, 0};
+        if (header_valid(extension(g))) set_base(g, g_picker.entry_base);  // nothing left of a box that never closed
+        find_red(g);
         g_picker.mode = mode;
         const int row = std::clamp(static_cast<int>(g_cpu.R[0]), 0, kRows - 1);
         const auto all = all_entries(g);
@@ -527,6 +533,7 @@ inline void on_entry(const Game& g, std::uint32_t pc) {
         // In the window: start there (Save's own search takes every row,
         // so it would stay on the Autosave).
         if (file >= base(g) && file < base(g) + kRows) {
+            if (base(g) != was) fill_table(g, base(g), all);
             g_cpu.R[0] = static_cast<std::uint32_t>(file - base(g));
             return;
         }
