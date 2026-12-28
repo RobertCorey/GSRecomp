@@ -60,6 +60,13 @@ def plan(which, seed, points):
     out = dict(game=which, seed=seed, view=r.choice(VIEWS), options={}, steps=[], player=seed % 2 == 0)
     if r.random() < 0.6:
         out["options"] = {k: r.choice(v) for k, v in OPTIONS.items() if r.random() < 0.4}
+    extra = random.Random(seed + 1_000_003)                  # of its own, so that the seeds from before still play the same steps
+    if extra.random() < 0.3:
+        out["options"]["WalkThroughWalls"] = 1
+    if extra.random() < 0.3:                                # another song in every place, by a fixed shuffle, and in fights
+        song = -extra.randrange(1, 1000)
+        out["options"].update({f"AreaMusic_{i}_0": song for i in range(400)}, MusicShuffle=-song)
+        out["options"].update({f"BattleMusic_{i}": extra.randrange(1, 120) for i in range(1, 120)})
     kind = r.random()
     if points and kind < 0.7:
         out["start"] = ["checkpoint", r.choice(points)]
