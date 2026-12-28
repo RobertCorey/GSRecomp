@@ -283,6 +283,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Battle cheats", "戦闘のチート"},
     {"Infinite HP", "HPが減らない"},
     {"Infinite PP", "EPが減らない"},
+    {"You're meant to lose.\nTurn off Infinite HP:\nSettings, Cheats.", "倒せません。設定で\nHPが減らないをオフ"},
     {"Party HP and PP are restored as the game uses them.", "使われるたびに、仲間のHPとEPが回復します。"},
     {"Not available in Challenge Mode.", "チャレンジモードでは使えません。"},
     {"Experience", "経験値"},

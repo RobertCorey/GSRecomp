@@ -160,7 +160,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 
 ### Cheats and save editor
 - Label: beta
-- Rule: They change what they name and nothing else, and off is off.
+- Rule: They change what they name and nothing else, and off is off. A fight that Infinite HP keeps from ending says so.
 - Shown by: `nothing yet`, `game: option rewards`, `game: option infinite`, `tbs game: option opening fight`, `game: option drop chance`, `game: option debug rooms`, `window: save editor`
 
 ### Walk through walls

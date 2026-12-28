@@ -1188,9 +1188,31 @@ def seed_sheet(view, mark, G):
     return wrong
 
 
+def warned(g, wrong, what, expected):
+    """Whether Infinite HP puts its warning into the picture of this fight: in the top left corner, and nowhere else."""
+    state, seen = g.dir + "/warned.st", []
+    g.store(state)
+    for on in (0, 1):
+        g.load(state)
+        g.c(cmd="infinite", hp=on, pp=0)
+        g.run(2)
+        seen.append(g.shot(f"warned-{what}-{on}"))
+    g.c(cmd="infinite", hp=0, pp=0)
+    g.load(state)
+    (w, h, off), (_, _, on) = seen
+    dots = [(i // 3 % w - (w - 240) // 2, i // 3 // w - (h - 160) // 2) for i in range(0, len(off), 3) if off[i:i + 3] != on[i:i + 3]]
+    if bool(dots) != expected:
+        wrong.append(f"{what}: Infinite HP {'shows no' if expected else 'changes the picture, a'} warning")
+    elif dots:
+        box = min(x for x, _ in dots), min(y for _, y in dots), max(x for x, _ in dots), max(y for _, y in dots)
+        if box[0] < 0 or box[1] < 0 or box[2] > 135 or box[3] > 39 or box[2] < 120 or box[3] < 30:
+            wrong.append(f"{what}: the warning covers {box}, not the corner of 136 x 40")
+
+
 def opening_fight(view, mark, G):
     """The fight that the story wants lost, or won by nobody (The Broken Seal's first night), with Infinite HP: it does not end while the
-    cheat is on. Switched off in the middle, it ends, and the story goes on as without the cheat, three years later."""
+    cheat is on, and says so in a corner. Switched off in the middle, it ends, and the story goes on as without the cheat, three years
+    later. Another fight has no such warning."""
     import scenes                                           # which imports this file
     wrong, went = [], []
     for on in (0, 1):
@@ -1214,6 +1236,8 @@ def opening_fight(view, mark, G):
                 return wrong + [f"Infinite HP {on}: no fight, room {g.room()}, {g.mode()}"]
             mark("fight", g)
             if on:
+                g.run(100)
+                warned(g, wrong, "opening", True)
                 g.c(cmd="infinite", hp=1, pp=0)
                 if g.fight(12000) is not None:
                     wrong.append("the fight ends with Infinite HP on")
@@ -1232,6 +1256,10 @@ def opening_fight(view, mark, G):
                 wrong.append(f"Infinite HP {on}: the story stops in room {g.room()}, {g.mode()}")
             went.append((way, [u["name"] for u in g.party()]))
             wrong += g.complaints()
+    with G(view) as g:
+        begin(g)
+        meet(g)
+        warned(g, wrong, "other fight", False)
     return wrong + ([] if went[0] == went[1] else [f"the story goes on to {went[1]}, without the cheat to {went[0]}"])
 
 

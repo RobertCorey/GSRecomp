@@ -79,6 +79,7 @@
 #include "../../shared_game/settings_help.h"
 #include "battle_speed.h"
 #include "../../shared_game/enemy_hp_bar.h"
+#include "lost_fight.h"
 #include "../../shared_game/battle_retarget.h"
 #include "../../shared_game/field_character.h"
 #include "../../shared_game/challenge_mode.h"
@@ -5374,6 +5375,10 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     const bool battle = frame.battle_2x;
     const bool card_drawn = frame.gpu_drawn;  // red save files done on the card
     std::uint8_t* const layer = direct ? g_overlay_layer.begin(width, height) : rgb;
+    // The fight meant to be lost, with Infinite HP on (lost_fight.h).
+    const bool lost_fight = runtime_get_infinite_hp() && !gbarecomp::cheats_blocked() &&
+        bus_read_u32(gsr::battle_speed::kBattleHeapSlot) != 0u &&
+        bus_read_u32(gsr::lost_fight::kRoom) == gsr::lost_fight::kStrangers;
     if (battle) paint_battle_speed_indicator(layer, width, height);
     g_history.record(direct ? nullptr : rgb, width, height, std::move(frame));
     std::string unpacker_note;
@@ -5385,6 +5390,10 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     gsr::enemy_hp_bar::Bar enemy_bar;
     const bool hp_bar = gsr::enemy_hp_bar::bar(&enemy_bar);
     if (hp_bar) paint_enemy_hp_bar(layer, width, height, enemy_bar);
+    if (lost_fight) {  // over the speed sign, which has the same corner
+        menu_window_paint(layer, width, height, 0, 0, gsr::lost_fight::kTiles, gsr::lost_fight::kRows,
+            [](auto& draw, auto&, int x, int y, auto&) { gsr::lost_fight::paint(draw, x, y); });
+    }
     // The panel shades only inside its own window, which it paints first.
     const auto panel = gsr::custom_battle::panel_view();
     if (panel.open) paint_custom_battle_panel(layer, width, height, panel);
@@ -5431,7 +5440,7 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     const bool question = g_hard_prompt_open;
     if (question) cheat_menu_paint(layer, width, height);
     if (direct) g_overlay_layer.finish();
-    return drawn || battle || hp_bar || panel.open || files || travel || radial || notice || question;
+    return drawn || battle || lost_fight || hp_bar || panel.open || files || travel || radial || notice || question;
 }
 
 // Instant text is the settings screen's fourth Message-speed choice.

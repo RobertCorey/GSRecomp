@@ -493,6 +493,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Battle cheats", "Kampf-Cheats"},
     {"Infinite HP", "Unendlich KP"},
     {"Infinite PP", "Unendlich PP"},
+    {"You're meant to lose.\nTurn off Infinite HP:\nSettings, Cheats.", "Ihr sollt verlieren.\nUnendlich KP aus:\nOptionen, Cheats."},
     {"Party HP and PP are restored as the game uses them.", "KP und PP der Gruppe werden bei Verbrauch wiederhergestellt."},
     {"Not available in Challenge Mode.", "In der Herausforderung nicht verfügbar."},
     {"Experience", "Erfahrung"},

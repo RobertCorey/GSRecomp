@@ -281,6 +281,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Battle cheats", "战斗金手指"},
     {"Infinite HP", "无限生命"},
     {"Infinite PP", "无限精神力"},
+    {"You're meant to lose.\nTurn off Infinite HP:\nSettings, Cheats.", "此战无法打倒敌人。\n设定中关闭无限生命。"},
     {"Party HP and PP are restored as the game uses them.", "队伍 HP 与 PP 会随游戏进程恢复。"},
     {"Not available in Challenge Mode.", "挑战模式下不可用。"},
     {"Experience", "经验值"},
