@@ -20,6 +20,8 @@ def main(program, *words):
         if os.path.isfile(word):
             words = *words[:i], f"{there}/{os.path.basename(word)}", *words[i + 1:]
             android.adb("push", word, words[i])
+        elif word.startswith(os.path.dirname(program) + os.sep):    # a folder it makes for itself in the build
+            words = *words[:i], f"{there}/made/{os.path.basename(word)}", *words[i + 1:]
     settings = [f"LD_LIBRARY_PATH={THERE}", f"TMPDIR={there}", f"HOME={there}", f"GBARECOMP_HEAL_TOOLCHAIN={android.THERE}/toolchain",
                 f"GBARECOMP_HEAL_LLVM={android.THERE}/toolchain/llvm", f"GBARECOMP_HEAL_INCLUDE={THERE}/include"]
     command = " ".join(map(shlex.quote, [*settings, f"{there}/{os.path.basename(program)}", *words]))

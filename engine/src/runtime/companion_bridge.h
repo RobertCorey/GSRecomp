@@ -34,6 +34,9 @@ bool screen_enabled();
 void set_screen_enabled(bool on);
 inline bool showing() { return display_present() && screen_enabled(); }
 
+// For the tests: as if a second touch screen were connected, or none.
+void pretend_display(bool on);
+
 // --- the game's part (emulation thread) ------------------------------------
 void publish_game(std::string json_object);
 // Text as a JSON string, for publish_game's object.
