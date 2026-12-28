@@ -123,6 +123,10 @@ foreach(target gsr_mode_rules_test gsr_mode_seeds_test)
 endforeach()
 add_test(NAME mode_rules COMMAND gsr_mode_rules_test)
 
+# Where the two trackers open the first time as windows of their own.
+add_executable(gsr_tracker_place_test tests/cpp/tracker_place_test.cpp)
+add_test(NAME tracker_place COMMAND gsr_tracker_place_test)
+
 # The Arabic patches' letters, with the engine's own font for notices.
 add_executable(gsr_arabic_text_test tests/cpp/arabic_text_test.cpp "${CMAKE_SOURCE_DIR}/../engine/src/runtime/host_overlay.cpp")
 target_include_directories(gsr_arabic_text_test PRIVATE "${CMAKE_SOURCE_DIR}/../shared_game" "${CMAKE_SOURCE_DIR}/../engine/src/runtime")

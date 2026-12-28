@@ -127,6 +127,17 @@ def screen(keep=False):
     return p
 
 
+def display():
+    """The X display's edges: left, top, right, bottom."""
+    import ctypes
+    x = ctypes.CDLL("libX11.so.6")
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    d = ctypes.c_void_p(x.XOpenDisplay(None))
+    size = 0, 0, x.XDisplayWidth(d, 0), x.XDisplayHeight(d, 0)
+    x.XCloseDisplay(d)
+    return size
+
+
 def remove(path):
     for _ in range(100):
         try:

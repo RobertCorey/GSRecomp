@@ -188,7 +188,7 @@ inline void sample(const std::uint8_t* ewram, const std::uint8_t* rom, std::size
 #ifdef GBARECOMP_HAVE_IMGUI
 constexpr float kDefaultCell = 56.0f;
 using tracker_window::kGold;
-inline tracker_window::Window window{"DjinnTracker", 0.0f};
+inline tracker_window::Window window{"DjinnTracker", false};
 inline int folded = -1;  // -1: not read yet
 
 // One Djinni, its rows merged into runs of one colour. Dimmed: darker and

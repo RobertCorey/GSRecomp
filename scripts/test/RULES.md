@@ -155,7 +155,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Trackers and HP bars
 - Label: beta
 - Rule: They only show: what they say agrees with the game's memory, and nothing in it changes.
-- Shown by: `nothing yet`, `game: option tracker lists`, `game: option tracker windows`, `game: beta randomizer treasure * x4`, `game: beta randomizer gifts`,
+- Shown by: `nothing yet`, `game: option tracker lists`, `game: option tracker windows`, `engine: tracker_place`, `game: beta randomizer treasure * x4`, `game: beta randomizer gifts`,
   `game: beta randomizer djinn * x3`, `tbs full: saves: * x600`, `game: option enemy hp bar`
 
 ### Cheats and save editor
@@ -170,14 +170,14 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Shown by: `nothing yet`, `game: option walk through walls`
 
 ### Custom Battle
-- Label: beta
+- Label: stable
 - Rule: The chosen enemies and arena come, the fight ends, and the party and the save are afterwards as they were.
-- Shown by: `nothing yet`, `game: beta custom battle`, `game: beta custom battle crowded`, `game: beta custom battle giant`, `tla game: beta custom battle alone`, `tla game: beta custom battle story boss`, `game: custom battle link *`
+- Shown by: `game: beta custom battle`, `game: beta custom battle crowded`, `game: beta custom battle giant`, `tla game: beta custom battle alone`, `tla game: beta custom battle story boss`, `game: custom battle link *`
 
 ### Hard Mode
-- Label: beta
+- Label: stable
 - Rule: Enemies have the higher numbers that the menu names, once and not twice, also after loading. Nothing else changes.
-- Shown by: `nothing yet`, `game: beta hard`, `game: beta hard switched`
+- Shown by: `game: beta hard`, `game: beta hard switched`
 
 ### Randomizer
 - Label: beta

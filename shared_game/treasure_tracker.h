@@ -132,7 +132,7 @@ inline void sample(const std::uint8_t* ewram, const std::uint8_t* rom, std::size
 }
 
 #ifdef GBARECOMP_HAVE_IMGUI
-inline tracker_window::Window window{"TreasureTracker", 360.0f};
+inline tracker_window::Window window{"TreasureTracker", true};
 inline std::vector<bool> open;
 inline int shown_place = -2;  // the place `open` last followed
 

@@ -10,6 +10,7 @@
 #include "host_config_ui.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "tracker_place.h"
 // SDL.h can rename the game runner's main on Windows.
 #include <SDL_video.h>
 #include <algorithm>
@@ -24,17 +25,22 @@ constexpr int kNoSaved = -1000000;
 
 struct Window {
     const char* name;   // ImGui ID and the saved keys' prefix
-    float default_down; // default distance below the game's top edge
+    bool second;        // inside the game's window it starts at the right edge
     int x = kNoSaved, y = kNoSaved, width = 0, height = 0;
     bool loaded = false;
     bool fullscreen_overlay = false;
     ImVec2 fullscreen_pos{FLT_MAX, FLT_MAX};
     void (*previous)() = nullptr;  // the extra drawing installed before this one
+    Rect shown;         // where it was drawn, in picture `frame`
+    int frame = -2;
 };
 
 // Once at startup: draw() runs in F1's extra drawing, after whatever was
 // installed before; draw() calls w.previous first.
+inline Window* g_all[2]{};
+
 inline void chain(Window& w, void (*draw)()) {
+    g_all[w.second] = &w;
     w.previous = gbarecomp::g_config_ui_extra_draw;
     gbarecomp::g_config_ui_extra_draw = draw;
 }
@@ -88,21 +94,37 @@ inline bool begin(Window& w, ImVec2 default_size, const char* title, ImGuiWindow
         default_size.x = std::min(default_size.x, std::max(160.0f, main->WorkSize.x / ui_scale - 16.0f));
         default_size.y = std::min(default_size.y, std::max(120.0f, main->WorkSize.y / ui_scale - 16.0f));
     }
+    // A desktop window of its own starts beside the game and the other tracker, on the game's screen.
+    const auto& monitors = ImGui::GetPlatformIO().Monitors;
+    const bool saved_place = w.x != kNoSaved && w.y != kNoSaved;
+    ImVec2 beside(main->Pos.x + main->Size.x + kGap, main->Pos.y);
+    if (own_window && !fullscreen && !saved_place && !monitors.empty()) {
+        const ImGuiPlatformMonitor* screen = &monitors[0];
+        const ImVec2 middle(main->Pos.x + main->Size.x / 2, main->Pos.y + main->Size.y / 2);
+        for (const auto& m : monitors)
+            if (middle.x >= m.MainPos.x && middle.x < m.MainPos.x + m.MainSize.x && middle.y >= m.MainPos.y && middle.y < m.MainPos.y + m.MainSize.y) screen = &m;
+        const Window* other = g_all[!w.second];
+        const bool there = other && other->frame >= ImGui::GetFrameCount() - 1;
+        const Rect place = first_place({screen->WorkPos.x, screen->WorkPos.y, screen->WorkSize.x, screen->WorkSize.y},
+                                       {main->Pos.x, main->Pos.y, main->Size.x, main->Size.y},
+                                       (w.width > 0 ? float(w.width) : default_size.x) * ui_scale,
+                                       (w.height > 0 ? float(w.height) : default_size.y) * ui_scale, there ? &other->shown : nullptr);
+        beside = ImVec2(place.x, place.y);
+        default_size = ImVec2(place.w / ui_scale, place.h / ui_scale);
+    }
     const ImVec2 size(w.width > 0 ? float(w.width) : default_size.x, w.height > 0 ? float(w.height) : default_size.y);
-    const ImVec2 inset(w.default_down > 0.0f
+    const ImVec2 inset(w.second
                            ? main->WorkPos.x + std::max(8.0f, main->WorkSize.x - size.x * ui_scale - 8.0f)
                            : std::min(main->WorkPos.x + 8.0f, last_visible.x),
                        std::min(main->WorkPos.y + 8.0f, last_visible.y));
-    ImVec2 pos = w.x != kNoSaved && w.y != kNoSaved ? ImVec2(float(w.x), float(w.y)) :
-        own_window && !fullscreen ? ImVec2(main->Pos.x + main->Size.x + 8.0f, main->Pos.y + w.default_down)
-                                  : inset;
+    ImVec2 pos = saved_place ? ImVec2(float(w.x), float(w.y)) :
+        own_window && !fullscreen ? beside : inset;
     ImGuiCond position_condition = mode_changed ? ImGuiCond_Always : ImGuiCond_Appearing;
     if (fullscreen_overlay) {
         ImGui::SetNextWindowViewport(main->ID);
         pos = w.fullscreen_pos.x == FLT_MAX ? inset
             : ImVec2(main->WorkPos.x + w.fullscreen_pos.x, main->WorkPos.y + w.fullscreen_pos.y);
     }
-    const auto& monitors = ImGui::GetPlatformIO().Monitors;
     if (fullscreen && own_window && !monitors.empty() && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
         std::none_of(monitors.begin(), monitors.end(), [&](const auto& monitor) {
             return pos.x >= monitor.WorkPos.x && pos.x < monitor.WorkPos.x + monitor.WorkSize.x &&
@@ -152,6 +174,8 @@ inline bool begin(Window& w, ImVec2 default_size, const char* title, ImGuiWindow
 
 // Saves the layout once a drag or resize ends, not on every frame of it.
 inline void end(Window& w) {
+    w.shown = {ImGui::GetWindowPos().x, ImGui::GetWindowPos().y, ImGui::GetWindowSize().x, ImGui::GetWindowSize().y};
+    w.frame = ImGui::GetFrameCount();
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         const ImVec2 p = ImGui::GetWindowPos(), s = ImGui::GetWindowSize();
         const auto keep = [&](const char* field, int& saved, int value) {

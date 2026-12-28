@@ -4,6 +4,7 @@ import os
 import random
 import struct
 import subprocess
+import sys
 import time
 
 import build
@@ -1407,12 +1408,17 @@ def stand(g, room, x, height, y):
 
 
 def tracker_windows(view, mark, G):
-    """The Djinn Tracker and the Treasure Tracker, both switched on, as the program draws them over the game: with SDL's dummy display, which
-    shows no window anywhere. They stand inside the game's window and beside each other, in the usual and a wide view. The pictures
-    are kept in work/out, to be looked at: that the words fit is seen only there."""
+    """The Djinn Tracker and the Treasure Tracker, both switched on, as the program opens them the first time: not over each other, in the
+    usual and a wide view. On the Mac they are drawn in the game's window, all inside it, with SDL's dummy display, which shows no window
+    anywhere; the pictures are kept in work/out, to be looked at: that the words fit is seen only there. With OpenGL they are windows of
+    their own, all on the screen: on Linux, on the virtual display. Windows does the same, but its dummy display has no OpenGL."""
     if build.ON:
         return [full.Skip("the phone has a page for them")]
-    wrong = []
+    if os.name == "nt":
+        return [full.Skip("without a display there is no OpenGL on Windows, so no window opens; the places: engine tracker_place, and this check on Linux")]
+    own, wrong = sys.platform == "linux", []
+    if own and not os.environ.get("DISPLAY"):
+        return [full.Skip("no X display and no Xvfb")]
     for wide, scale in (("240x160", 4), ("480x320", 2)):
         with G(wide) as g:
             begin(g)
@@ -1426,7 +1432,8 @@ def tracker_windows(view, mark, G):
             with open(options, "w") as f:
                 f.write("DjinnTracker=1\nTreasureTracker=1\n")
             env = {k: v for k, v in os.environ.items() if not k.startswith(("GBARECOMP_", "GSR_", "SDL_"))}
-            env.update(SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_FRAMEBUFFER_ACCELERATION="0", SDL_AUDIODRIVER="dummy", SDL_MAC_BACKGROUND_APP="1",
+            env.update(dict(SDL_VIDEODRIVER="x11") if own else dict(SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_FRAMEBUFFER_ACCELERATION="0"))
+            env.update(SDL_AUDIODRIVER="dummy", SDL_MAC_BACKGROUND_APP="1",
                        GBARECOMP_EXPERIMENTAL_FIXES="1", GBARECOMP_LOG_DIR=folder, GBARECOMP_CONTROLS_DIR=folder, GBARECOMP_STATE_BASE=folder + "/state",
                        GBARECOMP_HEAL_CACHE=folder + "/heal", GBARECOMP_WINDOW_SHOT=shot, GBARECOMP_WINDOW_SHOT_AT="120")
             with open(log, "w") as f:
@@ -1449,13 +1456,19 @@ def tracker_windows(view, mark, G):
             with open(shot, "rb") as f:
                 _, size, _, rgb = f.read().split(b"\n", 3)
             w, h = map(int, size.split())
+            shown = (0, 0, w, h)
+            if own:
+                with open(log, errors="replace") as f:
+                    if "opengl renderer unavailable" in f.read():
+                        return [full.Skip("no OpenGL on this display")]
+                shown = game.display()
             png(os.path.join(game.WORK, "out", f"tracker-windows-{G.which}-{wide}.png"), w, h, rgb)
             with open(options) as f:
                 now = {k: int(v) for k, v in (line.strip().split("=") for line in f if "=" in line)}
             one, two = ([now.get(name + what, -1) for what in ("X", "Y", "Width", "Height")] for name in ("DjinnTracker", "TreasureTracker"))
             for name, (x, y, wide_, high) in (("Djinn", one), ("Treasure", two)):
-                if x < 0 or y < 0 or x + wide_ > w or y + high > h:
-                    wrong.append(f"{wide}: the {name} Tracker is {wide_} x {high} at {x}, {y}, not all inside the window of {w} x {h}")
+                if x < shown[0] or y < shown[1] or x + wide_ > shown[2] or y + high > shown[3]:
+                    wrong.append(f"{wide}: the {name} Tracker is {wide_} x {high} at {x}, {y}, not all inside {'the screen' if own else 'the window'} of {shown[2]} x {shown[3]}")
             if one[0] < two[0] + two[2] and two[0] < one[0] + one[2] and one[1] < two[1] + two[3] and two[1] < one[1] + one[3]:
                 wrong.append(f"{wide}: the trackers cover each other: {one} and {two}")
     return wrong
