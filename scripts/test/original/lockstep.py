@@ -25,6 +25,8 @@ BY_REFRESH = {"tbs": [(0x02003000, 0x02005000), (0x03000990, 0x030009B0), (0x030
                       (0x030011D4, 0x030011DC), (0x03001138, 0x03001144), (0x03001184, 0x03001188), (0x03001230, 0x03001234), (0x03001158, 0x0300117C), (0x03006FC0, 0x03007800)]}
 # The list of save files: the recompiled game's has nine and its own autosave, so while it is open nothing is compared.
 FILE_BOX = {"tbs": (0x08020244, 0x080207C0), "tla": (0x08043CD8, 0x08044340)}
+# Where the Pause menu's routine waits for a choice. Its row "Quality of Life" has more letters than "Sleep", and each is a sprite.
+PAUSE = {"tbs": 0x0802950B, "tla": 0x0804E0DB}
 QUALITY = struct.pack("<II", 0x514F4C4D, 0xFFFFFFFF ^ 0x514F4C4D)  # on the stack while its Quality of Life page, in place of Sleep, is open
 # What a save holds: story flags, coins, the party and what it carries. This must agree at any speed.
 KEPT = (0x02000040, 0x02001000)
@@ -93,6 +95,7 @@ class Pair:
         self.held = ""                                      # the buttons of the last frame, also from one play() to the next
         self.gap = False                                    # in_the_gap() was so in a frame that is not compared
         self.shut = -99                                     # when the last of those pages was left
+        self.paused = -99                                   # when the Pause menu was last seen open
         self.slower = []                                    # refreshes the recompiled game needed more, each time they came apart
         self.pc_g = self.pc_o = self.sp_g = 0
 
@@ -237,6 +240,13 @@ class Pair:
         """Is the list of save files open in the recompiled game: is its routine among those that wait on the stack?"""
         low, high = FILE_BOX[self.which]
         return any(low < word(a, i) < high for i in range(index(self.sp_g & ~3), index(0x03007F00), 4)) if self.sp_g > 0x03006000 else False
+
+    def pause_menu(self):
+        """Was the Pause menu open in the recompiled game in the last few frames?"""
+        a = self.last[0]
+        if self.sp_g > 0x03006000 and any(word(a, i) == PAUSE[self.which] for i in range(index(self.sp_g & ~3), index(0x03007F00), 4)):
+            self.paused = self.frames
+        return self.frames - self.paused < 9
 
     def together(self):
         """The original goes on from where the recompiled game is. False where that cannot be (inside the BIOS)."""
@@ -400,7 +410,7 @@ class Pair:
                 if self.level and self.pc_g == REST[self.which]:
                     self.look()
                 continue
-            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or (gap or self.early_markers()) and not self.about_play(d) or self.frames - self.shut < 9):
+            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or (gap or self.early_markers() or self.pause_menu()) and not self.about_play(d) or self.frames - self.shut < 9):
                 self.blips.append((self.frames, self.g.room(), d))
                 self.together()
                 self.level = False
