@@ -4,7 +4,10 @@
 //   mode_seeds_test tbs|tla ROM [SEEDS]
 //   mode_seeds_test tbs|tla ROM show RUN      what a run (its 16 hex digits in a save) puts where, for seeds.py
 // The rules:
-//   1. Items the story or a Psynergy needs stay where they were, once each.
+//   1. Items the story or a Psynergy needs stay where they were, once each. So
+//      nothing can end up behind itself or out of reach: the way through the
+//      game is the usual one. Which items those are is not taken from the
+//      planner but from the games' own room code (`needed` below).
 //   2. Every place gives a real item, or 1 to 999,999 coins; people never
 //      hand out coins (their script can only give an item).
 //   3. What is not ticked stays as it was.
@@ -23,6 +26,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -49,6 +53,18 @@ void require(bool condition, const std::string& message) {
     if (++failures <= 10)
         std::fprintf(stderr, "FAILED: seed %u, choices %03X: %s\n", seed_now, choice_now, message.c_str());
 }
+
+// Every item that the rooms and the story ask for: used on somebody or
+// something, looked for in the bags, or taken away. Collected from all such
+// calls and tables of the decompiled games (USE_ITEM, PartyInventory_FindMember,
+// _Remove, _Discard, ...). Then the items that teach a Psynergy of the puzzles.
+// Left out: Lucky Medals and Game Tickets, which only the games of luck take.
+constexpr std::uint16_t kNeededBrokenSeal[] = {65, 184, 185, 220, 221, 223, 224, 225, 230, 231, 232, 234, 235, 237, 242, 243, 244,
+                                               200, 201, 202, 203, 204, 205, 206, 207};
+constexpr std::uint16_t kNeededLostAge[] = {65, 222, 223, 224, 242, 243, 244, 245, 326, 439, 440, 441, 448, 449, 451, 452, 453, 454, 455, 456, 457, 458, 459,
+                                            198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 213, 214, 215, 217};
+std::span<const std::uint16_t> needed;
+bool is_needed(std::uint32_t id) { return std::find(needed.begin(), needed.end(), id) != needed.end(); }
 
 constexpr std::uint8_t kNeverDropped = 8;  // item flags: a story or Psynergy item
 
@@ -95,6 +111,8 @@ void check(tr::Randomizer& r, const Rom& pristine, Rom& rom, std::uint32_t items
         }
         if (old.coins) ++coins_before;
         else if (gear(old.value) == 2) ++before[old.value];
+        if (!old.coins && is_needed(old.value)) require(now == old, where + " no longer gives item " + std::to_string(old.value) + ", which the story needs");
+        if (!now.coins && is_needed(now.value)) require(now == old, where + " gives item " + std::to_string(now.value) + ", which belongs elsewhere");
         const bool off = c.pooled_loot && (old.coins ? !c.coins : !enabled[gear(old.value)]);
         if (spot.fixed || off || (!old.coins && kept(old.value)))
             require(now == old, where + " changed, though it should stay");
@@ -120,7 +138,7 @@ void check(tr::Randomizer& r, const Rom& pristine, Rom& rom, std::uint32_t items
                 require(!kept(item) || sold_before, shop + " sells story item " + std::to_string(item));
             }
         for (const auto item : was)
-            if (kept(item)) require(std::count(now.begin(), now.end(), item) > 0, shop + " no longer sells item " + std::to_string(item));
+            if (kept(item) || is_needed(item)) require(std::count(now.begin(), now.end(), item) > 0, shop + " no longer sells item " + std::to_string(item));
         for (const auto item : was_rare) require(std::count(rare.begin(), rare.end(), item) > 0, shop + " lost an artifact");
     }
     if (c.pooled_loot && c.treasure)
@@ -188,6 +206,7 @@ int main(int argc, char** argv) {
     const tr::GameTables tables = lost_age
         ? tr::GameTables{tr::tla_data::spots, {tr::tla_data::shop_items, tr::tla_data::shop_weapons, tr::tla_data::shop_armour}, 461, 32, tr::tla_data::region_sections, tr::tla_data::mimics}
         : tr::GameTables{tr::tbs_data::spots, {tr::tbs_data::shop_items, tr::tbs_data::shop_weapons, tr::tbs_data::shop_armour}, 269, 35};
+    needed = lost_age ? std::span<const std::uint16_t>(kNeededLostAge) : kNeededBrokenSeal;
     tr::Randomizer r{tables};
     Rom rom = pristine;
     r.capture(pristine, items_at, shops_at);

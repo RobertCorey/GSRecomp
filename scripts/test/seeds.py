@@ -278,6 +278,54 @@ def djinn(view, mark, G, part):
     return wrong[:8]
 
 
+# Items that people hand over or that lie in a scene, which a new game already answers: room, talk or look, actor or spot, usual item.
+# The Broken Seal's first and The Lost Age's last two may change with the seed; the others belong to the story and must not.
+GIFTS = {"tbs": [(7, "talk", 20, 180), (24, "talk", 18, 231), (64, "look", 30, 230), (161, "talk", 8, 234)],
+         "tla": [(22, "look", 16, 198), (232, "look", 31, 460), (182, "talk", 31, 415), (240, "talk", 22, 400)]}
+SCENES = {"tbs": 0x9F1A8, "tla": 0xF17A8}                   # each room's scene, 8 bytes a room
+ASK = {"tbs": {"talk": 0x178, "look": 0x17A}, "tla": {"talk": 0x160, "look": 0x162}}
+
+
+def gifts(view, mark, G):
+    """Takes what people give, without a run and with three seeds: the usual item, then what the run says."""
+    with open(game.ROM[G.which], "rb") as f:
+        rom = f.read()
+    wrong, changed = [], 0
+    try:
+        runs = [(bytes(8), {})] + [(run, plan(G.which, run)["gift"]) for run in map(run_bytes, (777, 31337, 20000001))]
+    except full.Skip as e:
+        return [e]
+    with G(view) as g:
+        modes.begin(g)
+        g.keys("SE*4 .*60 B*4 .*60")
+        g.store(g.dir + "/start.st")
+        for run, want in runs:
+            for room, way, who, usual in GIFTS[G.which]:
+                g.load(g.dir + "/start.st")
+                g.poke([(modes.RUN, run)])
+                g.run(10)
+                g.warp(room, 0)
+                g.run(240)
+                for _ in range(30):
+                    if g.mode() == "free":
+                        break
+                    g.tap("A", 30)
+                empty(g)
+                g.poke([(g.u32(g.FIELD) + ASK[G.which][way], struct.pack("<H", who))])
+                g.run(20)
+                for _ in range(45):
+                    if bags(g):
+                        break
+                    g.tap("A", 16)
+                item = want.get(struct.unpack_from("<H", rom, SCENES[G.which] + 8 * room)[0], {}).get(usual, usual)
+                changed += item != usual
+                if bags(g) != {item: 1}:
+                    wrong.append(f"run {run.hex()}, room {room}: item {item} was to come, the bags hold {bags(g)}")
+        if not changed:
+            wrong.append("no seed changed any of these items")
+        return wrong[:8] + g.complaints()
+
+
 def kept(view, mark, G):
     """The same seed and presses give the same game, to the last byte. The run is still there, with its Psynergy, shops and prices, after
     a save and Continue, and when a savestate is loaded in a program that was just started; and it is gone when a file without one is."""
@@ -340,6 +388,7 @@ def kept(view, mark, G):
 def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G, name = {"tbs": (game.Game, "beta randomizer "), "tla": (game.LostAge, "lost age beta randomizer ")}[which]
-    return [(name + "rules", lambda view, mark: rules(view, mark, G), "240x160"), (name + "kept", lambda view, mark: kept(view, mark, G), "240x160")] + \
+    return [(name + "rules", lambda view, mark: rules(view, mark, G), "240x160"), (name + "kept", lambda view, mark: kept(view, mark, G), "240x160"),
+            (name + "gifts", lambda view, mark: gifts(view, mark, G), "240x160")] + \
         [(f"{name}treasure {i + 1}", lambda view, mark, i=i: treasure(view, mark, G, i), "240x160") for i in range(PARTS)] + \
         [(f"{name}djinn {i + 1}", lambda view, mark, i=i: djinn(view, mark, G, i), "240x160") for i in range(DJINN_PARTS)]

@@ -5,6 +5,9 @@
 // The rules:
 //   1. Somebody who has joined knows each Psynergy that opens puzzles, from
 //      the level they join at; by class it does not depend on their class.
+//      Which Psynergy that is comes from the games' own room code (kPuzzles):
+//      each is one of these, or never taught by a class, but by the story or an
+//      item, and those stay (rule 2 and mode_seeds_test).
 //   2. In the hero's own 32 places, at any level and in any class, stand what
 //      the story and items teach, the puzzle Psynergy and what was learned
 //      last, once each; only when it is too much, what was learned first
@@ -23,6 +26,7 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -136,6 +140,28 @@ void check_record(const rp::Game& g, gba::GbaBus& b, const rp::Plan& plan, unsig
     require(last_lost <= first_kept, who + " lost what was learned at level " + std::to_string(last_lost) + " and kept level " + std::to_string(first_kept));
 }
 
+// Every Psynergy that some room asks for (PSYNERGY_ON_ACTOR and its like in the
+// decompiled games): Growth, Frost, Douse, Whirlwind, Ply, and from 133 on
+// those that are only for the field.
+constexpr std::uint16_t kPuzzlesBrokenSeal[] = {12, 24, 33, 78, 93, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149};
+constexpr std::uint16_t kPuzzlesLostAge[] = {12, 24, 33, 78, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 147, 148, 151, 152, 153, 154, 156};
+
+void check_puzzles(const rp::Game& g, std::span<const std::uint16_t> puzzles) {
+    std::set<std::uint16_t> keys, taught;
+    for (int k = 0; k < g.key_count; ++k) keys.insert(g.keys[k].id);
+    for (int c = 0; c < g.classes.count; ++c)
+        for (const rp::Grant& grant : rp::learn_list(g, rp::class_record(rp::class_records(g), c))) taught.insert(grant.id);
+    // The Broken Seal's Douse: the first place that cannot be passed without it is Suhalla Desert, and the Killer Ape in Mogall
+    // Forest, whom nobody gets past without a fight, always drops the Douse Drop (item, chance 1 in 2^0).
+    if (&g != &lost_age()) {
+        const std::uint8_t* ape = gbarecomp::active_bus()->rom_ptr() + 0x80EC8u + 70u * 0x54u;
+        require(ape[0x4E] == 201 && ape[0x4F] == 0 && ape[0x50] == 1, "the Killer Ape is not sure to drop the Douse Drop");
+        taught.erase(33);
+    }
+    for (const std::uint16_t id : puzzles)
+        require(keys.count(id) || !taught.count(id), "puzzle Psynergy " + std::to_string(id) + " comes from a class, and nobody is sure to learn it");
+}
+
 void check_psynergy(const rp::Game& g, gba::GbaBus& b, unsigned bits, const gsr::challenge::Config& solo) {
     const bool fair = bits & 1u, skills = bits & 2u, by_class = bits & 4u;
     const rp::Plan plan = rp::make_plan(g, seed_now, solo, fair, skills, by_class);
@@ -232,6 +258,7 @@ int main(int argc, char** argv) {
     gsr::challenge::install(rules);
     if (rp::pool(psynergy).spells.size() != (tla ? 154u : 74u))
         return std::fprintf(stderr, "the class table is not where the USA/Europe ROM has it\n"), 2;
+    check_puzzles(psynergy, tla ? std::span<const std::uint16_t>(kPuzzlesLostAge) : kPuzzlesBrokenSeal);
     rp::Rng pick(20261228u, 98, 0);
     for (unsigned n = 0; n < seeds && failures <= 10; ++n) {
         seed_now = 1u + static_cast<unsigned>(pick.below(0x01FFFFFFu));
