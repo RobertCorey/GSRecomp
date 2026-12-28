@@ -3373,6 +3373,7 @@ extern "C" void runtime_irq(uint32_t return_address) {
     runtime_trace_event(RUNTIME_TRACE_IRQ, return_address, irq_src, saved_cpsr,
                         g_irq_nest_depth);
     runtime_irq_log_record(irq_src, return_address, saved_cpsr);
+    const bool from_halt = g_runtime_irq_from_halt != 0u;
 
     uint32_t new_cpsr =
         (saved_cpsr & ~(0x1Fu | CPSR_T_BIT))
@@ -3473,6 +3474,9 @@ extern "C" void runtime_irq(uint32_t return_address) {
                 std::chrono::steady_clock::now() - _irqh_t0).count());
         ++g_cost_irq_handler_calls;
     }
+    // The BIOS's Halt waits inside the BIOS: the IRQ returns there, and the
+    // game goes on through the SWI exit.
+    if (g_runtime_no_bios && from_halt) no_bios_open_bus(kOpenBusAfterSwi);
     g_irq_iret_depth = saved_iret;  // restore an enclosing IRQ's expectation
     g_call_return_floor = saved_floor;
     --g_irq_nest_depth;
