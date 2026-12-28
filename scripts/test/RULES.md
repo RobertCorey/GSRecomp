@@ -181,8 +181,9 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: beta
 - Rule: The same seed and choices give the same run, on every system. The run survives saving. Nothing the story needs disappears.
   Every seed can be finished: what the story asks for stays where it is, and somebody knows each Psynergy that puzzles need.
-  Every treasure, shop and gift holds what the run says; a Mimic stays a Mimic, and what the draw put on one of the eight in The Lost
-  Age is found nowhere (nothing the story needs). Loading a file without a run brings the usual game back.
+  Every treasure, shop and gift holds what the run says, and every place of a Djinni gives one Djinni, all different; a Mimic
+  stays a Mimic, and what the draw put on one of the eight in The Lost Age is found nowhere (nothing the story needs).
+  Loading a file without a run brings the usual game back.
 - Shown by: `nothing yet`, `game: beta randomizer`, `game: beta randomizer *`, `engine: mode_rules`
 
 ### Challenge Mode

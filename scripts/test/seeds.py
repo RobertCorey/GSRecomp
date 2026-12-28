@@ -123,8 +123,26 @@ def treasures(g, rom):
 
 PARTS = 4                                                   # of the game's rooms, each opened with another seed
 ROOMS = {"tbs": range(3, 201), "tla": range(3, 325)}
-OPENS_NOT = {"tbs": {0x8AD, 0x8AE, 0x8BD, 0xF6A, 0xF93, 0xF94, 0xF9E}, "tla": {0xF3A}}      # their rooms show them only later in the story
+ENTERS_NOT = {"tbs": {139}, "tla": {311}}                   # rooms that send one on at once; they hold nothing
+# Treasures that are there only later in the story, or by another door: (room, entrance, story flags): which.
+LATER = {"tbs": {(8, 1, (0x87A,)): {0x8AD, 0x8AE}, (8, 19, ()): {0xF9E}, (136, 1, (0x950,)): {0x8BD}, (61, 3, (0x895,)): {0xF6A},
+                 (111, 1, ()): {0xF93}, (111, 5, ()): {0xF94}}, "tla": {}}
+HOLDS = {"tbs": (58, 63, 47, 47), "tla": (76, 51, 60, 79)}          # how many treasures each part opens
 MIMICS = {0xE70 + i: hp for i, hp in enumerate((0, 431, 536, 676, 707, 879, 907, 936, 1008))}       # The Lost Age's, and their HP
+
+
+def tell(g, flags):
+    """Crafted: this has happened in the story."""
+    for f in flags:
+        g.poke([(g.FLAGS + (f >> 3), bytes([g.u8(g.FLAGS + (f >> 3)) | 1 << (f & 7)]))])
+
+
+def settle(g):
+    """A scene may begin on arrival: talks it through."""
+    for _ in range(60):
+        if g.mode() == "free":
+            break
+        g.tap("A", 30)
 
 
 def treasure(view, mark, G, part):
@@ -138,6 +156,7 @@ def treasure(view, mark, G, part):
     except full.Skip as e:
         return [e]
     mine = [r for i, r in enumerate(ROOMS[G.which]) if i % PARTS == part]
+    visits = [(room, 0, (), None) for room in mine] + [(*k, v) for k, v in LATER[G.which].items() if k[0] in mine]
     opened = set()
     with G(view) as g:
         modes.begin(g)
@@ -147,21 +166,25 @@ def treasure(view, mark, G, part):
         wrong += shops(g, want)
         start, there = g.dir + "/start.st", g.dir + "/there.st"
         g.store(start)
-        for room in mine:
+        for room, entrance, story, late in visits:
             g.load(start)
             g.run(5)
-            g.warp(room, 0)
+            tell(g, story)
+            g.warp(room, entrance)
             g.run(200)
             if g.room() != room or not g.hero():
-                continue                                    # a room that sends one on; OPENS_NOT tells whether it held anything
+                if room not in ENTERS_NOT[G.which]:
+                    wrong.append(f"room {room} cannot be entered: the party is in room {g.room()}")
+                continue
             here, mimics = treasures(g, rom)
-            here = {flag: writes for flag, writes in here.items() if flag in want["field"]}
+            here = {flag: writes for flag, writes in here.items() if flag in (late or want["field"])}
+            if late:
+                mimics = {}
+                if set(here) != late:
+                    wrong.append(f"room {room} by entrance {entrance} has {sorted(here)}, not {sorted(late)}")
             if not here and not mimics:
                 continue
-            for _ in range(40):                             # a scene may have begun
-                if g.mode() == "free":
-                    break
-                g.tap("A", 30)
+            settle(g)
             empty(g)
             g.store(there)
             for flag, writes in here.items():
@@ -199,9 +222,11 @@ def treasure(view, mark, G, part):
         g.poke([(modes.RUN, bytes(8))])
         g.run(10)
         wrong += ["without a run, " + w for w in shops(g, usual)]
+        if len(opened) != HOLDS[G.which][part]:
+            wrong.append(f"{len(opened)} treasures were opened here, not {HOLDS[G.which][part]}")
         seen[G.which][part] = opened
         if len(seen[G.which]) == PARTS and not wrong:
-            left = set(want["field"]) - OPENS_NOT[G.which] - set().union(*seen[G.which].values())
+            left = set(want["field"]) - set().union(*seen[G.which].values())
             if left:
                 wrong.append(f"nobody opened {sorted(f'{f:X}' for f in left)}")
         return wrong[:8] + g.complaints()
@@ -209,8 +234,7 @@ def treasure(view, mark, G, part):
 
 seen = {"tbs": {}, "tla": {}}
 
-# The Djinn that stand in a room, by the flag of their place: room and actor. The others are met on the world map, or do not
-# answer in a new game: hidden, or later in the story.
+# The Djinn that stand in a room, by the flag of their place: room and actor. The others: MET.
 DJINN = {"tbs": {49: (36, 27), 50: (69, 18), 52: (23, 21), 53: (107, 14), 69: (55, 12), 70: (72, 22), 71: (83, 14), 73: (161, 26),
                  74: (170, 13), 88: (27, 12), 89: (52, 8), 91: (156, 12), 92: (135, 31), 93: (165, 15), 94: (178, 23), 108: (32, 9),
                  109: (46, 8), 110: (63, 11), 111: (90, 13), 113: (149, 13), 114: (175, 8)},
@@ -219,6 +243,20 @@ DJINN = {"tbs": {49: (36, 27), 50: (69, 18), 52: (23, 21), 53: (107, 14), 69: (5
                  104: (228, 15), 105: (280, 11), 116: (69, 19), 118: (107, 18), 119: (155, 10), 121: (243, 18), 123: (250, 8),
                  124: (266, 19)}}
 DJINN_PARTS = 2
+# The others are met on the world map, or only when something has happened. The game lists what every room answers to (12 bytes each:
+# kind, subject, condition, what to do). To meet one of these, its own line is put first and made to answer to a talk with an actor.
+# Place: (room, entrance, story flags, the line's kind and subject, who is talked to).
+MET = {"tbs": {48: (2, 1, (), 2, 90, 8), 51: (2, 1, (), 2, 92, 8), 72: (2, 1, (), 2, 93, 10), 90: (2, 1, (), 2, 91, 9),      # the world map
+               54: (120, 0, (), 7, 15, 15), 112: (94, 0, (), 7, 8, 8),                      # caught with Halt
+               68: (54, 0, (), 0x8C15, 8, 8)},                                              # comes with Mia, once the statue is moved
+       "tla": {56: (2, 1, (), 2, 92, 10), 61: (2, 1, (), 2, 96, 14), 76: (2, 1, (), 2, 93, 11), 79: (2, 1, (), 2, 94, 12),
+               101: (2, 1, (), 2, 97, 15), 120: (2, 1, (), 2, 95, 13),
+               57: (117, 0, (), 0, 33, 33), 58: (127, 0, (), 0xC400, 8, 8), 122: (260, 0, (), 0xC400, 21, 21), 125: (301, 0, (), 0x400, 23, 23),
+               62: (236, 0, (), 6, 200, 16), 64: (271, 0, (), 6, 200, 20),                  # dug out with Scoop
+               98: (45, 1, (0x8FF,), 0x1C014, 10, 10), 99: (170, 7, (0x927,), 0x1C314, 15, 15),     # for the mushroom, for the doll
+               103: (236, 0, (0x9E7,), 0, 17, 17), 115: (27, 1, (), 0, 14, 14), 117: (63, 6, (0x91B, 0x91E), 2, 31, 12)}}
+STEPS = {"tbs": 0x02000478, "tla": 0x02000498}              # the way walked since the last fight
+FLINT, STATUE, ECHO, BREATH = 48, 68, 55, 115
 
 
 def owned(g):
@@ -250,27 +288,99 @@ def djinni(g, start, flag):
     return owned(g) - before
 
 
+def bare(g, flag):
+    """The skipped opening has given the first Djinni (Flint, Echo) already: takes it back, so that it can be met."""
+    g.poke([(g.UNITS + 332 * i + 0xF8, bytes(0x24)) for i in g.members()] + [(g.FLAGS + (flag >> 3), bytes([g.u8(g.FLAGS + (flag >> 3)) & ~(1 << (flag & 7))]))])
+
+
+def arrive(g, start, *flags):
+    """Djinn that are given on arrival on the world map in The Lost Age: Echo, and the two that Piers brings."""
+    g.load(start)
+    g.run(5)
+    before = owned(g)
+    g.warp(2, 2 if ECHO in flags else 70)
+    g.run(300)
+    for _ in range(400):
+        if g.mode() != "busy" and all(map(g.flag, flags)):
+            break
+        g.tap("A", 20)
+    return owned(g) - before
+
+
+def meet(g, start, flag):
+    """The same for one of MET."""
+    room, entrance, story, kind, subject, who = MET[g.which][flag]
+    g.load(start)
+    g.run(5)
+    tell(g, story)
+    g.warp(room, entrance)
+    g.run(300)
+    settle(g)
+    if g.room() != room or g.mode() != "free":
+        return None
+    g.strengthen()
+    before, field = owned(g), g.u32(g.FIELD)
+    lines = g.u32(field + 0x10)
+    for i in range(250):
+        k, s, _, does = struct.unpack("<IhhI", g.read(lines + 12 * i, 12))
+        if k == 0xFFFFFFFF:
+            return None
+        if (k, s) == (kind, subject):
+            break
+    else:
+        return None
+    actor = g.u32(field + 0x14 + 4 * who)
+    if g.which == "tbs" and flag == STATUE:
+        g.poke([(actor + 8, struct.pack("<I", 48 * 16 + 8 << 16))])
+    if g.which == "tla" and flag == BREATH:
+        g.poke([(actor + 0x62, b"\x04")])                   # it runs in circles, and is caught at this point
+    for _ in range(900):
+        if g.battle():
+            g.strengthen()
+        if g.mode() == "free":
+            if g.flag(flag):
+                break
+            if room == 2 and flag != FLINT:                 # on the world map it comes only after some walking, and then by chance
+                g.poke([(STEPS[g.which], struct.pack("<I", 0xFFFFFF))])
+            field = g.u32(g.FIELD)                          # after a fight the room has its own lines again
+            g.poke([(g.u32(field + 0x10), struct.pack("<IhhI", 0, who, -1, does)), (field + ASK[g.which]["talk"], struct.pack("<H", who))])
+            g.run(30)
+        else:
+            g.tap("A", 20)
+        if g.mode() == "menu":
+            g.tap("B", 30)
+    return owned(g) - before
+
+
 def djinn(view, mark, G, part):
-    """In a run with Djinn ticked, every Djinni that stands in a room gives one Djinni, never the same twice, and its place is empty then;
-    without a run it gives its own. The usual game is tried in the first three places only."""
-    wrong, given = [], {}
+    """In a run with Djinn ticked, every Djinni gives one Djinni, never the same twice, and its place is empty then; without a run it gives
+    its own. The last part meets those of MET, Echo, and Piers with his two. The usual game is tried in the first places only."""
+    wrong, given, last = [], {}, part == DJINN_PARTS
     with G(view) as g:
         modes.begin(g)
         g.keys("SE*4 .*60 B*4 .*60")
         start = g.dir + "/start.st"
-        places = sorted(DJINN[g.which])[part::DJINN_PARTS]
-        for run, those in ((bytes(8), places[:3]), (run_bytes(4242 + part, djinn=1), places)):
+        places = sorted(MET[g.which]) if last else sorted(DJINN[g.which])[part::DJINN_PARTS]
+        for run, those in ((bytes(8), places if last else places[:3]), (run_bytes(4242 + part, djinn=1), places)):
             g.load(start) if given else None
             g.poke([(modes.RUN, run)])
+            if last:                                        # else the place that gives Flint or Echo gives what their own place does
+                bare(g, FLINT if g.which == "tbs" else ECHO)
             g.run(10)
             g.store(start)
             given = {}
             for flag in those:
-                got = djinni(g, start, flag)
+                got = (meet if last else djinni)(g, start, flag)
                 if not got or len(got) != 1 or not g.flag(flag):
                     wrong.append(f"the Djinni of place {flag} gives {got}, its place is {'empty' if g.flag(flag) else 'not empty'}, the game is in {g.mode()}")
                 else:
                     given[flag], = got
+            for flags in ((ECHO,), (77, 78)) if last and g.which == "tla" else ():
+                got = sorted(arrive(g, start, *flags))
+                if len(got) != len(flags) or not all(map(g.flag, flags)):
+                    wrong.append(f"on arrival, for the places {flags}, come {got}")
+                else:
+                    given.update(zip(flags, got))
             if not any(run) and any(k != v for k, v in given.items()):
                 wrong.append(f"without a run they give {given}")
         if len(set(given.values())) != len(given) or all(k == v for k, v in given.items()):
@@ -392,4 +502,4 @@ def cases(which):
     return [(name + "rules", lambda view, mark: rules(view, mark, G), "240x160"), (name + "kept", lambda view, mark: kept(view, mark, G), "240x160"),
             (name + "gifts", lambda view, mark: gifts(view, mark, G), "240x160")] + \
         [(f"{name}treasure {i + 1}", lambda view, mark, i=i: treasure(view, mark, G, i), "240x160") for i in range(PARTS)] + \
-        [(f"{name}djinn {i + 1}", lambda view, mark, i=i: djinn(view, mark, G, i), "240x160") for i in range(DJINN_PARTS)]
+        [(f"{name}djinn {i + 1}", lambda view, mark, i=i: djinn(view, mark, G, i), "240x160") for i in range(DJINN_PARTS + 1)]
