@@ -145,6 +145,8 @@ target_include_directories(gsr_file_replace_test PRIVATE "${CMAKE_SOURCE_DIR}/..
 if(NOT WIN32)
     find_package(Threads REQUIRED)
     target_link_libraries(gsr_file_replace_test PRIVATE Threads::Threads)
+elseif(MINGW)
+    target_link_options(gsr_file_replace_test PRIVATE -municode)  # it begins with wmain
 endif()
 add_test(NAME file_replace COMMAND gsr_file_replace_test)
 
