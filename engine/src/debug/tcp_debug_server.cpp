@@ -1108,6 +1108,15 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
         out = buf;
         return;
     }
+    if (contains("\"second_screen\"")) {
+        std::string kind;
+        uint64_t arg = 0;
+        extract_string(req, "\"kind\"", kind);
+        extract_uint(req, "\"arg\"", arg);
+        if (!ctx.second_screen) { emit_error(out, "no second screen here"); return; }
+        out = "{\"ok\":true,\"screen\":" + ctx.second_screen(kind, static_cast<int>(arg)) + '}';
+        return;
+    }
     if (contains("\"quit\"")) {
         out = "{\"ok\":true,\"bye\":true}";
         want_quit = true;

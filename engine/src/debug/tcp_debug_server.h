@@ -69,6 +69,10 @@ public:
         std::function<uint16_t(uint16_t)> keyinput_filter;
         // Changes the view size of the running game, or null.
         std::function<bool(int width, int height)> set_view;
+        // The second screen of a dual-screen handheld (companion_bridge.h):
+        // connects one, sends a tap unless `kind` is empty, and returns what
+        // the screen would draw, as JSON.
+        std::function<std::string(const std::string& kind, int arg)> second_screen;
         FpSaveFn          fp_save;          // dump fingerprint ring to a file
         RuntimeTraceCopyFn runtime_trace_copy;
         // Mirror of the host's counters so `counters` queries can

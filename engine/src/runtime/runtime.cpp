@@ -20,6 +20,7 @@
 //     hook.
 // step_once() drives execution through `runtime_dispatch`.
 
+#include "companion_bridge.h"
 #include "runtime.h"
 #include "soft_reset.h"
 #include "view_config.h"
@@ -2547,6 +2548,11 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
             shown.clear();
             return do_savestate_load(p, e);
+        };
+        ctx.second_screen = [](const std::string& kind, int arg) {
+            companion::set_display(true, true);
+            if (!kind.empty()) companion::action(kind, arg);
+            return companion::snapshot_json();
         };
         // As when a player picks another view or drags the window's edge.
         ctx.set_view = [&](int width, int height) -> bool {

@@ -397,10 +397,109 @@ def music_choice(view, mark, G):
     return wrong
 
 
+HERB = 180                                                  # heals 50, in both games
+
+
+def second_screen(view, mark, G):
+    """The second screen of a handheld with two (Android only), asked and tapped by the test: it says what memory holds, an herb and a
+    healing Psynergy do what they do in the menu, a tap that cannot work costs nothing, and none does anything outside the field.
+    Connected and left alone it changes nothing. What Android draws of it is not seen here."""
+    def screen(g, kind="", arg=0):
+        return g.c(cmd="second_screen", kind=kind, arg=arg)["screen"]
+
+    def tap(g, kind, arg):
+        before = screen(g)["report"]["n"]
+        screen(g, kind, arg)
+        g.run(12)
+        said = screen(g)["report"]
+        return said["ok"] if said["n"] != before else None
+
+    def hero(g, i):
+        return g.UNITS + 332 * i
+    wrong, ends = [], []
+    for connected in (False, True):
+        with G(view) as g:
+            begin(g)
+            if connected:
+                screen(g)
+            g.keys("SE*4 .*60 B*4 .*60 U*30 .*30 D*30 .*60")
+            ends.append({k: v for k, v in g.state().items() if k != "picture"})
+            if not connected:
+                continue
+            if ends[0] != ends[1]:
+                wrong.append(f"connected and left alone it changes {[k for k in ends[0] if ends[0][k] != ends[1][k]]}")
+            who = g.members()[0]
+            herb = 0 | who << 4 | who << 8 | HERB << 12
+            # Room to heal; the game works the most HP and PP out by class when something is used, so that comes first.
+            g.poke([(hero(g, i) + 0x10, struct.pack("<2H", 200, 90)) for i in g.members()]
+                   + [(hero(g, i) + 0x34, struct.pack("<4H", 200, 90, 100, 60)) for i in g.members()]
+                   + [(hero(g, who) + 0xD8, struct.pack("<15H", HERB, *[0] * 14))])
+            g.keys("ST*4 .*90 B*4 .*90")
+            screen(g, "use", herb)
+            g.run(30)
+            most = [struct.unpack("<2H", g.read(hero(g, i) + 0x34, 4)) for i in g.members()]
+            g.poke([(hero(g, who) + 0xD8, struct.pack("<15H", HERB | 1 << 11, *[0] * 14)), (g.COINS, struct.pack("<I", 4321))]
+                   + [(hero(g, i) + 0x38, struct.pack("<2H", 100, 40)) for i in g.members()])
+            g.run(30)
+            said = screen(g)["game"]
+            if said is None or not said["field"] or said["coins"] != 4321:
+                return wrong + [f"on the field it says {str(said)[:300]}"]
+            for h, u, m in zip(said["party"], g.party(), most):
+                if (h["lv"], h["hp"], h["mhp"], h["pp"], h["mpp"]) != (u["lv"], 100, m[0], 40, m[1]):
+                    wrong.append(f"it shows {h}, memory has {u}")
+            if [h["id"] for h in said["party"]] != g.members() or [(i["id"], i["c"], i["use"]) for i in said["party"][0]["items"]] != [(HERB, 2, True)]:
+                wrong.append(f"party or bag differ: {said['party']}")
+
+            def numbers():
+                return [struct.unpack("<4H", g.read(hero(g, i) + 0x34, 8))[2:] for i in g.members()], g.u16(hero(g, who) + 0xD8)
+            if tap(g, "use", herb) is not True or numbers()[0][0] != (150, 40) or numbers()[1] != HERB:
+                wrong.append(f"an herb on 100 HP: HP, PP and bag are {numbers()}")
+            heals = [p for p in said["psy"] if p["heal"] and not p["all"]]
+            if not heals:
+                wrong.append("nobody has a healing Psynergy to try")
+            for p in heals[:1]:
+                hp, _ = numbers()
+                done = tap(g, "heal", p["id"] | who << 16)
+                now, _ = numbers()
+                spent = [a[1] - b[1] for a, b in zip(hp, now)]
+                if done is not True or not now[0][0] > hp[0][0] or sorted(spent)[-1] != p["pp"] or sum(spent) != p["pp"]:
+                    wrong.append(f"{p['n']} ({p['pp']} PP): HP and PP went from {hp} to {now}")
+                g.poke([(hero(g, i) + 0x3A, struct.pack("<H", p["pp"] - 1)) for i in g.members()])
+                g.run(12)
+                poor = numbers()
+                if tap(g, "heal", p["id"] | who << 16) is not False or numbers() != poor:
+                    wrong.append(f"{p['n']} without the PP for it: {poor} became {numbers()}")
+            for hp, what in ((most[0][0], "at full HP"), (0, "on somebody who is down")):
+                g.poke([(hero(g, who) + 0x38, struct.pack("<H", hp))])
+                g.run(12)
+                full = numbers()
+                if tap(g, "use", herb) is not False or numbers() != full:
+                    wrong.append(f"an herb {what}: {full} became {numbers()}")
+            g.poke([(hero(g, who) + 0x38, struct.pack("<H", 100))])
+            g.run(12)
+            still = numbers()
+            for bad in (herb ^ 1, herb ^ 7 << 4, herb ^ 7 << 8, herb + (1 << 12)):      # another slot, user, target, item
+                if tap(g, "use", bad) or numbers() != still:
+                    wrong.append(f"a tap for what is not there ({bad:X}) changed {still} to {numbers()}")
+            g.keys("ST*4 .*90")                             # the menu is open
+            for kind, arg in ("use", herb), ("heal", (heals or [{"id": 0}])[0]["id"] | who << 16), ("cast", 141):
+                if tap(g, kind, arg) or numbers() != still:
+                    wrong.append(f"in the menu, a tap ({kind}) changed {still} to {numbers()}")
+            g.keys("B*4 .*90 B*4 .*90")
+            meet(g)
+            now = numbers()
+            if tap(g, "use", herb) is not False or numbers() != now:
+                wrong.append(f"in a fight, an herb: {now} became {numbers()}")
+            g.strengthen()
+            fought(g, wrong, "second-screen")
+            wrong += g.complaints()
+    return wrong
+
+
 def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
-          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, autosave, enemy_hp_bar)]
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, second_screen, autosave, enemy_hp_bar)]
