@@ -1,5 +1,6 @@
 // Import from an older version (launcher/previous_version_import.h), on two made-up release folders; no ROM, no window. The player's
 // files come over, what is already here stays, a save and its savestates stay together, and the old folder is only read.
+#define SDL_MAIN_HANDLED  // main stays main on Windows
 #include "../../../launcher/previous_version_import.h"
 
 #include <cstdio>

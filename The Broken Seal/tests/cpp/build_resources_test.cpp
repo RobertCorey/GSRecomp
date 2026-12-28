@@ -1,5 +1,6 @@
 // ROM-free integration check: the real launcher starts this executable in
 // place of a builder, so we inspect the limits seen by a child process.
+#define SDL_MAIN_HANDLED  // main stays main on Windows
 #include "../../../launcher/collection_build.h"
 #include "sha1.h"
 #include <chrono>

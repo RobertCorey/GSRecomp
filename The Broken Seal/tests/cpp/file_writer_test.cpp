@@ -47,7 +47,7 @@ extern "C" int rename(const char* from, const char* to)
 {
     if (!g_race.empty() && g_race == to) {
         g_race.clear();
-        std::ofstream(to) << "theirs\n";
+        std::ofstream(to, std::ios::binary) << "theirs\n";
         errno = EACCES;
         return -1;
     }
@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
     gba::write_settings_later(drive / "keys.ini", "defaults\n");
     gba::wait_for_files();
     fs::create_directories(root / "real drive");
-    std::ofstream(root / "real drive" / "keys.ini") << "the player's\n";
+    std::ofstream(root / "real drive" / "keys.ini", std::ios::binary) << "the player's\n";
     fs::remove(drive);
     fs::rename(root / "real drive", drive);
     check(!gba::waiting_text(drive / "keys.ini"), "the next change would not start from what the drive holds");
@@ -144,11 +144,11 @@ int main(int argc, char** argv) {
         const fs::path locked = root / "locked";
         fs::create_directories(locked);
         const auto writable = [&](bool on) { fs::permissions(locked, on ? fs::perms::owner_all : fs::perms::owner_read | fs::perms::owner_exec); };
-        std::ofstream(locked / "a.ini") << "first\n";
+        std::ofstream(locked / "a.ini", std::ios::binary) << "first\n";
         writable(false);
         gba::write_settings_later(locked / "a.ini", "first, mine\n");
         gba::wait_for_files();
-        std::ofstream(locked / "a.ini") << "theirs\n";
+        std::ofstream(locked / "a.ini", std::ios::binary) << "theirs\n";
         gba::write_settings_later(locked / "a.ini", "theirs, mine\n");
         gba::wait_for_files();
         writable(true);
@@ -157,7 +157,7 @@ int main(int argc, char** argv) {
 
     // Another program writes the file at the moment ours fails: its text stays, and ours does not count as arrived.
     const fs::path race = root / "race.ini";
-    std::ofstream(race) << "first\n";
+    std::ofstream(race, std::ios::binary) << "first\n";
     g_race = race.string();
     gba::write_settings_later(race, "first, mine\n");
     gba::wait_for_files();
