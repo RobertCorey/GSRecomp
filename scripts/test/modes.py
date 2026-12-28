@@ -2,7 +2,7 @@
 name says. That a mode which is off changes nothing is shown by all other scenes, which play with everything off, and by `original`."""
 import struct
 
-from game import WORLD, Game, LostAge
+from game import BATTLE, WORLD, Game, LostAge
 
 # Payload bytes the modes use in a save file, in both games: part of the work memory from 0x02000000 on.
 CHALLENGE, RUN = 0x02000028, 0x02000030                    # Challenge Mode's four, then the random run and shuffled equipment, 16
@@ -374,26 +374,41 @@ def walk_through_walls(view, mark, G):
 
 
 def music_choice(view, mark, G):
-    """Music picked for a place: another song is heard there. With the choices switched off it sounds and plays as if none were made. (The
+    """Music picked for a place or for fights: another song is heard there, and a place's pick does not reach fights. With the choices switched off it sounds and plays as if none were made. (The
     memory is compared before the test's own way into the place, which loads a savestate: once a player has used the switch, a song
     starts anew after loading, on purpose; area_music.h, on_load.)"""
     picks = {f"AreaMusic_{i}_0": -5 for i in range(400)}    # every place another song, by one fixed shuffle
-    heard = []
-    for options in (None, picks, dict(picks, AreaMusic=0)):
+    fights = {f"BattleMusic_{i}": 40 for i in range(1, 200)}        # every fight the same song, one of places (or of the arena)
+    heard, fight = [], []
+
+    def same(a, b):
+        """The same song: the last song's end still changes a voice a little (measured 0.03 of the loudness), another song far more."""
+        n = min(len(a), len(b))
+        return sum((x - y) ** 2 for x, y in zip(a[:n], b[:n])) < 0.15 * sum(x * x for x in a[:n])
+    for options in (None, picks, dict(picks, **fights, AreaMusic=0), fights):
         with G(view, options=options) as g:
             begin(g)
             before = g.state()
             g.warp({"tbs": 5, "tla": 44}[g.which], 1)
             g.run(400)
             heard.append((g.listen(120), before))
-            if options is picks and g.complaints():
+            g.warp(BATTLE, 1)
+            if not g.until(g.battle, 600):
+                return ["no fight begins"]
+            g.run(200)
+            fight.append(struct.unpack("<%dh" % (len(sound := g.listen(120)) // 2), sound))
+            if g.complaints():
                 return g.complaints()
-    (none, before), (picked, _), (off, after) = heard
+    (none, before), (picked, _), (off, after), (only_fights, _) = heard
     wrong = [] if any(none) and any(picked) else ["there is no music to hear"]
     if picked == none:
         wrong.append("the picked song is not heard")
-    if off != none or before != after:
-        wrong.append(f"switched off, the picks still change something: sound {off != none}, {[k for k in before if before[k] != after[k]]}")
+    if only_fights != none or not same(fight[0], fight[1]):
+        wrong.append(f"a pick for fights is heard elsewhere {only_fights != none}, a pick for places in a fight {not same(fight[0], fight[1])}")
+    if not any(fight[0]) or not any(fight[3]) or same(fight[0], fight[3]):
+        wrong.append("the song picked for fights is not heard")
+    if off != none or fight[2] != fight[0] or before != after:
+        wrong.append(f"switched off, the picks still change something: sound {off != none}, in a fight {fight[2] != fight[0]}, {[k for k in before if before[k] != after[k]]}")
     return wrong
 
 
