@@ -31,13 +31,16 @@
 //   animation start write the layer.
 // - A Djinni fought first: the room code calls fight(n), with
 //   n = element*20 + index. That call picks the formation from a table (one
-//   Djinni enemy per element and strength). Its n becomes the given element
-//   at the spot's index, so the fight shows the given element at the spot's
-//   strength.
+//   Djinni enemy per element and strength). The elements' indexes do not line
+//   up by strength, and an element may have nobody as weak as the spot's own
+//   Djinni. So n becomes the given element's Djinni nearest in level, and
+//   while the fight is on that enemy has the numbers of the spot's own: level,
+//   HP, PP, stats, coins and experience. Its look and its spells are its own.
 #pragma once
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 
 #include "djinn_tracker.h"
@@ -70,6 +73,12 @@ struct Game {
     std::uint32_t fight_pc, fight_ret; // fight(n) and the room code's call to it, + 4
     std::uint32_t field_index_table = 0; // optional one-based ids for field index 0x13
     bool appended_lesson = false;      // insert a new lesson reward into the existing permutation
+    // The strength of a fight (none: 0).
+    std::uint32_t pending = 0;         // halfword: 300 + n from the call until the Djinni has joined
+    std::uint32_t encounter_sets = 0;  // 28 bytes each, eight formations at +4
+    std::uint32_t formations = 0;      // the first member (enemy id - 8) at +1 (byte), or at +0 (halfword)
+    std::uint32_t formation_row = 0;
+    bool member_halfwords = false;
 };
 
 constexpr std::uint32_t kLessonFlag = 0x16Eu, kDjinnFlags = 0x30u, kOwned = 0xF8u, kCount = 0x118u;
@@ -182,6 +191,101 @@ inline bool finish_lesson(const Game& g, const StoryRoutines& routines, gba::Gba
     return true;
 }
 
+// The enemy record of fight n, as an offset into the ROM; 0 where there is none.
+inline std::size_t fight_record(const Game& g, gba::GbaBus& b, unsigned n) {
+    const std::uint8_t* rom = b.rom_ptr();
+    const std::size_t size = b.rom_size();
+    if (!rom || !g.pending || !g.fight_pc || n >= 80u) return 0;
+    const auto half = [&](std::size_t at) { return at + 2 <= size ? rom[at] | rom[at + 1] << 8 : -1; };
+    // fight(n)'s table of (set, place) is the first word its code loads.
+    const std::size_t code = g.fight_pc - 0x08000000u;
+    std::size_t table = 0;
+    for (std::size_t at = code; at < code + 0x10u && !table; at += 2) {
+        const int op = half(at);
+        if (op < 0 || op >> 11 != 9) continue;
+        const std::size_t word = ((at + 4u) & ~std::size_t{3}) + 4u * (op & 0xFFu);
+        table = static_cast<std::size_t>(half(word) | (half(word + 2) & 0x1FF) << 16);
+        if (half(word + 2) >> 9 != 4) return 0;
+    }
+    if (!table) return 0;
+    const int set = half(table + 4u * n), place = half(table + 4u * n + 2u);
+    if (set <= 0 || set > 200 || place < 0 || place > 7) return 0;
+    const int formation = half(g.encounter_sets - 0x08000000u + 28u * set + 4u + 2u * place);
+    if (formation <= 0 || formation > 0x400) return 0;
+    const std::size_t row = g.formations - 0x08000000u + g.formation_row * static_cast<std::size_t>(formation);
+    const int member = g.member_halfwords ? half(row) : half(row + 1) & 0xFF;
+    const random_psynergy::EnemyTable& e = g.run->enemies;
+    if (member <= 0 || member >= e.count) return 0;
+    const std::size_t record = e.address - 0x08000000u + e.stride * static_cast<std::size_t>(member);
+    return record + e.stride <= size ? record : 0;
+}
+
+constexpr std::size_t kEnemyLevel = 0xFu, kEnemyHp = 0x10u, kEnemyNumbers = 0x1Eu;  // level, HP, PP, stats, regeneration
+
+// The fight for a spot whose Djinni is swapped for one of `element`: that
+// element's Djinni nearest in level, then in HP. Without the tables: the
+// same index.
+inline unsigned fight_for(const Game& g, gba::GbaBus& b, Djinni spot, std::uint8_t element) {
+    const std::size_t own = fight_record(g, b, spot.element * 20u + spot.index);
+    unsigned best = element * 20u + spot.index;
+    if (!own) return best;
+    const std::uint8_t* rom = b.rom_ptr();
+    const auto hp = [&](std::size_t record) { return rom[record + kEnemyHp] | rom[record + kEnemyHp + 1] << 8; };
+    int nearest = 0x7FFFFFFF;
+    for (int i = 0; i < g.count; ++i) {
+        if (g.djinn[i].element != element) continue;
+        const unsigned n = element * 20u + g.djinn[i].index;
+        const std::size_t record = fight_record(g, b, n);
+        if (!record) continue;
+        const int distance = std::abs(rom[record + kEnemyLevel] - rom[own + kEnemyLevel]) * 0x10000 + std::abs(hp(record) - hp(own));
+        if (distance < nearest) nearest = distance, best = n;
+    }
+    return best;
+}
+
+// The enemy record that has another's numbers now, and what it held.
+struct Strength {
+    std::uint32_t key = 0;
+    std::size_t at = 0;
+    std::vector<std::uint8_t> before;
+};
+inline Strength strength;
+
+inline void restore_strength(gba::GbaBus& b) {
+    if (!strength.before.empty() && b.rom_ptr())
+        std::copy(strength.before.begin(), strength.before.end(), const_cast<std::uint8_t*>(b.rom_ptr()) + strength.at);
+    strength = {};
+}
+
+// Once a frame. Follows the halfword that says which fight is on, so that it
+// is also right after a savestate from the middle of one is loaded.
+inline void match_strength(const Game& g, gba::GbaBus& b, std::uint32_t seed) {
+    const unsigned pending = g.pending ? b.read16(g.pending) : 0u;
+    const unsigned n = (pending & 0x7FFu) - 300u;
+    std::uint32_t key = 0;
+    Djinni spot{}, given{};
+    if (seed && !(pending & 0xF000u) && n < 80u && !lesson(g, b)) {
+        spot = {static_cast<std::uint8_t>(n / 20u), static_cast<std::uint8_t>(n % 20u)};
+        given = given_for(g, b, seed, spot);
+        if (given.element != spot.element) key = 1u + n + 80u * given.element;
+    }
+    if (key == strength.key) return;
+    restore_strength(b);
+    if (!key) return;
+    strength.key = key;
+    const std::size_t own = fight_record(g, b, n), other = fight_record(g, b, fight_for(g, b, spot, given.element));
+    if (!own || !other || own == other) return;
+    auto* rom = const_cast<std::uint8_t*>(b.rom_ptr());
+    const random_psynergy::EnemyTable& e = g.run->enemies;
+    strength.at = other;
+    strength.before.assign(rom + other, rom + other + e.stride);
+    std::copy(rom + own + kEnemyLevel, rom + own + kEnemyNumbers, rom + other + kEnemyLevel);
+    // After the eight abilities and the four weaknesses: coins, a found item and its chance, experience.
+    const std::size_t rewards = e.abilities + 20u;
+    std::copy(rom + own + rewards, rom + own + rewards + 2u, rom + other + rewards);
+    std::copy(rom + own + rewards + 6u, rom + own + rewards + 8u, rom + other + rewards + 6u);
+}
+
 // At every function entry the runner watches; r: the guest registers.
 inline void on_entry(const Game& g, std::uint32_t pc, std::uint32_t* r) {
     if (pc != g.join_pc && pc != g.grant_pc && pc != g.flag_test_pc && pc != g.flag_set_pc &&
@@ -195,7 +299,8 @@ inline void on_entry(const Game& g, std::uint32_t pc, std::uint32_t* r) {
         if (lr != g.fight_ret || r[0] >= 80u || !enabled(g, &c) || lesson(g, *b)) return;
         const Djinni spot{static_cast<std::uint8_t>(r[0] / 20u), static_cast<std::uint8_t>(r[0] % 20u)};
         const Djinni given = given_for(g, *b, c.seed, spot);
-        if (given.element != spot.element) r[0] = given.element * 20u + spot.index;
+        restore_strength(*b);                               // the levels are compared as the ROM has them
+        if (given.element != spot.element) r[0] = fight_for(g, *b, spot, given.element);
         return;
     }
     if (pc == g.join_pc) {
@@ -327,6 +432,7 @@ inline void frame(const Game& g) {
     const std::uint32_t seed = enabled(g, &c) ? c.seed : 0u;
     gba::GbaBus* b = gbarecomp::active_bus();
     if (seed && g.actors && b) dress(g, *b, seed);
+    if (b) match_strength(g, *b, seed);
     for (int e = 0; e < 4; ++e) {
         std::uint32_t bits = 0;
         for (int i = 0; seed && b && i < 20; ++i) {

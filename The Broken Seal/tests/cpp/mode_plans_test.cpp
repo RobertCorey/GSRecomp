@@ -18,7 +18,10 @@
 //   5. Every place that hands out a Djinni gives another one of the same
 //      set, and all are found once, in whatever order the places are visited,
 //      also when some are owned already.
-//   6. The same seed gives the same run.
+//   6. A Djinni that is fought is as strong as the place's own: the same level,
+//      HP, PP, stats, coins and experience, whatever element comes. When the
+//      fight is over the ROM is as it was.
+//   7. The same seed gives the same run.
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -73,7 +76,8 @@ const rd::Game& lost_age_djinn() {
         return out;
     }();
     static const rd::Game g{&lost_age(), 0, 0, 0, 0, 0, 0, 0, 0x02000520u, 0x14Cu, 8, djinn.data(),
-                            static_cast<int>(djinn.size()), 0, 0, 0, 0, {}, 0, 0};
+                            static_cast<int>(djinn.size()), 0, 0, 0, 0, {}, 0x080CA1A4u, 0x080D2BC6u, 0, false,
+                            0x02000494u, 0x080EDACCu, 0x0812CE7Cu, 24u, true};
     return g;
 }
 
@@ -254,6 +258,58 @@ void check_djinn(const rd::Game& g, gba::GbaBus& b, rp::Rng& pick, int owned) {
     for (int i = 0; i < g.count; ++i) require(rd::owned(g, b, g.djinn[i]), "a Djinni is found nowhere");
 }
 
+// The numbers an enemy fights with and pays: +0xF..+0x1D, and coins and
+// experience behind its abilities and weaknesses.
+std::vector<std::uint8_t> numbers(const rd::Game& g, const std::uint8_t* record) {
+    const std::uint32_t rewards = g.run->enemies.abilities + 20u;
+    std::vector<std::uint8_t> out(record + 0xF, record + 0x1E);
+    for (const std::uint32_t at : {0u, 1u, 6u, 7u}) out.push_back(record[rewards + at]);
+    return out;
+}
+
+// Every place under this seed, fought as the game does it: the pending
+// halfword, fight(n), then a frame. `rom`: as the file has it.
+std::set<unsigned> fights_seen;
+void check_fights(const rd::Game& g, gba::GbaBus& b, const std::vector<std::uint8_t>& rom) {
+    for (int h = 0; h < g.heroes; ++h)
+        for (std::uint32_t e = 0; e < 4; ++e) b.write32(g.records + h * g.record_size + rd::kOwned + e * 4u, 0);
+    rp::Config config;
+    config.seed = seed_now, config.djinn = true;
+    const auto run = rp::encode(config);
+    for (unsigned i = 0; i < 8; ++i) b.write8(g.run->config + i, run[i]);
+    const auto same_rom = [&] { return std::equal(rom.begin(), rom.end(), b.rom_ptr()); };
+    for (int i = 0; i < g.count; ++i) {
+        const rd::Djinni spot = g.djinn[i], given = rd::given_for(g, b, seed_now, spot);
+        const unsigned n = spot.element * 20u + spot.index;
+        const std::string where = "the fight at place " + std::to_string(n);
+        const std::size_t own = rd::fight_record(g, b, n);
+        require(own != 0, where + " is not found in the ROM");
+        if (!own) continue;
+        b.write16(g.pending, static_cast<std::uint16_t>((300u + n) | (i % 2 ? 0x800u : 0u)));
+        std::uint32_t r[16] = {n};
+        r[14] = g.fight_ret | 1u;
+        rd::on_entry(g, g.fight_pc, r);
+        rd::frame(g);
+        require(r[0] / 20u == given.element && rd::index_of(g, {given.element, static_cast<std::uint8_t>(r[0] % 20u)}) >= 0,
+                where + " is with number " + std::to_string(r[0]) + ", not one of the given element");
+        const std::size_t enemy = rd::fight_record(g, b, r[0]);
+        require(enemy && numbers(g, b.rom_ptr() + enemy) == numbers(g, rom.data() + own),
+                where + " is with another strength: level " + std::to_string(enemy ? b.rom_ptr()[enemy + 0xF] : 0) + ", not " + std::to_string(rom[own + 0xF]));
+        // The rest of the enemy, its spells for one, stays its own.
+        require(enemy && std::equal(rom.data() + enemy + 0x1E, rom.data() + enemy + g.run->enemies.abilities + 20u, b.rom_ptr() + enemy + 0x1E),
+                where + ": the enemy has other spells");
+        fights_seen.insert(n * 4u + given.element);
+        if (i % 3 == 0) continue;                           // the next fight without a frame between them
+        b.write16(g.pending, 0);
+        rd::frame(g);
+        require(same_rom(), where + " leaves the ROM changed");
+    }
+    b.write16(g.pending, 0);
+    for (unsigned i = 0; i < 8; ++i) b.write8(g.run->config + i, 0);
+    rd::frame(g);
+    require(same_rom(), "the last fight leaves the ROM changed");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -291,6 +347,12 @@ int main(int argc, char** argv) {
         check_djinn(djinn, bus, pick, 0);
         check_djinn(djinn, bus, pick, static_cast<int>(pick.below(static_cast<unsigned>(djinn.count))));
     }
+    // Each place with each element: a few hundred seeds more, only for this.
+    for (unsigned n = 0; n < 400 && failures <= 10 && fights_seen.size() < static_cast<std::size_t>(djinn.count) * 4u; ++n) {
+        seed_now = 1u + static_cast<unsigned>(pick.below(0x01FFFFFFu));
+        check_fights(djinn, bus, rom);
+    }
+    require(fights_seen.size() == static_cast<std::size_t>(djinn.count) * 4u, "not every place was fought with every element");
     if (failures) return 1;
     std::printf("%u seeds: every puzzle can be solved and every Djinni found; at most %zu spells learned.\n", seeds, longest);
 }

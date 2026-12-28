@@ -269,7 +269,7 @@ def owned(g):
             for i in range(20) if held >> i & 1}
 
 
-def djinni(g, start, flag):
+def djinni(g, start, flag, fought):
     """Goes to a Djinni and talks to it, wins if it wants a fight. Which Djinn that brought; None if the place is not free to enter."""
     room, actor = DJINN[g.which][flag]
     g.load(start)
@@ -287,6 +287,8 @@ def djinni(g, start, flag):
     g.poke([(g.u32(g.FIELD) + {"tbs": 0x178, "tla": 0x160}[g.which], struct.pack("<H", actor))])
     for _ in range(400):
         g.tap("A", 20)
+        if g.battle() and g.foes():
+            fought[flag] = [most for _, most in g.foes()]
         if g.mode() == "menu" or g.mode() == "free" and g.flag(flag):       # a menu: it did not answer
             break
     return owned(g) - before
@@ -311,7 +313,7 @@ def arrive(g, start, *flags):
     return owned(g) - before
 
 
-def meet(g, start, flag):
+def meet(g, start, flag, fought):
     """The same for one of MET."""
     room, entrance, story, kind, subject, who = MET[g.which][flag]
     g.load(start)
@@ -341,6 +343,8 @@ def meet(g, start, flag):
     for _ in range(900):
         if g.battle():
             g.strengthen()
+            if g.foes():
+                fought[flag] = [most for _, most in g.foes()]
         if g.mode() == "free":
             if g.flag(flag):
                 break
@@ -358,8 +362,8 @@ def meet(g, start, flag):
 
 def djinn(view, mark, G, part):
     """In a run with Djinn ticked, every Djinni gives one Djinni, never the same twice, and its place is empty then; without a run it gives
-    its own. The last part meets those of MET, Echo, and Piers with his two. The usual game is tried in the first places only."""
-    wrong, given, last = [], {}, part == DJINN_PARTS
+    its own. One that is fought has the same HP in both. The last part meets those of MET, Echo, and Piers with his two. The usual game is tried in the first places only."""
+    wrong, given, foes, last = [], {}, [], part == DJINN_PARTS
     with G(view) as g:
         modes.begin(g)
         g.keys("SE*4 .*60 B*4 .*60")
@@ -373,8 +377,9 @@ def djinn(view, mark, G, part):
             g.run(10)
             g.store(start)
             given = {}
+            foes.append({})
             for flag in those:
-                got = (meet if last else djinni)(g, start, flag)
+                got = (meet if last else djinni)(g, start, flag, foes[-1])
                 if not got or len(got) != 1 or not g.flag(flag):
                     wrong.append(f"the Djinni of place {flag} gives {got}, its place is {'empty' if g.flag(flag) else 'not empty'}, the game is in {g.mode()}")
                 else:
@@ -389,6 +394,8 @@ def djinn(view, mark, G, part):
                 wrong.append(f"without a run they give {given}")
         if len(set(given.values())) != len(given) or all(k == v for k, v in given.items()):
             wrong.append(f"in the run they give {given}")
+        # A Djinni that is fought is as strong as the place's own.
+        wrong += [f"the Djinni of place {f} has {foes[1].get(f)} HP in the run, {hp} without" for f, hp in foes[0].items() if foes[1].get(f) != hp]
         wrong += g.complaints()
     return wrong[:8]
 

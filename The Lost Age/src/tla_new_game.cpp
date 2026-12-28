@@ -368,6 +368,7 @@ const gsr::random_djinn::Game& rd_game() {
         0x0300006Cu, 8, 0x4F, TLA_ROM(0x08300000u), {243, 244, 245, 246},
         TLA_ROM(0x080CA1A4u), TLA_ROM(0x080D2BC6u),
         0x02002950u,  // join's per-element table for index 0x13, verified in all revisions
+        false, 0x02000494u, TLA_ROM(0x080EDACCu), TLA_ROM(0x0812CE7Cu), 24u, true,
     };
     return g;
 }

@@ -47,6 +47,7 @@ inline const Game& game() {
         djinn.data(), static_cast<int>(djinn.size()),
         gs::ram(0x03001EBCu), 8, 0x41, GS_ROM(0x08185024u), {90, 91, 92, 93},
         GS_ROM(0x0808B074u), GS_ROM(0x08091F4Cu), 0, true,
+        0x02000474u, GS_ROM(0x0809C610u), GS_ROM(0x080C5C38u), 16u, false,
     };
     return g;
 }
