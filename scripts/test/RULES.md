@@ -197,7 +197,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: beta
 - Rule: Android only, with a second display: it shows what the game's memory says. A tap does what the game's own menu would do, at the
   same cost, or nothing. Without a second display, or switched off, nothing changes.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: option second screen`
 
 ### Import from an older version
 - Label: beta

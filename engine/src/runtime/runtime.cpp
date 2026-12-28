@@ -41,6 +41,7 @@ extern "C" unsigned long long g_cost_irq_handler_ns;
 extern "C" unsigned long long g_cost_irq_handler_calls;
 
 #include "asset_picker.h"
+#include "companion_bridge.h"
 #include "crc32.h"
 #include "env_flag.h"
 #include "file_replace.h"
@@ -2562,6 +2563,11 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         };
         ctx.fp_save = [](const std::string& p) {
             return runtime_fp_save_file(p.c_str());
+        };
+        ctx.second_screen = [](bool on, const std::string& kind, int arg) {
+            companion::pretend_display(on);
+            if (!kind.empty()) companion::action(kind, arg);
+            return companion::snapshot_json();
         };
         ctx.misses_query = []() {
             return gbarecomp::self_heal_misses_json();

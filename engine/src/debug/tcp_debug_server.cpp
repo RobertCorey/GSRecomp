@@ -1076,6 +1076,16 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
         out = buf;
         return;
     }
+    if (contains("\"second_screen\"")) {
+        uint64_t on = 1, arg = 0;
+        std::string kind;
+        extract_uint(req, "\"on\"", on);
+        extract_uint(req, "\"arg\"", arg);
+        extract_string(req, "\"tap\"", kind);
+        if (ctx.second_screen) out = ctx.second_screen(on != 0, kind, static_cast<int>(arg));
+        else emit_error(out, "second_screen callback not wired");
+        return;
+    }
     if (contains("\"savestate_load\"")) {
         if (!ctx.savestate_load) {
             emit_error(out, "savestate_load callback not wired");

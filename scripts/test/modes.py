@@ -397,10 +397,114 @@ def music_choice(view, mark, G):
     return wrong
 
 
+HERB = 180                                                 # item number and what it heals, in both games
+HERB_HP = 50
+
+
+def second_screen(view, mark, G):
+    """Android's second screen, asked without its display (companion_bridge.h): it tells what the memory says; Cure and a Herb do what the
+    game's own menu does, at the same cost, or nothing when nobody is hurt or nobody can walk; showing it alone changes nothing."""
+    wrong, ends = [], []
+    for on in (0, 1):                                       # the same minute with and without it
+        with G(view) as g:
+            begin(g)
+            g.c(cmd="second_screen", on=on)
+            for keys in ("D*40", "L*40", "ST .*60 B .*60", "U*40", ".*120"):
+                g.keys(keys)
+            ends.append({k: v for k, v in g.state().items() if k != "picture"})
+            wrong += g.complaints()
+    if ends[0] != ends[1]:
+        wrong.append(f"showing it changes the memory: {[k for k in ends[0] if ends[0][k] != ends[1][k]]}")
+
+    with G(view) as g:
+        begin(g)
+        g.keys("ST .*60 B .*60")                            # who has opened no menu yet does not count as walking
+        who = g.members()[0]
+        at = g.UNITS + 332 * who
+
+        def told():
+            """What the screen is told, after the game had time to tell it."""
+            g.run(12)
+            return g.c(cmd="second_screen", on=1)
+
+        def tap(kind, arg):
+            """The answer to a tap. A tap that waits 0.4 s is dropped, which a busy computer can bring about."""
+            before = told()["report"]["n"]
+            for _ in range(5):
+                g.c(cmd="second_screen", on=1, tap=kind, arg=arg)
+                g.run(2)
+                now = told()["report"]
+                if now["n"] != before:
+                    return now["ok"], now["t"]
+            return None, ""
+
+        told()
+        shown, party = told()["game"], g.party()
+        if not shown:
+            return wrong + ["it is told nothing"]
+        if [(h["n"], h["lv"], h["hp"], h["mhp"], h["pp"], h["mpp"]) for h in shown["party"]] != \
+                [(u["name"], u["lv"], u["hp"], u["hpmax"], u["pp"], u["ppmax"]) for u in party] or shown["coins"] != g.coins():
+            wrong.append(f"told {shown['party']} and {shown['coins']} coins, in the memory {party} and {g.coins()}")
+        if [(d["by"], d["e"], d["set"]) for d in sorted(shown["djinn"], key=lambda d: (d["by"], d["e"]))] != \
+                [(i, e, bool(u["set"][e] >> n & 1)) for i, u in sorted(zip(g.members(), party)) for e in range(4) for n in range(32) if u["held"][e] >> n & 1]:
+            wrong.append(f"told the Djinn {shown['djinn']}, in the memory {[(u['held'], u['set']) for u in party]}")
+        cure = next((p for p in shown["psy"] if p["n"] == "Cure"), None)
+        if not cure or not shown["field"]:
+            return wrong + [f"no Cure to tap, or no control: {shown}"]
+
+        items = g.read(at + 0xD8, 30)
+        slot = next(i for i in range(15) if not items[2 * i] | items[2 * i + 1] << 8)
+        g.poke([(at + 0x38, struct.pack("<h", 10)), (at + 0xD8 + 2 * slot, struct.pack("<H", HERB))])
+        g.run(30)
+        start = g.dir + "/start.st"
+        g.store(start)
+        pp = g.unit(who)["pp"]
+
+        for _ in range(5):                                  # Menu, Psynergy, the first hero, Cure, on the same hero
+            g.tap("A", 60)
+        g.run(60)
+        menu = g.unit(who)
+        g.load(start)
+        how = tap("heal", cure["id"] | who << 16)
+        now = g.unit(who)
+        # The amount has a little chance in it, a few points.
+        if not how[0] or now["pp"] != pp - cure["pp"] or menu["pp"] != now["pp"] or not 10 < now["hp"] <= now["hpmax"] or abs(now["hp"] - menu["hp"]) > 8:
+            wrong.append(f"Cure: {how}, 10 HP {now['hp']} and {pp} PP {now['pp']}; by the menu {menu['hp']} and {menu['pp']}")
+
+        g.load(start)
+        use = slot | who << 4 | who << 8 | HERB << 12
+        how = tap("use", use)
+        now, left = g.unit(who), g.u16(at + 0xD8 + 2 * slot)
+        if not how[0] or now["hp"] != min(now["hpmax"], 10 + HERB_HP) or left or now["pp"] != pp:
+            wrong.append(f"Herb: {how}, 10 HP {now['hp']}, its place in the bag holds {left}, {pp} PP {now['pp']}")
+        how = tap("use", use)                               # it is gone now
+        if how[0] is not False or g.unit(who) != now:
+            wrong.append(f"a Herb that is gone: {how}, {now['hp']} HP {g.unit(who)['hp']}")
+
+        g.load(start)
+        g.poke([(at + 0x38, struct.pack("<h", now["hpmax"]))])
+        g.run(30)
+        for kind, arg in (("heal", cure["id"] | who << 16), ("use", use)):
+            before = g.unit(who), g.read(at + 0xD8, 30)
+            how = tap(kind, arg)
+            if how[0] is not False or (g.unit(who), g.read(at + 0xD8, 30)) != before:
+                wrong.append(f"{kind} with full HP: {how}, it cost something: {(g.unit(who), g.read(at + 0xD8, 30)) != before}")
+
+        g.load(start)
+        g.keys("ST .*60")                                   # the game's own menu is open
+        before = g.unit(who)
+        how = tap("heal", cure["id"] | who << 16)
+        if how[0] is not False or g.unit(who) != before:
+            wrong.append(f"Cure while the menu is open: {how}, {before['hp']} HP {g.unit(who)['hp']}")
+        mark("second screen", g)
+        wrong += g.complaints()
+    return wrong
+
+
 def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
-          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, autosave, enemy_hp_bar)]
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, autosave, enemy_hp_bar, second_screen)]

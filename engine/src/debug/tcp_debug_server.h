@@ -70,6 +70,10 @@ public:
         // Changes the view size of the running game, or null.
         std::function<bool(int width, int height)> set_view;
         FpSaveFn          fp_save;          // dump fingerprint ring to a file
+        // Android's second screen (companion_bridge.h) without its display:
+        // pretends one is there or not, taps `kind` when it is not empty, and
+        // returns what the screen would be told.
+        std::function<std::string(bool on, const std::string& kind, int arg)> second_screen;
         RuntimeTraceCopyFn runtime_trace_copy;
         // Mirror of the host's counters so `counters` queries can
         // report them. Host updates these between commands.
