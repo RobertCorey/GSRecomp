@@ -410,6 +410,7 @@ class Long(fuzz.Run):
                 if r.random() < 0.03:
                     self.do(["nine", r.randrange(9), r.choice(sorted(slots) or [0]), not self.p["one"] and r.random() < 0.5])
                 self.do(step)
+                self.tap()
             if r.random() < 0.5:
                 self.do(["quest", r.choice(("none", "beside") if self.p["one"] else ("none", "beside", "power"))])
             self.do(["alive"])

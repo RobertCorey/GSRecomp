@@ -208,9 +208,138 @@ def treasure(view, mark, G, part):
 
 seen = {"tbs": {}, "tla": {}}
 
+# The Djinn that stand in a room, by the flag of their place: room and actor. The others are met on the world map, or do not
+# answer in a new game: hidden, or later in the story.
+DJINN = {"tbs": {49: (36, 27), 50: (69, 18), 52: (23, 21), 53: (107, 14), 69: (55, 12), 70: (72, 22), 71: (83, 14), 73: (161, 26),
+                 74: (170, 13), 88: (27, 12), 89: (52, 8), 91: (156, 12), 92: (135, 31), 93: (165, 15), 94: (178, 23), 108: (32, 9),
+                 109: (46, 8), 110: (63, 11), 111: (90, 13), 113: (149, 13), 114: (175, 8)},
+         "tla": {59: (146, 8), 60: (136, 15), 63: (235, 14), 65: (81, 17), 75: (20, 11), 80: (161, 10), 81: (201, 12), 82: (219, 10),
+                 83: (240, 17), 84: (282, 17), 85: (137, 9), 95: (39, 16), 96: (55, 18), 97: (102, 21), 100: (209, 8), 102: (216, 11),
+                 104: (228, 15), 105: (280, 11), 116: (69, 19), 118: (107, 18), 119: (155, 10), 121: (243, 18), 123: (250, 8),
+                 124: (266, 19)}}
+DJINN_PARTS = 2
+
+
+def owned(g):
+    """The Djinn the heroes have, each as the flag of the place where the usual game has it."""
+    return {0x30 + 20 * element + i for i in range(8) for element, held in enumerate(struct.unpack("<4I", g.read(g.UNITS + 332 * i + 0xF8, 16)))
+            for i in range(20) if held >> i & 1}
+
+
+def djinni(g, start, flag):
+    """Goes to a Djinni and talks to it, wins if it wants a fight. Which Djinn that brought; None if the place is not free to enter."""
+    room, actor = DJINN[g.which][flag]
+    g.load(start)
+    g.run(5)
+    g.warp(room, 0)
+    g.run(200)
+    for _ in range(40):
+        if g.mode() == "free":
+            break
+        g.tap("A", 30)
+    if g.room() != room or g.mode() != "free":
+        return None
+    g.strengthen()
+    before = owned(g)
+    g.poke([(g.u32(g.FIELD) + {"tbs": 0x178, "tla": 0x160}[g.which], struct.pack("<H", actor))])
+    for _ in range(400):
+        g.tap("A", 20)
+        if g.mode() == "menu" or g.mode() == "free" and g.flag(flag):       # a menu: it did not answer
+            break
+    return owned(g) - before
+
+
+def djinn(view, mark, G, part):
+    """In a run with Djinn ticked, every Djinni that stands in a room gives one Djinni, never the same twice, and its place is empty then;
+    without a run it gives its own. The usual game is tried in the first three places only."""
+    wrong, given = [], {}
+    with G(view) as g:
+        modes.begin(g)
+        g.keys("SE*4 .*60 B*4 .*60")
+        start = g.dir + "/start.st"
+        places = sorted(DJINN[g.which])[part::DJINN_PARTS]
+        for run, those in ((bytes(8), places[:3]), (run_bytes(4242 + part, djinn=1), places)):
+            g.load(start) if given else None
+            g.poke([(modes.RUN, run)])
+            g.run(10)
+            g.store(start)
+            given = {}
+            for flag in those:
+                got = djinni(g, start, flag)
+                if not got or len(got) != 1 or not g.flag(flag):
+                    wrong.append(f"the Djinni of place {flag} gives {got}, its place is {'empty' if g.flag(flag) else 'not empty'}, the game is in {g.mode()}")
+                else:
+                    given[flag], = got
+            if not any(run) and any(k != v for k, v in given.items()):
+                wrong.append(f"without a run they give {given}")
+        if len(set(given.values())) != len(given) or all(k == v for k, v in given.items()):
+            wrong.append(f"in the run they give {given}")
+        wrong += g.complaints()
+    return wrong[:8]
+
+
+def kept(view, mark, G):
+    """The same seed and presses give the same game, to the last byte. The run is still there, with its Psynergy, shops and prices, after
+    a save and Continue, and when a savestate is loaded in a program that was just started; and it is gone when a file without one is."""
+    run, wrong, ends = run_bytes(777, bargains=1, psynergy=1, djinn=1), [], []
+    try:
+        want, usual = plan(G.which, run), plan(G.which, run_bytes(1, 0, 0, 0, 0))
+    except full.Skip as e:
+        return [e]
+
+    def psynergy(g):
+        return [g.read(g.UNITS + 332 * i + 0x58, 0x80) for i in g.members()]
+    for _ in range(2):
+        g = G(view)
+        modes.begin(g)
+        g.keys("SE*4 .*60 B*4 .*60")
+        if len(ends) == 0:
+            plain, before = g.dir + "/plain.st", psynergy(g)
+            g.store(plain)
+        g.poke([(modes.RUN, run)] + [(g.UNITS + 332 * i + 0x124, struct.pack("<I", 80000)) for i in g.members()])   # many levels in the next fight
+        g.run(60)
+        modes.meet(g)
+        modes.fought(g, wrong, f"kept-{G.which}")
+        g.run(60)
+        ends.append({k: v for k, v in g.state().items() if k != "picture"})
+        if len(ends) == 1:
+            first = g
+    if ends[0] != ends[1]:
+        wrong.append(f"the same seed and presses end differently in {[k for k in ends[0] if ends[0][k] != ends[1][k]]}")
+    levels, spells = [u["lv"] for u in g.party()], psynergy(g)
+    if spells == before or max(levels) < 5:
+        wrong.append(f"the heroes learned nothing new at levels {levels}")
+    state = first.dir + "/kept.st"
+    g.store(state)
+
+    def look(g, when):
+        if g.read(modes.RUN, 8) != run or psynergy(g) != spells:
+            wrong.append(f"{when} the run or the Psynergy is another")
+        wrong.extend(f"{when} {w}" for w in shops(g, want))
+    look(g, "after the fight")
+    with modes.save_and_continue(g, view) as g:
+        look(g, "after Continue")
+        g.load(plain)
+        g.run(10)
+        if any(g.read(modes.RUN, 8)) or psynergy(g) != before:
+            wrong.append("a savestate from before the run does not bring its own Psynergy")
+        wrong.extend("a savestate from before the run: " + w for w in shops(g, usual))
+        g.load(state)
+        g.run(10)
+        look(g, "back in the run")
+        wrong += g.complaints()
+    with G(view) as g:
+        g.load(state)
+        g.run(10)
+        look(g, "in a program just started")
+        wrong += g.complaints()
+    first.close()
+    return wrong[:8]
+
 
 def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G, name = {"tbs": (game.Game, "beta randomizer "), "tla": (game.LostAge, "lost age beta randomizer ")}[which]
-    return [(name + "rules", lambda view, mark: rules(view, mark, G), "240x160")] + \
-        [(f"{name}treasure {i + 1}", lambda view, mark, i=i: treasure(view, mark, G, i), "240x160") for i in range(PARTS)]
+    return [(name + "rules", lambda view, mark: rules(view, mark, G), "240x160"), (name + "kept", lambda view, mark: kept(view, mark, G), "240x160")] + \
+        [(f"{name}treasure {i + 1}", lambda view, mark, i=i: treasure(view, mark, G, i), "240x160") for i in range(PARTS)] + \
+        [(f"{name}djinn {i + 1}", lambda view, mark, i=i: djinn(view, mark, G, i), "240x160") for i in range(DJINN_PARTS)]
