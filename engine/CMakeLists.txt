@@ -443,7 +443,8 @@ endif()
 # tools: small CLI utilities. Each is a separate executable.
 # ─────────────────────────────────────────────────────────────────────────────
 function(target_link_gbarecomp_runtime_stack target_name)
-    if(MINGW OR MSYS)
+    # These libraries need each other, and GNU ld reads each only once.
+    if(NOT APPLE AND NOT MSVC)
         target_link_libraries(${target_name} PRIVATE
             -Wl,--start-group
             gbarecomp_armv4t gbarecomp_gba gbarecomp_runtime gbarecomp_debug

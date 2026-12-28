@@ -13,10 +13,14 @@ import modes
 building, made = threading.Lock(), set()
 
 
+class Unbuilt(Exception):
+    """There are no C++ tests to ask."""
+
+
 def tool(name):
     """One of the C++ tests that need a ROM (The Broken Seal/tests/cpp), built when needed."""
     if not os.path.exists(os.path.join(build.TOOLS, "CMakeCache.txt")):
-        raise full.Skip("the seed tests are built with the games, and this run was given a program")
+        raise Unbuilt("the seed tests are built with the games, and this run was given a program")
     with building:                                          # once a run
         if name not in made:
             build.tools(name, name)
@@ -33,8 +37,8 @@ def rules(view, mark, G):
             if r.returncode:
                 out += [f"{name}: {l}" for l in (r.stdout + r.stderr).splitlines()[-6:]] or [f"{name} ended with {r.returncode}"]
         return out
-    except full.Skip as e:
-        return [e]
+    except Unbuilt as e:
+        return [full.Skip(e)]
 
 
 def run_bytes(seed, treasure=1, coins=1, weapons=1, armour=1, bargains=0, psynergy=0, djinn=0, version=7):
@@ -153,8 +157,8 @@ def treasure(view, mark, G, part):
     run, wrong = run_bytes(1000003 * (part + 1), bargains=part % 2), []
     try:
         want, usual = plan(G.which, run), plan(G.which, run_bytes(1, 0, 0, 0, 0))
-    except full.Skip as e:
-        return [e]
+    except Unbuilt as e:
+        return [full.Skip(e)]
     mine = [r for i, r in enumerate(ROOMS[G.which]) if i % PARTS == part]
     visits = [(room, 0, (), None) for room in mine] + [(*k, v) for k, v in LATER[G.which].items() if k[0] in mine]
     opened = set()
@@ -404,8 +408,8 @@ def gifts(view, mark, G):
     wrong, changed = [], 0
     try:
         runs = [(bytes(8), {})] + [(run, plan(G.which, run)["gift"]) for run in map(run_bytes, (777, 31337, 20000001))]
-    except full.Skip as e:
-        return [e]
+    except Unbuilt as e:
+        return [full.Skip(e)]
     with G(view) as g:
         modes.begin(g)
         g.keys("SE*4 .*60 B*4 .*60")
@@ -443,8 +447,8 @@ def kept(view, mark, G):
     run, wrong, ends = run_bytes(777, bargains=1, psynergy=1, djinn=1), [], []
     try:
         want, usual = plan(G.which, run), plan(G.which, run_bytes(1, 0, 0, 0, 0))
-    except full.Skip as e:
-        return [e]
+    except Unbuilt as e:
+        return [full.Skip(e)]
 
     def psynergy(g):
         return [g.read(g.UNITS + 332 * i + 0x58, 0x80) for i in g.members()]
