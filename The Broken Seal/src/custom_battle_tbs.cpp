@@ -9,6 +9,7 @@
 #include "random_psynergy_tbs.h"
 #include "settings_page.h"
 #include "gba_bus.h"
+#include "gba_ppu.h"
 #include "game_options.h"
 #include "../../shared_game/gs_text_encode.h"
 #include "runtime.h"
@@ -299,15 +300,20 @@ bool g_in_sprite_allocate = false;
 // What can ask for more sprite memory than the console has: a Custom Battle,
 // and a widened view, whose extra people keep their pictures loaded (Xian in
 // Extra Wide). The console view keeps the console's own limit.
+bool custom_fight() {
+    return read_flag(kArenaFlag) && gbarecomp::game_option_get(kOptionKey, kOptionDefault) != 0;
+}
 bool sprite_memory_can_overflow() {
-    return gsr_runner::golden_sun_expanded_obj_view_active() ||
-           (read_flag(kArenaFlag) &&
-            gbarecomp::game_option_get(kOptionKey, kOptionDefault) != 0);
+    return gsr_runner::golden_sun_expanded_obj_view_active() || custom_fight();
 }
 
 }  // namespace
 
-void install() { custom_battle::install(kGame); }
+void install() {
+    custom_battle::install(kGame);
+    // In every view, the console's too: the page is asked for only once it is in use.
+    gba::g_ws_obj_tile_provider = sprite_tile;
+}
 
 void on_entry(std::uint32_t pc) {
     if (busy() || g_in_sprite_allocate) return;
@@ -318,18 +324,29 @@ void on_entry(std::uint32_t pc) {
         if (!sprites::fighter_request(owner, bytes) || g_cpu.R[2] != 0u) return;
         // The page marker only fits an 8bpp sprite (record at sp + 2C).
         if (!(bus_read_u16(bus_read_u32(g_cpu.R[13] + 0x2Cu) + 4u) & 0x2000u)) return;
-        // Preserve every successful console grant (including reuse). Only
-        // an allocation failure needs extra storage; native free/reset still
+        // Preserve a successful console grant (including reuse). Only an
+        // allocation failure needs extra storage, or in a Custom Battle a new
+        // grant that leaves no room for the menus; native free/reset still
         // owns the grant's lifetime, also after loading a saved battle.
         std::uint32_t result = 0;
+        const bool reused = sprites::live_grant(owner, bus_read_u16, gs::ram(0x03001B10u)) &&
+                            bus_read_u16(gs::ram(0x03001B10u) + owner * 4u) == bytes;
         g_in_sprite_allocate = true;
         const bool returned = gbarecomp::guest_call(pc | 1u, owner, bytes, 0, 0, &result);
         g_in_sprite_allocate = false;
         if (!returned) return;
         const std::uint32_t entry = gs::ram(0x03001B10u) + owner * 4u;
-        if (!sprites::live_grant(owner, bus_read_u16, gs::ram(0x03001B10u))) {
+        const bool granted = sprites::live_grant(owner, bus_read_u16, gs::ram(0x03001B10u));
+        if (!granted || (!reused && custom_fight() && !sprites::leaves_menu_room(bus_read_u16, gs::ram(0x03001B10u)))) {
             const int offset = sprites::first_fit(owner, bytes, bus_read_u16, gs::ram(0x03001B10u));
             if (offset >= 0) {
+                if (granted) {  // asking for another size, here none, gives the console's blocks back
+                    g_in_sprite_allocate = true;
+                    std::uint32_t none = 0;
+                    const bool freed = gbarecomp::guest_call(pc | 1u, owner, 0, 0, 0, &none);
+                    g_in_sprite_allocate = false;
+                    if (!freed) return;
+                }
                 if (auto* bus = gbarecomp::active_bus()) bus->set_obj_extra(true);
                 bus_write_u16(entry, std::uint16_t(bytes));
                 bus_write_u16(entry + 2u, std::uint16_t(offset));

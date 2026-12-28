@@ -123,7 +123,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Label: stable
 - Rule: After the ending The Lost Age begins with the team, Djinn, items, coins and choices of the finished game, as the original's own
   transfer gives them. The finished game's file stays as it is.
-- Shown by: `nothing yet`, `tbs game: seamless`, `tbs game: seamless refused *`, `tla game: seamless`, `tla game: import list *`, `tla game: skipped name question *`
+- Shown by: `tla original: transfer * x4`, `tbs game: seamless ending`, `tbs game: seamless`, `tbs game: seamless refused *`, `tla game: seamless`, `tla game: import list *`, `tla game: skipped name question *`, `game: beta modes and seamless`
 
 ### Importing saves
 - Label: stable
@@ -139,12 +139,12 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Battle speed
 - Label: beta
 - Rule: With the same choices a fight at 2x or 4x goes the same way, blow by blow, only faster.
-- Shown by: `nothing yet`, `game: option battle speed`
+- Shown by: `game: option battle speed`
 
 ### Walking speed and encounters
 - Label: beta
 - Rule: Walking faster leads to the same places and through no wall. Fewer fights are the same fights.
-- Shown by: `nothing yet`, `game: option walking speed`, `game: option encounter rate`
+- Shown by: `nothing yet`, `game: option walking speed`, `game: option encounter rate`, `game: option encounters`
 
 ### Better Psynergy
 - Label: beta
@@ -172,12 +172,12 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Custom Battle
 - Label: beta
 - Rule: The chosen enemies and arena come, the fight ends, and the party and the save are afterwards as they were.
-- Shown by: `nothing yet`, `game: beta custom battle`, `game: custom battle link *`
+- Shown by: `nothing yet`, `game: beta custom battle`, `game: beta custom battle crowded`, `game: beta custom battle giant`, `tla game: beta custom battle alone`, `tla game: beta custom battle story boss`, `game: custom battle link *`
 
 ### Hard Mode
 - Label: beta
 - Rule: Enemies have the higher numbers that the menu names, once and not twice, also after loading. Nothing else changes.
-- Shown by: `nothing yet`, `game: beta hard`
+- Shown by: `nothing yet`, `game: beta hard`, `game: beta hard switched`
 
 ### Randomizer
 - Label: beta
@@ -187,12 +187,12 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
   as strong in a fight as the place's own; a Mimic
   stays a Mimic, and what the draw put on one of the eight in The Lost Age is found nowhere (nothing the story needs).
   Loading a file without a run brings the usual game back.
-- Shown by: `nothing yet`, `game: beta randomizer`, `game: beta randomizer *`, `game: option seed sheet`, `engine: mode_rules`
+- Shown by: `nothing yet`, `game: beta randomizer`, `game: beta randomizer *`, `game: option seed sheet`, `engine: mode_rules`, `engine: random_treasure_equipment`
 
 ### Challenge Mode
 - Label: beta
 - Rule: Only the chosen heroes fight. The choice survives saving.
-- Shown by: `nothing yet`, `game: beta challenge`, `game: challenge pick again *`
+- Shown by: `nothing yet`, `game: beta challenge`, `game: beta challenge defeat`, `game: beta challenge revive`, `tbs game: beta challenge finals`, `game: challenge pick again *`
 
 ### Music mods
 - Label: beta

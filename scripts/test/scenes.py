@@ -3,6 +3,7 @@
 Every scene is a function of (view, mark) that returns what went wrong, best nothing. mark(label, game) notes the
 game's whole memory at that moment, so that two builds or two computers can be compared (run.py compare).
 A test asks the game's memory what is true and looks at the picture only for what can be judged by itself."""
+import json
 import os
 import struct
 
@@ -10,6 +11,7 @@ import game
 import modes
 import seamless as handover
 import seeds
+from full import Skip
 from game import BATTLE, WORLD, Game, LostAge
 
 
@@ -357,6 +359,52 @@ def seamless(view, mark):
     return wrong
 
 
+def seamless_ending(view, mark):
+    """Seamless Mode at the end of a game that was really played: from the last boss through the whole ending by recorded presses, to the
+    ending's save screen instead of the credits, a save, and into The Lost Age. The recording holds game data and is not in the repository:
+    GSR_TEST_ENDING names a folder with ending.st, a savestate in the last fight, and ending.json, the presses from there as
+    [[frames, keys], ...]."""
+    folder = os.environ.get("GSR_TEST_ENDING", "")
+    if not folder:
+        return [Skip("no recorded ending: GSR_TEST_ENDING")]
+    with open(os.path.join(folder, "ending.json")) as f:
+        presses = json.load(f)
+    with Game(view, options=handover.ON) as g:
+        g.run(60)
+        g.load(os.path.join(folder, "ending.st"))
+        if not g.battle():
+            return ["the recording does not begin in a fight"]
+
+        def there():
+            return (g.room(), g.u16(g.GO + 2)) == handover.SAVE_SCREEN
+        for n, keys in presses:
+            while n > 0 and not there():
+                g.c(cmd="run_frames", n=min(n, 60), keyinput=0x3FF & ~keys)
+                n -= 60
+            if there():
+                break
+        else:
+            g.shot("ending-missed")
+            return [f"the presses do not lead to the ending's save screen: room {g.room()}"]
+        g.run(700)
+        want, coins = [handover.known(g.read(g.UNITS + 332 * i, 332)) for i in range(4)], g.coins()
+        for k in "AAA":                                     # Save your adventure? Yes; two texts; then the file the list opens on
+            g.tap(k, 100)
+        g.shot("ending-list")
+        code = handover.left(g, 900, "A")
+    file = (code or 0) - handover.LEAVES + 1
+    saved = handover.files(g.save_path).get(file)
+    if not saved or not handover.is_clear_data(saved):
+        return [f"the game ended with code {code}, and there is no Clear Data for it"]
+    wrong = [f"{h['name'].decode()} was saved as {handover.record(saved, i)}, not {h}" for i, h in enumerate(want) if handover.record(saved, i) != h]
+    if "tla" in game.EXE:
+        with handover.lost_age(view, g.save_path, file) as t:
+            # What The Lost Age itself takes from a bag as the heroes arrive, the original takes too: `original tla transfer` compares it.
+            late = handover.start_felix(t) or [w for w in handover.carried(t, want, coins) if ": bag was" not in w] + t.complaints()
+            wrong += [f"into The Lost Age: {w}" for w in late]
+    return wrong
+
+
 def arrival(view, mark):
     """Seamless Mode in The Lost Age: started with The Broken Seal's Clear Data (made up here), it begins a new game with its heroes by
     itself, only asking for the names. Its own saves stay, and the heroes are still there after a save and Continue."""
@@ -507,7 +555,7 @@ def in_lost_age(scene):
 NORMAL, WIDE = "240x160", ("360x240", "480x320")
 # (name, scene, view) by game.
 SCENES = {
-    "tbs": [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound, seamless)]
+    "tbs": [(f.__name__, f, NORMAL) for f in (opening, travel, fight, save, savestate, sound, seamless)] + [("seamless ending", seamless_ending, NORMAL)]
          + [(f"{f.__name__} {v}", f, v) for v in WIDE for f in (travel, fight)]
          + [(f"{n} {v}", f, v) for v in WIDE for n, f in (("same play", same_play), ("same picture", same_picture))]
          + modes.cases("tbs") + seeds.cases("tbs"),

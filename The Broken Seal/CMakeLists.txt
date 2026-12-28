@@ -90,8 +90,9 @@ add_test(NAME adaptive_view
 add_executable(gsr_random_treasure_equipment_test
     tests/cpp/random_treasure_equipment_test.cpp)
 target_include_directories(gsr_random_treasure_equipment_test PRIVATE
-    src "${CMAKE_SOURCE_DIR}/../shared_game"
-    "${CMAKE_SOURCE_DIR}/../engine/src/runtime")
+    src "${CMAKE_SOURCE_DIR}/../shared_game" "${CMAKE_SOURCE_DIR}/../engine/src"
+    "${CMAKE_SOURCE_DIR}/../engine/src/runtime" "${CMAKE_SOURCE_DIR}/../engine/src/gba"
+    "${CMAKE_SOURCE_DIR}/../engine/src/armv4t")  # the engine's headers are read, not linked
 add_test(NAME random_treasure_equipment
     COMMAND gsr_random_treasure_equipment_test)
 

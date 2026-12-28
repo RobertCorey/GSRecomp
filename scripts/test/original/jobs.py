@@ -10,7 +10,9 @@ same job is the same play every time.
   ship      The Lost Age's ship from one of the world map's places: sails, flies, lands, and meets monsters at sea
   sound     listens to both in a room or, from 1000 on, in a fight with that group of enemies
   story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint
-  recorded  a playthrough of The Lost Age from New Game on, in parts: first the sound for a few seconds, then every frame"""
+  recorded  a playthrough of The Lost Age from New Game on, in parts: first the sound for a few seconds, then every frame
+  transfer  a finished save goes from the original Broken Seal to the original Lost Age over a cable, and into the recompiled one by
+            Seamless Mode (transfer.py)"""
 import array
 import cmath
 import math
@@ -21,6 +23,7 @@ import struct
 
 import game
 
+from . import transfer
 from .emulator import Original, OriginalLostAge
 from .lockstep import KEPT, ORIGINAL_WAY, Pair
 
@@ -30,7 +33,7 @@ GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
 FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "saves": 0, "sound": 300, "ship": 2500, "story": 2000, "recorded": 0}
 # A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
 SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189), ("saves", 6), ("sound", 2), ("sound", 81), ("sound", 1040)],
-         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400), ("saves", 44), ("ship", 9), ("sound", 2), ("sound", 1069)]}
+         "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400), ("saves", 44), ("ship", 9), ("transfer", 2), ("sound", 2), ("sound", 1069)]}
 
 
 def stretch(rng, choices, frames):
@@ -459,6 +462,7 @@ def recorded(pair, part, rng, frames):
 
 
 KINDS = {f.__name__: f for f in (rooms, people, events, menus, battles, saves, ship, sound, story, recorded)}
+KINDS["transfer"] = None                                    # two originals and no Pair: transfer.py
 
 
 def names(which, kinds):
@@ -470,6 +474,7 @@ def names(which, kinds):
         out += [("story", n) for n, _, _ in checkpoints.checkpoints()]
     if which == "tla":
         out += [("ship", n) for n in range(64)]
+        out += [("transfer", n) for n in transfer.names()]
     if which == "tla" and "recorded" in kinds:
         out += [("recorded", n) for n in range(1, (len(recording()[0]) - 400) // PART + 1)]     # the first is the title
     return [j for j in out if j[0] in kinds]
@@ -477,6 +482,8 @@ def names(which, kinds):
 
 def play(which, kind, what, frames, pictures, broken, title, card=False):
     """Plays one job and returns its Pair; both games are still open."""
+    if kind == "transfer":
+        return transfer.play(what, broken, title)
     rng, more = random.Random(f"{which} {kind} {what}"), {}
     if kind == "story":
         from full import checkpoints

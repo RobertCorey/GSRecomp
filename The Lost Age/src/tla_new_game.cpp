@@ -1038,7 +1038,7 @@ void tla_install_new_game(gbarecomp::RunOptions& options) {
     //   - picks in the first places (the first four fight).
     static const ch::Game challenge{
         0x02000028u, kStoryFlags, 0x02000458u, kRecords, kRecordSize, kHp, kHpShare,
-        0x0300006Cu, kTlaBattleSlot, 8, 8, 0x49u, true,
+        0x0300006Cu, kTlaBattleSlot, 8, 8, 0x49u, true, kMaxHp,
     };
     ch::install(challenge);
     // Fallen heroes in the menu (party_window_fade.h): map shadow +8 and records +0x508

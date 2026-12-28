@@ -135,6 +135,11 @@ purpose has to be left out: nine save files, its battle speed, its Hard Mode, th
 notices: it takes one HP from somebody in the original, changes the coins, and makes the sound too loud, too quiet, silent, too high
 and too slow.
 
+`run.py original tla transfer` needs both ROMs: it sends a finished save over an emulated cable from the original Broken Seal to the
+original Lost Age, gives the same save to ours by Seamless Mode, and compares what arrives and what is kept. The saves are made up; for a
+real one name it and its file: `GSR_TEST_FINISHED=FILE.sav:1`. The check `seamless ending` plays the real ending with Seamless Mode on; it
+is skipped without a recording of it, which `GSR_TEST_ENDING` names (see `scenes.py`).
+
 ## Why tests can be shared though ROMs cannot
 
 A test is a list of button presses and what must be true afterwards. The same presses give the same game, down to the last byte of

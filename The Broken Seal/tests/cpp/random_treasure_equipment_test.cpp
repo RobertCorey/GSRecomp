@@ -1,5 +1,7 @@
 // Host-only regression test. All locations and records are synthetic.
 #include "treasure_plan.h"
+#include "runtime.h"  // before random_djinn.h, which calls into the game
+#include "random_djinn.h"
 
 #include <algorithm>
 #include <array>
@@ -524,6 +526,43 @@ void check_scaling(const Fixture& fixture) {
     }
 }
 
+// A friend who types the seed gets the same run: the same chests, gifts, shops and Djinn, on any system. The last is what the number
+// is for: it was made once, and compilers and processors must all come to it. When a change of the planner is meant, it changes.
+void check_same_run(const Fixture& fixture) {
+    constexpr std::uint64_t kSame = 0x14100e474b82133cull;
+    const std::array consumables{kHerb, kNut};
+    const tr::ShopPools pools{consumables, fixture.weapon_pool, fixture.armour_pool};
+    const Stock stock{{}, {kHerb, kNut, 1, 2, 5, 25, 26}, {kHerb, kNut, 1, 21, 23, 26, 43}};
+    std::vector<gsr::random_djinn::Djinni> djinn;
+    for (std::uint8_t element = 0; element < 4; ++element)
+        for (std::uint8_t index = 0; index < 7; ++index) djinn.push_back({element, index});
+    gsr::random_djinn::Game game{};
+    game.djinn = djinn.data();
+    game.count = static_cast<int>(djinn.size());
+    const auto run = [&](unsigned seed) {
+        std::vector<std::uint32_t> out;
+        const auto loot = tr::pooled_loot(fixture.spots, fixture.items, pools, stock, seed, {true, true, true, true, true, true, true});
+        for (const auto& c : loot.plan.contents) out.push_back(c.value * 2u + c.coins);
+        for (const auto& row : loot.shops) {
+            out.push_back(static_cast<std::uint32_t>(row.size()));
+            out.insert(out.end(), row.begin(), row.end());
+        }
+        for (const int target : gsr::random_djinn::plan(game, seed)) out.push_back(static_cast<std::uint32_t>(target));
+        return out;
+    };
+    std::uint64_t all = 0xcbf29ce484222325ull;
+    std::set<std::vector<std::uint32_t>> different;
+    for (unsigned seed = 1; seed <= 256; ++seed) {
+        const auto first = run(seed);
+        require(first == run(seed), "The same seed gives another run", seed);
+        different.insert(first);
+        for (const std::uint32_t v : first) all = (all ^ v) * 0x100000001b3ull;
+    }
+    require(different.size() == 256, "Two seeds give the same run");
+    if (all != kSame) std::fprintf(stderr, "0x%016llx\n", static_cast<unsigned long long>(all));
+    require(all == kSame, "The runs of these seeds are not what they are on other systems");
+}
+
 }  // namespace
 
 int main() {
@@ -534,5 +573,6 @@ int main() {
     check_artifacts_and_donor_pacing(fixture);
     check_regions(fixture);
     check_native_artifacts(fixture);
+    check_same_run(fixture);
     std::printf("Legacy toggle, pooled loot and Scaling checks passed across %u seeds.\n", kSeeds);
 }

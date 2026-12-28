@@ -148,6 +148,9 @@ void catalogue(cb::Rom rom, std::vector<cb::Monster>* out) {
     g_first_set.clear();
     for (auto& [id, m] : found) {
         m.boss = m.order == ~0u;
+        // Doom Dragon's stages: the game never takes away the one that has fallen, as nobody fights beside him in the story. He stayed
+        // standing with 0 HP, and every blow was offered to him first.
+        m.alone = id >= 0x171u && id <= 0x179u;
         g_first_set[id] = m.order;
         out->push_back(m);
     }
@@ -241,11 +244,24 @@ const cb::Game kGame = {
 
 }  // namespace
 
+namespace {
+const std::uint32_t kStaysUpPc = TLA_ROM(0x081203A8u);
+}
+
 void tla_install_custom_battle() {
     cb::install(kGame);
 }
 
-void tla_custom_battle_on_entry(std::uint32_t pc) { cb::on_entry(pc); }
+void tla_custom_battle_on_entry(std::uint32_t pc) {
+    // 0x081203A8(slot): 1 for the first Agatio and the first Karst (enemies 0x6E and 0x71), whom every blow that would down them leaves
+    // at 1 HP. Their fight on Jupiter Lighthouse ends by its story; an arranged one has none and could never be won.
+    if (pc == kStaysUpPc && cb::read_flag(cb::kArenaFlag) &&
+        gbarecomp::game_option_get(cb::kOptionKey, cb::kOptionDefault) != 0) {
+        gbarecomp::guest_return_now(pc, 0u);
+        return;
+    }
+    cb::on_entry(pc);
+}
 
 bool tla_custom_battle_text(std::uint32_t text_id, std::string& out) {
     return cb::line_text(text_id, out);
