@@ -81,9 +81,18 @@ inline bool begin(Window& w, ImVec2 default_size, const char* title, ImGuiWindow
     const ImVec2 last_visible(
         main->WorkPos.x + std::max(0.0f, main->WorkSize.x - 64.0f),
         main->WorkPos.y + std::max(0.0f, main->WorkSize.y - 64.0f));
-    const ImVec2 inset(std::min(main->WorkPos.x + 8.0f, last_visible.x),
-                       std::min(main->WorkPos.y + 8.0f + w.default_down, last_visible.y));
+    // Inside the game's window a tracker starts no larger than fits, and the
+    // second one at the right edge, not on top of the first.
+    const float ui_scale = ImGui::GetIO().FontGlobalScale;
+    if (!own_window) {
+        default_size.x = std::min(default_size.x, std::max(160.0f, main->WorkSize.x / ui_scale - 16.0f));
+        default_size.y = std::min(default_size.y, std::max(120.0f, main->WorkSize.y / ui_scale - 16.0f));
+    }
     const ImVec2 size(w.width > 0 ? float(w.width) : default_size.x, w.height > 0 ? float(w.height) : default_size.y);
+    const ImVec2 inset(w.default_down > 0.0f
+                           ? main->WorkPos.x + std::max(8.0f, main->WorkSize.x - size.x * ui_scale - 8.0f)
+                           : std::min(main->WorkPos.x + 8.0f, last_visible.x),
+                       std::min(main->WorkPos.y + 8.0f, last_visible.y));
     ImVec2 pos = w.x != kNoSaved && w.y != kNoSaved ? ImVec2(float(w.x), float(w.y)) :
         own_window && !fullscreen ? ImVec2(main->Pos.x + main->Size.x + 8.0f, main->Pos.y + w.default_down)
                                   : inset;
@@ -108,7 +117,6 @@ inline bool begin(Window& w, ImVec2 default_size, const char* title, ImGuiWindow
     }
     ImGui::SetNextWindowPos(pos, position_condition);
     // Sizes are for the PC menu font; a phone enlarges it (touch_ui.h).
-    const float ui_scale = ImGui::GetIO().FontGlobalScale;
     ImGui::SetNextWindowSize(ImVec2(size.x * ui_scale, size.y * ui_scale), ImGuiCond_Appearing);
     ImGui::SetNextWindowSizeConstraints(ImVec2(160.0f * ui_scale, 120.0f * ui_scale),
                                         ImVec2(FLT_MAX, FLT_MAX));

@@ -1124,6 +1124,11 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
         out = "{\"ok\":true,\"report\":" + game_report() + '}';
         return;
     }
+    if (contains("\"seed_sheet\"")) {
+        if (!seed_sheet) { emit_error(out, "this game has no seed sheet"); return; }
+        out = "{\"ok\":true,\"sheet\":" + seed_sheet() + '}';
+        return;
+    }
     // A press of one of the game's own hotkeys (game_hotkeys.h), as the
     // window's keyboard and controller give it; acts with the next frame.
     if (contains("\"game_hotkey\"")) {

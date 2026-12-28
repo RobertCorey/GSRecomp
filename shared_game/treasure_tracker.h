@@ -199,9 +199,13 @@ inline void draw_contents(const Game& g, const Counts& c) {
     const std::size_t count_all = all.size(), places = g.places.size();
     bool value = c.chests_only;
     if (ImGui::Checkbox(gbarecomp::ui_text("Chests only###ChestsOnly"), &value)) gbarecomp::game_option_set(kChestsOnlyKey, value ? 1 : 0);
-    ImGui::SameLine();
+    // Beside the first where there is room for it, else below.
+    const char* contents = gbarecomp::ui_text("Contents###Contents");
+    const float box = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(contents, nullptr, true).x;
+    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + box <= ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
+        ImGui::SameLine();
     value = c.contents;
-    if (ImGui::Checkbox(gbarecomp::ui_text("Contents###Contents"), &value)) gbarecomp::game_option_set(kContentsKey, value ? 1 : 0);
+    if (ImGui::Checkbox(contents, &value)) gbarecomp::game_option_set(kContentsKey, value ? 1 : 0);
     ImGui::BeginChild("##places");
     const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
     const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
@@ -229,7 +233,7 @@ inline void draw() {
     if (window.previous) window.previous();
     if (!game || gbarecomp::game_option_get(kOptionKey, 0) == 0) return;
     const Counts c = counts_now(*game);
-    if (tracker_window::begin(window, ImVec2(300.0f, 420.0f), title(c).c_str()))
+    if (tracker_window::begin(window, ImVec2(380.0f, 420.0f), title(c).c_str()))
         draw_contents(*game, c);
     tracker_window::end(window);
 }

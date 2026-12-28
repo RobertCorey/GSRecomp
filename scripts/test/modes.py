@@ -1,9 +1,15 @@
 """The program's own modes and options, a few basic checks each: it starts, saves and loads, a fight can be fought, and it does what its
 name says. That a mode which is off changes nothing is shown by all other scenes, which play with everything off, and by `original`."""
+import os
 import struct
+import subprocess
+import time
 
+import build
+import full
+import game
 import trackers
-from game import BATTLE, WORLD, Game, LostAge
+from game import BATTLE, EXE, ROM, WORLD, Game, LostAge, png, running
 
 # Payload bytes the modes use in a save file, in both games: part of the work memory from 0x02000000 on.
 CHALLENGE, RUN = 0x02000028, 0x02000030                    # Challenge Mode's four, then the random run and shuffled equipment, 16
@@ -236,17 +242,30 @@ def battle_speed(view, mark, G):
 
 
 def rewards(view, mark, G):
-    """The cheats for experience and coins: the same fight pays twice as much of both at 2x."""
-    paid = []
-    for options in (None, {"ExpMultiplier": 3, "CoinMultiplier": 3}):      # the steps of reward_cheats.h: 3 is 2x
-        with G(view, options=options) as g:
+    """The cheats for experience and coins: the same fight pays each setting's share of both, a part of one lost at most for each enemy;
+    and each cheat leaves the other's reward alone."""
+    halves, wrong, paid = (0, 1, 2, 4, 10, 20, 50, 100, 200), [], {}        # reward_cheats.h: 0x, 0.5x, 1x, 2x, 5x, 10x, 25x, 50x, 100x
+    for exp, coins in ((2, 2), *((n, n) for n in range(9) if n != 2), (3, 2), (2, 3)):
+        with G(view, options={"ExpMultiplier": exp, "CoinMultiplier": coins}) as g:
             begin(g)
+            g.keys("ST .*60 B .*60")
             had = [u["exp"] for u in g.party()] + [g.coins()]
-            meet(g)
-            g.fight()
-            g.until(lambda: g.mode() == "free", 3000, 60, "B")
-            paid.append([b - a for a, b in zip(had, [u["exp"] for u in g.party()] + [g.coins()])])
-    return [] if all(a > 0 and 2 * a == b for a, b in zip(*paid)) else [f"experience and coins won: {paid[0]}, at 2x {paid[1]}"]
+            foes = len(meet(g))
+            if g.fight() is None or not g.until(lambda: g.mode() == "free", 30000, 60, "B"):     # many levels at once take their time
+                wrong.append(f"experience {halves[exp] / 2}x, coins {halves[coins] / 2}x: the fight does not end")
+                continue
+            paid[exp, coins] = [b - a for a, b in zip(had, [u["exp"] for u in g.party()] + [g.coins()])]
+            wrong += g.complaints()
+    usual = paid.get((2, 2), [0])
+    if min(usual) <= 0:
+        return wrong + [f"experience and coins won without the cheats: {usual}"]
+    for (exp, coins), got in paid.items():
+        for i, (a, b) in enumerate(zip(usual, got)):
+            times = halves[coins if i == len(usual) - 1 else exp]
+            if not a * times / 2 - foes < b <= a * times / 2:
+                wrong.append(f"experience {halves[exp] / 2}x, coins {halves[coins] / 2}x pay {got}, without the cheats {usual}")
+                break
+    return wrong
 
 
 def walking_speed(view, mark, G):
@@ -822,6 +841,61 @@ def stand(g, room, x, height, y):
     g.run(3)
 
 
+def tracker_windows(view, mark, G):
+    """The Djinn Tracker and the Treasure Tracker, both switched on, as the program draws them over the game: with SDL's dummy display, which
+    shows no window anywhere. They stand inside the game's window and beside each other, in the usual and a wide view. The pictures
+    are kept in work/out, to be looked at: that the words fit is seen only there."""
+    if build.ON:
+        return [full.Skip("the phone has a page for them")]
+    wrong = []
+    for wide, scale in (("240x160", 4), ("480x320", 2)):
+        with G(wide) as g:
+            begin(g)
+            g.keys("ST .*60 B .*60")
+            stand(g, *TALKS[G.which])
+            g.run(100)
+            state, folder = g.dir + "/start.st", g.dir + "/window"
+            g.store(state)
+            os.makedirs(folder)
+            options, shot, log = folder + "/game_options.ini", folder + "/shot.ppm", folder + "/log.txt"
+            with open(options, "w") as f:
+                f.write("DjinnTracker=1\nTreasureTracker=1\n")
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("GBARECOMP_", "GSR_", "SDL_"))}
+            env.update(SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_FRAMEBUFFER_ACCELERATION="0", SDL_AUDIODRIVER="dummy", SDL_MAC_BACKGROUND_APP="1",
+                       GBARECOMP_EXPERIMENTAL_FIXES="1", GBARECOMP_LOG_DIR=folder, GBARECOMP_CONTROLS_DIR=folder, GBARECOMP_STATE_BASE=folder + "/state",
+                       GBARECOMP_HEAL_CACHE=folder + "/heal", GBARECOMP_WINDOW_SHOT=shot, GBARECOMP_WINDOW_SHOT_AT="120")
+            with open(log, "w") as f:
+                p = subprocess.Popen([os.path.join(folder, os.path.basename(EXE[G.which])), "--rom", ROM[G.which], "--save-path", folder + "/game.sav", "--view-width", wide.split("x")[0],
+                                      "--view-height", wide.split("x")[1], "--scale", str(scale), "--load-state", state], executable=EXE[G.which], cwd=folder,
+                                     env=env, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+            running.add(p)
+            end = time.time() + 60
+            while time.time() < end and p.poll() is None:
+                with open(log, errors="replace") as f:
+                    if "window shot" in f.read():
+                        break
+                time.sleep(0.1)
+            p.kill()
+            p.wait()
+            running.discard(p)
+            if not os.path.exists(shot):
+                with open(log, errors="replace") as f:
+                    return wrong + [f"{wide}: no picture of the window: {f.read()[-400:]}"]
+            with open(shot, "rb") as f:
+                _, size, _, rgb = f.read().split(b"\n", 3)
+            w, h = map(int, size.split())
+            png(os.path.join(game.WORK, "out", f"tracker-windows-{G.which}-{wide}.png"), w, h, rgb)
+            with open(options) as f:
+                now = {k: int(v) for k, v in (line.strip().split("=") for line in f if "=" in line)}
+            one, two = ([now.get(name + what, -1) for what in ("X", "Y", "Width", "Height")] for name in ("DjinnTracker", "TreasureTracker"))
+            for name, (x, y, wide_, high) in (("Djinn", one), ("Treasure", two)):
+                if x < 0 or y < 0 or x + wide_ > w or y + high > h:
+                    wrong.append(f"{wide}: the {name} Tracker is {wide_} x {high} at {x}, {y}, not all inside the window of {w} x {h}")
+            if one[0] < two[0] + two[2] and two[0] < one[0] + one[2] and one[1] < two[1] + two[3] and two[1] < one[1] + one[3]:
+                wrong.append(f"{wide}: the trackers cover each other: {one} and {two}")
+    return wrong
+
+
 def auto_psynergy(view, mark, G):
     """"A uses the fitting Psynergy", with a party that knows them all: in front of something that one works on, A does what choosing it does,
     and who has the most PP pays; in front of somebody A talks; where nothing is, A opens the menu. Switched off, A never casts."""
@@ -870,6 +944,42 @@ def auto_psynergy(view, mark, G):
     for *at, spell in REACTS[G.which]:
         if did[0, tuple(at)] != did[1, tuple(at)]:
             wrong.append(f"at {at} A does something else than choosing Psynergy {spell}")
+    return wrong
+
+
+def select_only(view, mark, G):
+    """"Menu on Select only": where nothing is, A opens the menu only when it is off, on the world map too, and Select always does. In front of
+    somebody A talks, and with "A uses the fitting Psynergy" A still casts; without that, A in front of the same thing is an A at nothing."""
+    wrong = []
+    for only in (0, 1):
+        for auto in (0, 1):
+            with G(view, options=dict(SelectOnlyMenu=only, AutoFieldPsynergy=auto, FieldPsynergy=1, FieldPsynergyReveal=0, FieldPsynergyRetreat=0)) as g:
+                begin(g)
+                g.keys("ST .*60 B .*60")
+                start, spot = g.dir + "/start.st", g.dir + "/spot.st"
+                g.store(start)
+                *at, spell = REACTS[G.which][0]
+                a_does = "free" if only else "menu"
+                for name, where, want in (("on the world map", None, a_does), ("at nothing", NOTHING[G.which], a_does), ("in front of somebody", TALKS[G.which], "busy"),
+                                          ("at something for a Psynergy", at, "cast" if auto else a_does)):
+                    g.load(start)
+                    g.poke(taught(g, FIELD_PSYNERGY[G.which]))
+                    if where:
+                        stand(g, *where)
+                    g.store(spot)
+                    for key in ("A", "SE"):
+                        g.load(spot)
+                        pp = [u["pp"] for u in g.party()]
+                        g.run(4, key)
+                        g.run(60)
+                        did = g.mode()
+                        g.run(240)
+                        if [u["pp"] for u in g.party()] != pp:
+                            did = "cast"
+                        if did != (want if key == "A" else "menu"):
+                            g.shot(f"select-only-{G.which}-{only}{auto}-{key}")
+                            wrong.append(f"only Select {only}, A casts {auto}, {key} {name}: {did}, not {want if key == 'A' else 'menu'}")
+                wrong += g.complaints()
     return wrong
 
 
@@ -1022,6 +1132,109 @@ def infinite(view, mark, G):
     return wrong
 
 
+def seed_sheet(view, mark, G):
+    """The seed's spoiler sheet with Psynergy by class: no two entries have the same name, a class of the story that nobody of the run can have
+    is left out, and what a hero knows is what the sheet has for them and for the class the game says they are in: the usual one, and
+    after a Djinni is set in the menu one of the two called Swordsman, which the elements it names tell apart."""
+    import seeds                                            # which imports this file
+    table, wide, elements = *{"tbs": (0x08084B1C, False), "tla": (0x080C15F4, True)}[G.which], ("Venus", "Mercury", "Mars", "Jupiter")
+    wrong, seen = [], set()
+    with G(view) as g:
+        begin(g)
+        g.keys("ST .*60 B .*60")
+        two = g.members()[:2]
+        first = 0 if G.which == "tbs" else 7                # the first Djinni that the game has of an element
+        g.poke([(RUN, seeds.run_bytes(12345, treasure=0, coins=0, weapons=0, armour=0, psynergy=1, by_class=1))])
+        for n, i in enumerate(two):                         # two of Mercury each, none set
+            at = g.UNITS + 332 * i
+            g.poke([(at + 0xF, b"\x32"), (at + 0xF8, struct.pack("<8I", 0, 3 << first + 2 * n, 0, 0, 0, 0, 0, 0)), (at + 0x118, bytes([0, 2, 0, 0, 0, 0, 0, 0]))])
+        g.run(10)
+        sheet = {s["title"].removeprefix("Psynergy: "): s for s in g.c(cmd="seed_sheet")["sheet"]}
+        if len(sheet) != len(g.c(cmd="seed_sheet")["sheet"]):
+            wrong.append("the sheet has two entries with the same name")
+        if G.which == "tbs" and any(t.startswith("Flame User") for t in sheet):
+            wrong.append("the sheet lists Flame User, which only Jenna has in the prologue, with the usual Psynergy")
+
+        def look(when, two=two):
+            g.c(cmd="second_screen", kind="", arg=0)        # the first word connects it
+            g.run(10)
+            heroes = {h["id"]: h for h in g.c(cmd="second_screen", kind="", arg=0)["screen"]["game"]["party"]}
+            for i in two:
+                at, name = g.UNITS + 332 * i, g.unit(i)["name"]
+                cls = g.read(at + 0x129, 1)[0]
+                need = g.read(table + 0x54 * cls + 4, 4)
+                title = heroes[i]["cls"]
+                if title not in sheet:                      # one of several with this name
+                    order = sorted((e for e in range(4) if need[e]), key=lambda e: -need[e])
+                    title += f" ({', '.join(f'{elements[e]} {need[e]}' for e in order)})"
+                seen.add(title)
+                if title not in sheet or name not in sheet:
+                    wrong.append(f"{when}: the sheet has nothing for {name}, {title}")
+                    continue
+                want = {spell for level, spell in sheet[title]["grants"] + sheet[name]["grants"] if level <= 50}
+                have = {w & 0x3FFF for w in struct.unpack("<64H", g.read(at + 0x58, 128))[::2] if w & 0x8000}
+                if have != want:
+                    wrong.append(f"{when}: {name}, {title}, knows {sorted(have)}, by the sheet {sorted(want)}")
+        g.keys("A .*60 R .*20 A .*90 RB .*90")
+        g.shot("seed-sheet-set-" + G.which)
+        look("one Djinni set", two[:1])                 # the other has not been worked out since the run was put in
+        g.keys("R .*30 RB .*90")
+        look("both set")
+        g.keys("RB .*90")
+        look("one on standby again")
+        wrong += g.complaints()
+    if len([t for t in seen if t.startswith("Swordsman (")]) != 2:
+        wrong.append(f"the classes seen are {sorted(seen)}, not both kinds of Swordsman")
+    return wrong
+
+
+def opening_fight(view, mark, G):
+    """The fight that the story wants lost, or won by nobody (The Broken Seal's first night), with Infinite HP: it does not end while the
+    cheat is on. Switched off in the middle, it ends, and the story goes on as without the cheat, three years later."""
+    import scenes                                           # which imports this file
+    wrong, went = [], []
+    for on in (0, 1):
+        with G(view) as g:
+            g.new_game(skip_opening=False)
+            for _ in range(200):
+                g.tap("A", 40)
+                if g.mode() == "free" and scenes.walks(g):
+                    break
+            bits = {}
+            for flag in (1, 0x834, 0x837, 0x840, 0x842):    # Garet is there, the storm, he joined, sent to the elders, he left
+                bits[g.FLAGS + (flag >> 3)] = bits.get(g.FLAGS + (flag >> 3), 0) | 1 << (flag & 7)
+            g.poke([(at, (255, bit)) for at, bit in bits.items()] + [(g.PARTY, bytes([0, 1, 255, 255]))])
+            g.run(5)
+            g.warp(5, 8)                                    # Vale's plaza, where the travelers talk
+            for _ in range(300):
+                g.tap("A", 20)
+                if g.battle() and g.foes():
+                    break
+            else:
+                return wrong + [f"Infinite HP {on}: no fight, room {g.room()}, {g.mode()}"]
+            mark("fight", g)
+            if on:
+                g.c(cmd="infinite", hp=1, pp=0)
+                if g.fight(12000) is not None:
+                    wrong.append("the fight ends with Infinite HP on")
+                g.c(cmd="infinite", hp=0, pp=0)
+            if g.fight() is None:
+                return wrong + [f"Infinite HP {on}, then off: the fight does not end"]
+            way = []
+            for _ in range(1500):
+                now = g.room(), g.flag(0x834)
+                if now not in way:
+                    way.append(now)
+                if g.room() != 5 and g.mode() == "free" and scenes.walks(g):
+                    break
+                g.tap("A", 20)
+            else:
+                wrong.append(f"Infinite HP {on}: the story stops in room {g.room()}, {g.mode()}")
+            went.append((way, [u["name"] for u in g.party()]))
+            wrong += g.complaints()
+    return wrong + ([] if went[0] == went[1] else [f"the story goes on to {went[1]}, without the cheat to {went[0]}"])
+
+
 def drop_chance(view, mark, G):
     """The cheat for found items: the same fight's last blow with 24 different dice. At 0x nothing is ever found, at 10x more often, and
     whatever is found at the usual chance is found then too."""
@@ -1122,5 +1335,6 @@ def cases(which):
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
-          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar, tracker_lists,
-                                                                  auto_psynergy, psynergy_ring, infinite, drop_chance, encounter_rate, debug_rooms)]
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar, tracker_lists, tracker_windows,
+                                                                  auto_psynergy, select_only, psynergy_ring, infinite, seed_sheet,
+                                                                  *((opening_fight,) if which == "tbs" else ()), drop_chance, encounter_rate, debug_rooms)]

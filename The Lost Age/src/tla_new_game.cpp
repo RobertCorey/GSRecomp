@@ -442,7 +442,8 @@ const gsr::run_sheet::Game& sheet_game() {
     // 0xB63 pair with 0xD30 in Spain, Italy, France and Germany).
     // Djinni names: text 0x6D3 + element*20 + index.
     static const gsr::run_sheet::Game g{&rp_game(), &rw_game(), kHeroNames, &gsr::treasure::tla::sheet_lines,
-                                        TLA_TEXT(0xB63u), &rd_game(), TLA_TEXT(0x6D3u)};
+                                        TLA_TEXT(0xB63u), &rd_game(), TLA_TEXT(0x6D3u), 0u,
+                                        {443, 444, 445} /* Mysterious Card, Trainer's Whip, Tomegathericon */};
     return g;
 }
 

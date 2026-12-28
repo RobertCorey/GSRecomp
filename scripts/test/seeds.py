@@ -42,9 +42,9 @@ def rules(view, mark, G):
         return [full.Skip(e)]
 
 
-def run_bytes(seed, treasure=1, coins=1, weapons=1, armour=1, bargains=0, psynergy=0, djinn=0, version=7):
+def run_bytes(seed, treasure=1, coins=1, weapons=1, armour=1, bargains=0, psynergy=0, djinn=0, version=7, by_class=0):
     """A run as a save holds it (shared_game/random_psynergy_format.h), Fair Play on."""
-    b = [seed & 255, seed >> 8 & 255, seed >> 16 & 255, seed >> 24 & 1 | djinn << 2, ord("R"), version | (2 | 4 | 8) << 4,
+    b = [seed & 255, seed >> 8 & 255, seed >> 16 & 255, seed >> 24 & 1 | by_class << 1 | djinn << 2, ord("R"), version | (2 | 4 | 8) << 4,
          psynergy * 3 | treasure << 2 | bargains << 3 | coins << 4 | weapons << 6 | armour << 7]
     check = 0x5A
     for x in b:

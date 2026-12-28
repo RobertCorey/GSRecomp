@@ -6,14 +6,18 @@
 // window under a lock. The Show choice is not saved: every launch starts
 // hidden, so nothing is seen by accident.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <span>
 #include <string>
 #include <vector>
 
 #include "challenge_mode.h"
+#include "companion_bridge.h"
+#include "game_report.h"
 #include "gs_text_encode.h"
 #include "random_djinn.h"
 #include "random_psynergy.h"
@@ -29,6 +33,7 @@ namespace gsr::run_sheet {
 struct Section {
     std::string title;
     std::vector<std::string> lines;
+    std::vector<random_psynergy::Grant> grants = {};  // a Psynergy section's rows by number, for a test
 };
 
 using ItemName = std::function<std::string(std::uint16_t)>;
@@ -42,6 +47,11 @@ struct Game {
     std::uint32_t class_name_text = 0;  // class names: text line base + class index
     const random_djinn::Game* djinn = nullptr;  // Random Djinn (none: not in this game)
     std::uint32_t djinn_name_text = 0;  // Djinni names: base + element * 20 + index
+    // Classes of this type are the story's own, of somebody outside the run
+    // (The Broken Seal: Jenna in the prologue), who learns nothing By class.
+    std::uint32_t story_class_type = 0;
+    // The items that give the classes of types 15 to 17 (0: not in this game).
+    std::uint16_t class_items[3] = {};
 };
 
 // The run a file's bytes describe: one seed (both blocks hold the same one)
@@ -93,13 +103,52 @@ struct State {
 };
 inline State state;
 
-inline void install(const Game& g) { state.game = &g; }
+// The F1 page as a test reads it (game_report.h): each section's title and rows.
+inline std::string report() {
+    std::lock_guard<std::mutex> hold(state.lock);
+    std::string out = "[";
+    for (const Section& s : state.sheet.sections) {
+        out += out.size() > 1 ? ",{\"title\":" : "{\"title\":";
+        gbarecomp::companion::append_string(out, s.title);
+        out += ",\"lines\":[";
+        for (std::size_t i = 0; i < s.lines.size(); ++i) {
+            if (i) out += ',';
+            gbarecomp::companion::append_string(out, s.lines[i]);
+        }
+        out += "],\"grants\":[";
+        for (std::size_t i = 0; i < s.grants.size(); ++i)
+            out += (i ? ",[" : "[") + std::to_string(s.grants[i].level) + ',' + std::to_string(s.grants[i].id) + ']';
+        out += "]}";
+    }
+    return out + "]";
+}
+
+inline void install(const Game& g) {
+    state.game = &g;
+    gbarecomp::seed_sheet = report;
+}
 
 inline std::string hero_name(gba::GbaBus& b, const Game& g, unsigned id) {
     const std::uint32_t record = g.psynergy->records + id * g.psynergy->record_size;
     const std::string name = record_name([&](std::size_t i) { return b.read8(record + static_cast<std::uint32_t>(i)); });
     if (!name.empty()) return rom_utf8(name);
     return id < g.hero_names.size() ? g.hero_names[id] : std::to_string(id);
+}
+
+// What sets a class apart from another of the same name: the elements it needs
+// with their levels, strongest first ("Mercury 5"), or the item that gives it.
+inline std::string class_needs(const Game& g, const std::uint8_t* record, const ItemName& item) {
+    constexpr const char* kElementNames[] = {"Venus", "Mercury", "Mars", "Jupiter"};
+    const std::uint32_t type = random_psynergy::class_type(record);
+    if (type >= 15 && type <= 17 && g.class_items[type - 15]) return item(g.class_items[type - 15]);
+    std::vector<int> elements;
+    for (int e = 0; e < 4; ++e)
+        if (record[4 + e]) elements.push_back(e);
+    std::stable_sort(elements.begin(), elements.end(), [&](int a, int b) { return record[4 + a] > record[4 + b]; });
+    std::string out;
+    for (const int e : elements)
+        out += (out.empty() ? "" : ", ") + std::string(gbarecomp::ui_text(kElementNames[e])) + " " + std::to_string(record[4 + e]);
+    return out;
 }
 
 inline Sheet write(gba::GbaBus& b, const Game& g, const random_psynergy::Config& p,
@@ -127,6 +176,7 @@ inline Sheet write(gba::GbaBus& b, const Game& g, const random_psynergy::Config&
                                      const std::vector<random_psynergy::Grant>& grants) {
             Section s;
             s.title = std::string(gbarecomp::ui_text("Psynergy")) + ": " + whose;
+            s.grants = grants;
             std::string row;
             int level = -1;
             for (const auto& grant : grants) {
@@ -149,10 +199,22 @@ inline Sheet write(gba::GbaBus& b, const Game& g, const random_psynergy::Config&
             if (plan.by_class && grants.empty()) continue;
             add_section(hero_name(b, g, static_cast<unsigned>(hero)), grants);
         }
-        // By class: each class's list, a section per class with one.
-        for (std::size_t c = 0; plan.by_class && c < plan.classes.size(); ++c) {
-            if (!plan.classes[c].empty())
-                add_section(line(g.class_name_text + static_cast<std::uint32_t>(c)), plan.classes[c]);
+        // By class: each class's list, a section per class with one. Two
+        // classes can have the same name (Seer) and other Psynergy: those say
+        // what each needs.
+        const std::uint8_t* records = random_psynergy::class_records(*g.psynergy);
+        std::vector<std::pair<int, std::string>> named;
+        std::map<std::string, int> times;
+        for (int c = 0; plan.by_class && records && c < static_cast<int>(plan.classes.size()); ++c) {
+            if (plan.classes[static_cast<std::size_t>(c)].empty()) continue;
+            const std::uint32_t type = random_psynergy::class_type(random_psynergy::class_record(records, c));
+            if (g.story_class_type && type == g.story_class_type) continue;
+            named.emplace_back(c, line(g.class_name_text + static_cast<std::uint32_t>(c)));
+            ++times[named.back().second];
+        }
+        for (const auto& [c, name] : named) {
+            const std::string needs = times[name] > 1 ? class_needs(g, random_psynergy::class_record(records, c), item) : "";
+            add_section(needs.empty() ? name : name + " (" + needs + ")", plan.classes[static_cast<std::size_t>(c)]);
         }
     }
     if (p.djinn && g.djinn) {

@@ -149,19 +149,19 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Better Psynergy
 - Label: beta
 - Rule: A shortcut does what choosing the Psynergy in the menu does, at the same cost.
-- Shown by: `nothing yet`, `game: option better psynergy`, `game: option auto psynergy`, `game: option psynergy ring`, `game: option retreat travel`,
+- Shown by: `nothing yet`, `game: option better psynergy`, `game: option auto psynergy`, `game: option select only`, `game: option psynergy ring`, `game: option retreat travel`,
   `game: reveal circle * x2`
 
 ### Trackers and HP bars
 - Label: beta
 - Rule: They only show: what they say agrees with the game's memory, and nothing in it changes.
-- Shown by: `nothing yet`, `game: option tracker lists`, `game: beta randomizer treasure * x4`, `game: beta randomizer gifts`,
+- Shown by: `nothing yet`, `game: option tracker lists`, `game: option tracker windows`, `game: beta randomizer treasure * x4`, `game: beta randomizer gifts`,
   `game: beta randomizer djinn * x3`, `tbs full: saves: * x600`, `game: option enemy hp bar`
 
 ### Cheats and save editor
 - Label: beta
 - Rule: They change what they name and nothing else, and off is off.
-- Shown by: `nothing yet`, `game: option rewards`, `game: option infinite`, `game: option drop chance`, `game: option debug rooms`, `window: save editor`
+- Shown by: `nothing yet`, `game: option rewards`, `game: option infinite`, `tbs game: option opening fight`, `game: option drop chance`, `game: option debug rooms`, `window: save editor`
 
 ### Walk through walls
 - Label: beta
@@ -187,7 +187,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
   as strong in a fight as the place's own; a Mimic
   stays a Mimic, and what the draw put on one of the eight in The Lost Age is found nowhere (nothing the story needs).
   Loading a file without a run brings the usual game back.
-- Shown by: `nothing yet`, `game: beta randomizer`, `game: beta randomizer *`, `engine: mode_rules`
+- Shown by: `nothing yet`, `game: beta randomizer`, `game: beta randomizer *`, `game: option seed sheet`, `engine: mode_rules`
 
 ### Challenge Mode
 - Label: beta

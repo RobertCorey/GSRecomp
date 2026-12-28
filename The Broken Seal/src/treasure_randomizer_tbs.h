@@ -138,7 +138,7 @@ inline const Game& game() {
     // names: text 0x45F + element*20 + index.
     static const Game g{&random_psynergy::tbs::game(), &random_weapons::tbs::game(), kNames,
                         &treasure::tbs::sheet_lines, gs::text(0x741u), &random_djinn::tbs::game(),
-                        gs::text(0x45Fu)};
+                        gs::text(0x45Fu), 11u /* Isaac and Garet as children, Jenna */};
     return g;
 }
 inline void install() { run_sheet::install(game()); }
