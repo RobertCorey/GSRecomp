@@ -634,10 +634,117 @@ def second_screen_menu(view, mark, G):
     return wrong
 
 
+
+def better_psynergy(view, mark, G):
+    """Move by the game's menu, by the L button, and by the way that our own shortcuts take (the ring of icons, L2 and R2, the second
+    screen): each costs its 2 PP once and leaves everybody where they were, also with Faster casts, which takes less time for the same."""
+    words, way_down = {"tbs": (0x02000460, 1), "tla": (0x02000480, 2)}[G.which]
+    wrong, took = [], {}
+    for fast in (0, 1):
+        with G(view, options=dict(FieldPsynergy=fast, FieldPsynergyReveal=0, FieldPsynergyRetreat=0)) as g:
+            begin(g)
+            g.keys("ST .*60 B .*60")                        # who has opened no menu yet does not count as walking
+            g.warp({"tbs": 5, "tla": 44}[g.which], 1)
+            g.run(400)
+            start, who = g.dir + "/start.st", g.members()[0]
+            g.store(start)
+            before = g.party(), g.hero(), g.coins(), g.read(g.FLAGS, 0x200)
+            for way in ("menu", "L", "shortcut"):
+                g.load(start)
+                g.run(20)
+                if way == "menu":
+                    g.keys("A .*40 A .*40 A .*40" + " D .*20" * way_down + " A")
+                elif way == "L":
+                    g.poke([(words, struct.pack("<H", MOVE | who << 10))])
+                    g.run(10)
+                    g.run(4, "LB")
+                else:
+                    g.c(cmd="second_screen", kind="cast", arg=MOVE)
+                g.run(6)
+                frames = 0
+                while g.mode() != "free" and frames < 600:
+                    g.run(2)
+                    frames += 2
+                g.run(30)
+                took[fast, way] = frames
+                after = g.party(), g.hero(), g.coins(), g.read(g.FLAGS, 0x200)
+                spent = [a["pp"] - b["pp"] for a, b in zip(before[0], after[0])]
+                if spent != [2] + [0] * (len(spent) - 1) or [dict(u, pp=0) for u in before[0]] != [dict(u, pp=0) for u in after[0]] or before[1:3] != after[1:3]:
+                    wrong.append(f"Move by {way}, fast {fast}: PP spent {spent}, hero from {before[1]} to {after[1]}")
+                if before[3] != after[3]:
+                    wrong.append(f"Move by {way}, fast {fast} leaves other flags: {[hex(i) for i in range(0x200) if before[3][i] != after[3][i]]}")
+            mark(f"better psynergy {fast}", g)
+            wrong += g.complaints()
+    if abs(took[0, "L"] - took[0, "shortcut"]) > 20 or not all(took[1, w] < 0.85 * took[0, w] for w in ("menu", "L", "shortcut")):
+        wrong.append(f"frames from the press to walking again: {took}")
+    return wrong
+
+
+
+def retreat_travel(view, mark, G):
+    """Retreat on the world map, a part of Better Psynergy: B leaves the list and costs nothing; each town visited is on it and is where
+    one arrives, for the 6 PP of Retreat; with no town visited but one, the list holds that one."""
+    wrong = []
+    with G(view, options=dict(FieldPsynergy=0, FieldPsynergyReveal=0, FieldPsynergyRetreat=1)) as g:
+        begin(g)
+        g.keys("ST .*60 B .*60")
+        start = g.dir + "/start.st"
+        g.store(start)
+
+        def visited(places):
+            bits = {}
+            for n in places:
+                bits[n + 0x180 >> 3] = bits.get(n + 0x180 >> 3, 0) | 1 << (n + 0x180 & 7)
+            g.load(start)
+            g.poke([(g.FLAGS + at, (255 & ~sum(1 << (n + 0x180 & 7) for n in TOWNS[G.which] if n + 0x180 >> 3 == at), bits.get(at, 0)))
+                    for at in {n + 0x180 >> 3 for n in TOWNS[G.which]}])
+            g.run(30)
+
+        def pick(row, key="A"):
+            """PP spent, and the room one is in or beside."""
+            pp = g.unit(g.members()[0])["pp"]
+            g.c(cmd="second_screen", kind="cast", arg=RETREAT)
+            g.run(60)
+            for _ in range(row):
+                g.tap("D", 12)
+            g.tap(key, 60)
+            g.until(lambda: g.mode() == "free", 600)        # in a town where a scene waits it is not
+            g.run(60)
+            pp -= g.unit(g.members()[0])["pp"]
+            if G.which == "tla" and key == "A":             # one arrives beside the town
+                g.run(60, TOWNS["tla"][towns[row]][1])
+                g.run(200)
+            return pp, g.room()
+        towns = list(TOWNS[G.which])
+        visited(towns)
+        spot = g.hero()
+        if pick(3, "B") != (0, WORLD) or g.hero() != spot:
+            wrong.append(f"B leaves the list, but PP or place changed: {spot} to {g.hero()}")
+        for i, n in enumerate(towns):
+            visited(towns)
+            got = pick(i)
+            if got != (6, TOWNS[G.which][n][0]):
+                wrong.append(f"town {n}: spent {got[0]} PP and came to room {got[1]}, not {TOWNS[G.which][n][0]}")
+        last = towns[-1]
+        visited([last])
+        towns = [last]
+        if (got := pick(0)) != (6, TOWNS[G.which][last][0]):
+            wrong.append(f"with only town {last} visited, the first row leads to {got}")
+        wrong += g.complaints()
+    return wrong
+
+
+MOVE, RETREAT = 140, 149
+# The game's number of each town, the room one is in after arriving, or after walking on that way for a second.
+TOWNS = {"tbs": {n: (room, "") for n, room in ((3, 5), (5, 20), (8, 30), (11, 36), (17, 50), (23, 72), (25, 75), (32, 99), (34, 104), (40, 135), (51, 167), (55, 178))},
+         "tla": {2: (10, "U"), 9: (44, "U"), 14: (55, "U"), 15: (61, "U"), 20: (95, "U"), 23: (105, "U"), 27: (113, "U"), 33: (139, "D"), 36: (154, "R"),
+                 38: (171, "R"), 40: (182, "U"), 45: (199, "U"), 54: (236, "U"), 58: (242, "U"), 59: (266, "U"), 62: (269, "U")}}
+
+
 def cases(which):
     """[(name, scene, view)] for scenes.py."""
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, randomizer, challenge, custom_battle)] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
-          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, second_screen, second_screen_menu, autosave, enemy_hp_bar)]
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar)]

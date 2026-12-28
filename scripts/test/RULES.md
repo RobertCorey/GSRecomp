@@ -149,7 +149,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Better Psynergy
 - Label: beta
 - Rule: A shortcut does what choosing the Psynergy in the menu does, at the same cost.
-- Shown by: `nothing yet`
+- Shown by: `nothing yet`, `game: option better psynergy`, `game: option retreat travel`, `game: reveal circle * x2`
 
 ### Trackers and HP bars
 - Label: beta
