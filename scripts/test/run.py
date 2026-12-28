@@ -52,6 +52,8 @@ import scenes  # noqa: E402
 ENGINE_TESTS = {"test_rom_arm", "test_rom_thumb", "codegen_tests", "armv4t_tests", "thumb_tests", "public_repository_audit"}
 # What ram_heal_tests says when compiled code is not opened at the start: all of it passes once that is switched on.
 AT_START = r"warm|disk(-backed)? PIC|restart exact bytes"
+# With --quick these still play from power-on: what they check is the start, a save, a savestate, or an answer to New Game's questions.
+BOOTS = re.compile(r"\b(opening|start|closing|save|savestate|autosave|seamless|load|beta|challenge)\b")
 NAMES = {"tbs": "The Broken Seal", "tla": "The Lost Age"}
 # The ROMs the scenes were written with. Others may work; names and presses can differ.
 TESTED = {"tbs": "5c4695205413df7db52b9a184815a07783999971", "tla": "b500663220cb9bf56b9f8e8c0c544f1d6fa3a824"}
@@ -151,7 +153,7 @@ def sha1(path):
 def one(case):
     name, scene, view, known = case
     marks, start = [], time.time()
-    game.ours.started = []
+    game.ours.started, game.ours.boots = [], bool(BOOTS.search(name))
 
     def mark(label, g):
         marks.append([label, g.state()])
@@ -223,6 +225,9 @@ def compare(paths):
     a, b = (json.load(open(p, encoding="utf-8")) for p in paths)
     first, second = moments(a), moments(b)
     both = [k for k in first if k in second]
+    if bool(a.get("quick")) != bool(b.get("quick")):        # a savestate does not keep how long the console has been on
+        for state in (*first.values(), *second.values()):
+            state.pop("cycles", None)
     if not both:
         print("FAIL the reports have no scene in common")
         return 1
@@ -264,11 +269,11 @@ def about(found):
 
 
 def main(argv):
-    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "shortcuts", "android", "windows", "board"):
+    if argv and argv[0] in ("play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "soak", "xwindow", "original", "window", "shortcuts", "android", "windows", "board"):
         import importlib
         return importlib.import_module(argv[0]).main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "original", "window", "shortcuts", "android", "windows", "board"), metavar="what")
+    ap.add_argument("what", choices=("engine", "game", "full", "compare", "play", "prove", "diverge", "doctor", "linux", "hunt", "score", "fuzz", "soak", "xwindow", "original", "window", "shortcuts", "android", "windows", "board"), metavar="what")
     ap.add_argument("reports", nargs="*", help="for compare")
     ap.add_argument("--rom", action="append", default=[], help="a ROM or a folder of them")
     ap.add_argument("--exe", action="append", default=[], help="test this program instead of building; one for each ROM, same order; with --only, one for each game it leaves will do")
@@ -278,11 +283,15 @@ def main(argv):
     ap.add_argument("--work", default=build.work(), help="where evidence and reports go")
     ap.add_argument("--speed", type=float, default=game.SPEED, metavar="N", help="play at N times the console's own speed (1: as a player sees it) "
                     "instead of as fast as it can; then `compare` its report with a fast one")
+    ap.add_argument("--quick", action="store_true", help="plays New Game once for each game and view, and starts the checks that do not test the start "
+                    "from there; for work in between: not counted by the scoreboard, and no test for a release")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="how many games play at once")
     a = ap.parse_args(argv)
     if not 0 <= a.speed < float("inf"):
         ap.error("--speed wants 0 (as fast as it can) or a number above it")
-    game.SPEED = a.speed
+    if a.quick and a.what != "game":
+        ap.error("--quick is for `game`")
+    game.SPEED, game.QUICK = a.speed, a.quick
     if a.what == "compare":
         if len(a.reports) != 2:
             ap.error("compare needs two reports")
@@ -337,8 +346,10 @@ def main(argv):
     bad = [r for r in rows if not r["ok"] and not r.get("known")]
     report = os.path.join(a.work, a.what + ".json")
     with open(report, "w", encoding="utf-8") as f:
-        json.dump(dict(about(found), what=a.what, speed=a.speed, rows=[shareable(r) for r in rows],
+        json.dump(dict(about(found), what=a.what, speed=a.speed, quick=a.quick, rows=[shareable(r) for r in rows],
                        other_program=bool(a.exe) or begun != code()), f, indent=1)
+    if a.quick:
+        print("Quick: most checks began from a savestate that this run made after New Game. Before a release, run it without --quick.")
     if pace(rows):
         print(pace(rows))
     changed = subprocess.run(["git", "-C", HERE, "status", "--porcelain", "--", HERE], capture_output=True, text=True).stdout

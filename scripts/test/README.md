@@ -21,6 +21,12 @@ passed. 1: something failed. 3: it could not run. `--only fight` runs the checks
 | `full` | also plays The Broken Seal from recorded checkpoints through the whole story: every place, boss, summon, level-ups | 35 minutes; 19 at one size (`--only 480x320`) |
 | `window` | Mac only: both games in a real window, started as the launcher starts them: keys, a controller, full screen, sizes, view sizes, the F1 menu, pauses, quitting, a minute of steady play. `window keyboard` runs one check, `--launcher APP` adds the launcher of a packaged app | 20 minutes; leave its windows alone |
 
+**Quicker, for work in between.** `run.py game --quick` plays New Game once for each game and view, and starts the checks that do not test the
+start from a savestate of that moment, instead of sitting through logo, title and names again. The savestate is made by the build under
+test in the same run and never kept. Checks about the start, New Game's answers, saves, savestates and options still play from power-on
+(`BOOTS` in `run.py`, `quick` in `game.py`). The scoreboard does not count such a run, and before a release the set is played without it.
+`run.py compare QUICK.json NORMAL.json` must find every moment the same; only the console's clock, which a savestate does not hold, is left out.
+
 **At normal speed.** The tests play as fast as the computer can, which could hide a fault or make one up. `run.py game --speed 1`
 (or `full`) plays the same presses at the console's own 59.73 frames a second, frame by frame, and says
 whether the computer kept up. Then `run.py compare FAST.json NORMAL.json` must find every moment the same; give the two runs
@@ -82,6 +88,7 @@ On Android the test stays on this computer and only the game runs there, so `pla
 `diverge` work too. It is the code of the app, not the app: a small program in its place gives it a screen to draw on, so the
 app's Java half, touch and the building of a game on the phone are not tried. In Windows everything runs in the machine:
 `engine`, `game` and `play`. Its pictures are drawn by the processor, as in the container, so faults of a graphics driver do not show.
+Not covered in Windows: a game started with an empty ROM file. It opens a window there that asks for another ROM, and waits.
 
 Both are slower than this computer: most checks take three to eight times as long.
 
@@ -125,7 +132,8 @@ positions, random numbers. Without more words it is a short set of about two min
 goes through every room, everybody in it and every group of enemies, which takes hours. The original always starts from a savestate
 of the recompiled game, and does so again wherever one of them needs a refresh longer, so what the recompiled game does on
 purpose has to be left out: nine save files, its battle speed, its Hard Mode, the walking party leader. `--broken` shows that it
-notices: it takes one HP from somebody in the original.
+notices: it takes one HP from somebody in the original, changes the coins, and makes the sound too loud, too quiet, silent, too high
+and too slow.
 
 ## Why tests can be shared though ROMs cannot
 

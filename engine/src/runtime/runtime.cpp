@@ -44,6 +44,7 @@ extern "C" unsigned long long g_cost_irq_handler_calls;
 #include "crc32.h"
 #include "env_flag.h"
 #include "file_replace.h"
+#include "file_writer.h"
 #include "save_extension.h"
 #include "any_rom.h"
 #include "bios_hle.h"
@@ -77,6 +78,7 @@ extern "C" unsigned long long g_cost_irq_handler_calls;
 #include <condition_variable>
 #include <functional>
 #include <cstdint>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -511,6 +513,49 @@ bool write_png(const std::string& path, const uint8_t* rgb,
 }
 
 namespace {
+
+// Why the game does not start: the details in the log, and in plain words
+// before the player when they expect a window. Otherwise it looks like a game
+// that is broken.
+#if defined(__GNUC__)
+__attribute__((format(printf, 3, 4)))
+#endif
+void refuse_start(bool window, const std::string& player, const char* format, ...) {
+    std::fprintf(stderr, "[gbarecomp:runtime] ");
+    va_list args;
+    va_start(args, format);
+    std::vfprintf(stderr, format, args);
+    va_end(args);
+    std::fflush(stderr);
+    if (window) HostWindow::tell_player("The game cannot start", player.c_str());
+}
+
+// The file as the player finds it.
+std::string named(const std::string& file) {
+#ifdef __ANDROID__
+    // Its path in the app's own storage is nothing the player can open.
+    const std::filesystem::path path(file);
+    return "\"" + path.filename().string() + "\" in the app's " +
+           path.parent_path().filename().string() + " folder";
+#else
+    return file;
+#endif
+}
+
+std::string save_too_large(const std::string& file) {
+    return "This file is too large to be a save of this game:\n\n" + named(file) +
+           "\n\nPut the right file in its place, or move this one to another folder, "
+           "then start the game again. Without the file, the saved games in it are missing.";
+}
+std::string save_unreadable(const std::string& file) {
+    return "This save file cannot be read:\n\n" + named(file) +
+           "\n\nClose other programs that use it and check that you may open it, "
+           "then start the game again. The file has not been changed.";
+}
+std::string rom_unfit(const std::string& file) {
+    return "This ROM is damaged or not the one this game was made from:\n\n" + named(file) +
+           "\n\nChoose your ROM again in the launcher.";
+}
 
 bool apply_toml_file(const std::filesystem::path& path, Args* args,
                      std::string* default_region, std::string* err) {
@@ -1107,8 +1152,11 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         spec.expected_crc32 = args.rom_crc32;
         auto r = resolve_asset(args.rom, spec, argv[0]);
         if (!r.ok) {
-            std::fprintf(stderr,
-                         "[gbarecomp:runtime] ROM resolution failed: %s\n",
+            // The window is decided on only below.
+            refuse_start(args.window || (!args.window_set && !args.steps_set && !args.frames_set &&
+                                         args.tcp_port <= 0 && HostWindow::is_available()),
+                         "The game's ROM was not found.\n\nChoose your ROM again in the launcher.",
+                         "ROM resolution failed: %s\n",
                          r.error.c_str());
             return 1;
         }
@@ -1139,33 +1187,40 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     gba::GbaBios bios;
     if (!args.no_bios &&
         !bios.load_from_file(args.bios, args.bios_sha1, &err)) {
-        std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+        refuse_start(args.window, "This BIOS file is missing, damaged or not the right one:\n\n" + named(args.bios) +
+                                      "\n\nPut the right file in its place, then start the game again.",
+                     "%s\n", err.c_str());
         return 1;
     }
 
     std::vector<uint8_t> rom;
     if (!read_file(args.rom, &rom, &err)) {
-        std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+        refuse_start(args.window, "The game's ROM cannot be read:\n\n" + named(args.rom) +
+                                      "\n\nChoose your ROM again in the launcher.",
+                     "%s\n", err.c_str());
         return 1;
     }
     if (rom.size() < 0xC0 || rom.size() > gba::kRomMaxSize) {
-        std::fprintf(stderr,
-                     "[gbarecomp:runtime] invalid ROM size: %zu bytes\n",
+        refuse_start(args.window, rom_unfit(args.rom),
+                     "invalid ROM size: %zu bytes\n",
                      rom.size());
         return 1;
     }
     std::string rom_sha1 = lower_ascii(gba::sha1(rom.data(), rom.size()).hex());
     if (rom_sha1 != lower_ascii(args.rom_sha1)) {
+        if (!any_rom_allowed()) {
+            refuse_start(args.window, rom_unfit(args.rom), "ROM SHA-1 mismatch: got %s expected %s\n",
+                         rom_sha1.c_str(), args.rom_sha1.c_str());
+            return 1;
+        }
         std::fprintf(stderr,
-                     "[gbarecomp:runtime] ROM SHA-1 mismatch: got %s expected %s%s\n",
-                     rom_sha1.c_str(), args.rom_sha1.c_str(),
-                     any_rom_allowed() ? " (ROM check off in the launcher: going on)" : "");
-        if (!any_rom_allowed()) return 1;
+                     "[gbarecomp:runtime] ROM SHA-1 mismatch: got %s expected %s (ROM check off in the launcher: going on)\n",
+                     rom_sha1.c_str(), args.rom_sha1.c_str());
     }
 
     gba::RomHeader header = gba::parse_rom(rom.data(), rom.size());
     if (!header.ok) {
-        std::fprintf(stderr, "[gbarecomp:runtime] invalid ROM header: %s\n",
+        refuse_start(args.window, rom_unfit(args.rom), "invalid ROM header: %s\n",
                      header.error.c_str());
         return 1;
     }
@@ -1385,12 +1440,13 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     }
     try { if (opts.rom_patch) opts.rom_patch(&rom); }
     catch (const std::exception& error) {
-        std::fprintf(stderr,"[gbarecomp:runtime] ROM data patch rejected: %s\n",error.what());
+        refuse_start(args.window, rom_unfit(args.rom), "ROM data patch rejected: %s\n",error.what());
         gbarecomp::overlay_loader_shutdown();
         runtime_shutdown();
         return 1;
     }
     bus.set_rom(rom.data(), rom.size());
+    bool cartridge_read = false, extension_read = false;
     if (header.save_type == gba::SaveType::SRAM) {
         std::size_t sram_bytes = args.save_size ? args.save_size : (32 * 1024);
         bus.save().configure_sram(sram_bytes);
@@ -1406,12 +1462,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             std::filesystem::exists(args.save_path, ec)) {
             std::vector<uint8_t> save_bytes;
             if (!read_file(args.save_path, &save_bytes, &err)) {
-                std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+                refuse_start(args.window, save_unreadable(args.save_path), "%s\n", err.c_str());
                 return 1;
             }
             if (save_bytes.size() > bus.save().sram_size()) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] save file too large: %s "
+                refuse_start(args.window, save_too_large(args.save_path),
+                             "save file too large: %s "
                              "(%zu bytes, SRAM is %zu bytes)\n",
                              args.save_path.c_str(), save_bytes.size(),
                              bus.save().sram_size());
@@ -1419,11 +1475,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
             if (!bus.save().load_sram_bytes(save_bytes.data(),
                                             save_bytes.size())) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] failed to load SRAM save %s\n",
+                refuse_start(args.window, save_unreadable(args.save_path),
+                             "failed to load SRAM save %s\n",
                              args.save_path.c_str());
                 return 1;
             }
+            cartridge_read = true;
             if (!args.quiet) {
                 std::printf("save_loaded path=\"%s\" size=%zu/%zu\n",
                             args.save_path.c_str(), save_bytes.size(),
@@ -1445,12 +1502,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             std::filesystem::exists(args.save_path, ec)) {
             std::vector<uint8_t> save_bytes;
             if (!read_file(args.save_path, &save_bytes, &err)) {
-                std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+                refuse_start(args.window, save_unreadable(args.save_path), "%s\n", err.c_str());
                 return 1;
             }
             if (save_bytes.size() > bus.save().eeprom_size()) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] save file too large: %s "
+                refuse_start(args.window, save_too_large(args.save_path),
+                             "save file too large: %s "
                              "(%zu bytes, EEPROM is %zu bytes)\n",
                              args.save_path.c_str(), save_bytes.size(),
                              bus.save().eeprom_size());
@@ -1458,11 +1515,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
             if (!bus.save().load_eeprom_bytes(save_bytes.data(),
                                               save_bytes.size())) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] failed to load EEPROM save "
+                refuse_start(args.window, save_unreadable(args.save_path),
+                             "failed to load EEPROM save "
                              "%s\n", args.save_path.c_str());
                 return 1;
             }
+            cartridge_read = true;
             if (!args.quiet) {
                 std::printf("save_loaded path=\"%s\" size=%zu/%zu\n",
                             args.save_path.c_str(), save_bytes.size(),
@@ -1491,12 +1549,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             std::filesystem::exists(args.save_path, ec)) {
             std::vector<uint8_t> save_bytes;
             if (!read_file(args.save_path, &save_bytes, &err)) {
-                std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+                refuse_start(args.window, save_unreadable(args.save_path), "%s\n", err.c_str());
                 return 1;
             }
             if (save_bytes.size() > bus.save().flash_size()) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] save file too large: %s "
+                refuse_start(args.window, save_too_large(args.save_path),
+                             "save file too large: %s "
                              "(%zu bytes, flash is %zu bytes)\n",
                              args.save_path.c_str(), save_bytes.size(),
                              bus.save().flash_size());
@@ -1504,11 +1562,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
             if (!bus.save().load_flash_bytes(save_bytes.data(),
                                              save_bytes.size())) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] failed to load flash save "
+                refuse_start(args.window, save_unreadable(args.save_path),
+                             "failed to load flash save "
                              "%s\n", args.save_path.c_str());
                 return 1;
             }
+            cartridge_read = true;
             if (!args.quiet) {
                 std::printf("save_loaded path=\"%s\" size=%zu/%zu\n",
                             args.save_path.c_str(), save_bytes.size(),
@@ -1524,12 +1583,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (std::filesystem::exists(ext_path, ext_ec)) {
             std::vector<uint8_t> ext_bytes;
             if (!read_file(ext_path, &ext_bytes, &err)) {
-                std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+                refuse_start(args.window, save_unreadable(ext_path), "%s\n", err.c_str());
                 return 1;
             }
             if (ext_bytes.size() > bus.save().extension_size()) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] save extension too large: %s "
+                refuse_start(args.window, save_too_large(ext_path),
+                             "save extension too large: %s "
                              "(%zu bytes, limit is %zu bytes)\n",
                              ext_path.c_str(), ext_bytes.size(),
                              bus.save().extension_size());
@@ -1537,37 +1596,34 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
             if (!bus.save().load_extension_bytes(ext_bytes.data(),
                                                  ext_bytes.size())) {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] failed to load save "
+                refuse_start(args.window, save_unreadable(ext_path),
+                             "failed to load save "
                              "extension %s\n", ext_path.c_str());
                 return 1;
             }
+            extension_read = true;
             if (!args.quiet) {
                 std::printf("save_extension_loaded path=\"%s\" size=%zu\n",
                             ext_path.c_str(), ext_bytes.size());
             }
         }
     }
+    // Playing without it would replace it by a new one once it is back.
+    for (const std::string& path : {args.save_path, gba::save_extension_path(args.save_path)}) {
+        if (args.save_path.empty() || !gba::out_of_reach(path)) continue;
+        refuse_start(args.window, "Your save is on a drive or in a folder that is not there:\n\n" + named(path) +
+                                      "\n\nConnect the drive or put the folder back, then start the game again.",
+                     "the save %s is on a drive or in a folder that is not there\n", path.c_str());
+        return 1;
+    }
     bus.io().set_ppu(&ppu);
     bus.io().set_bus(&bus);
 
     // A save file is only ever replaced whole (file_replace.h): a crash or
     // failed write keeps the previous save. We flush periodically during
-    // play (see the loop), not just once on exit. On failure the save stays
-    // dirty, so the next flush tries again.
-    auto write_save = [&](const std::string& path, const uint8_t* data,
-                          std::size_t size, const char* what) -> bool {
-        if (!gba::replace_file(path, data, size, &err)) {
-            std::fprintf(stderr, "[gbarecomp:runtime] %s: %s\n", what,
-                         err.c_str());
-            return false;
-        }
-        if (!args.quiet) {
-            std::printf("%s_flushed path=\"%s\" size=%zu\n", what,
-                        path.c_str(), size);
-        }
-        return true;
-    };
+    // play (see the loop), not just once on exit. The writing is done beside
+    // the game (file_writer.h), one version of the save at a time. After a
+    // failure the save stays unsaved, so the next flush tries again.
     const auto save_image = [&]() -> SaveImage {
         const gba::GbaSave& sv = bus.save();
         return {sv.sram_enabled() ? sv.sram_bytes()
@@ -1575,43 +1631,118 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 {sv.extension_data(), sv.extension_data() + sv.extension_size()}};
     };
     SaveKeeper save_keeper(save_image(), opts.merge_saves);
-    auto flush_save = [&](bool regular = false) -> bool {
-        if (args.save_path.empty()) return true;
+    struct {
+        std::optional<SaveKeeper::Step> step;   // on its way to the disk
+        gba::FileWriteRef cartridge, extension; // null: that file is not part of it
+        bool cartridge_again = false, extension_again = false;
+        bool held_back = false;                 // a file was left out, see keep_found
+    } saving;
+    // Not read at the start, and not written since: one found there later, on
+    // a drive that was connected meanwhile, is a save this game knows nothing of.
+    struct SaveFile { std::string path; bool absent; };
+    SaveFile cartridge_file{args.save_path, !cartridge_read},
+             extension_file{gba::save_extension_path(args.save_path), !extension_read};
+    // Keeps a copy of it before it is replaced. False when that fails.
+    const auto keep_found = [&](SaveFile& file) {
+        std::error_code ec;
+        if (!file.absent || !std::filesystem::exists(file.path, ec)) return true;
+        std::string kept = file.path + ".found.bak", error;
+        for (unsigned n = 1; std::filesystem::exists(kept, ec) && !ec; ++n)
+            kept = file.path + ".found-" + std::to_string(n) + ".bak";
+        std::vector<uint8_t> bytes;
+        if (ec || !read_file(file.path, &bytes, &error) ||
+            !gba::replace_file(kept, bytes.data(), bytes.size(), &error)) {
+            std::fprintf(stderr, "[gbarecomp:runtime] save: %s was not there at the start and cannot be copied, so it is not replaced: %s\n",
+                         file.path.c_str(), ec ? ec.message().c_str() : error.c_str());
+            return false;
+        }
+        std::fprintf(stderr, "[gbarecomp:runtime] save: %s was not there at the start; it is kept as %s\n",
+                     file.path.c_str(), kept.c_str());
+        file.absent = false;
+        return true;
+    };
+    const auto unsaved = [&] {
+        return bus.save().dirty() || bus.save().extension_dirty() ||
+               saving.cartridge_again || saving.extension_again;
+    };
+    // Takes note of what has reached the disk. False while it is on its way.
+    const auto save_arrived = [&](bool wait) -> bool {
+        if (!saving.step) return true;
+        if (wait) gba::wait_for_files();
+        for (const auto& file : {saving.cartridge, saving.extension})
+            if (file && !file->done) return false;
+        const auto arrived = [&](const gba::FileWriteRef& file, const char* what) {
+            if (!file->ok) {
+                std::fprintf(stderr, "[gbarecomp:runtime] %s: %s\n", what, file->error.c_str());
+            } else if (!args.quiet) {
+                std::printf("%s_flushed path=\"%s\" size=%zu\n", what,
+                            file->path.string().c_str(), file->bytes.size());
+            }
+            return file->ok;
+        };
         bool all_ok = true;
+        if (saving.cartridge) {
+            if (arrived(saving.cartridge, "save")) save_keeper.cartridge_done(*saving.step), cartridge_file.absent = false;
+            else { saving.cartridge_again = true; all_ok = false; }
+        }
+        if (saving.extension) {
+            if (arrived(saving.extension, "save_extension")) save_keeper.extension_done(*saving.step), extension_file.absent = false;
+            else { saving.extension_again = true; all_ok = false; }
+        }
+        saving.step.reset();
+        saving.cartridge = saving.extension = nullptr;
+        // Shown in game until a later flush stores everything.
+        g_save_write_failing.store(!all_ok || saving.held_back);
+        return true;
+    };
+    // Playing, Paused: from the loop, about once a second; does not wait for
+    // the disk. While the game stands still its save memory does too, which
+    // does not mean that a save is complete (SaveKeeper::next).
+    // Whole: returns once everything saved is in the files, or false.
+    enum class Flush { Playing, Paused, Whole };
+    auto flush_save = [&](Flush how = Flush::Whole) -> bool {
+        if (args.save_path.empty()) return true;
+        if (!save_arrived(how == Flush::Whole)) return true;
         const bool has_save =
             bus.save().sram_enabled() || bus.save().eeprom_enabled() ||
             bus.save().flash_enabled();
-        const bool cartridge = has_save && bus.save().dirty();
-        const bool extension = bus.save().extension_dirty();
-        if (cartridge || extension) {
-            const SaveKeeper::Step step = save_keeper.next(save_image(), regular);
-            if (cartridge) {
-                if (!save_keeper.cartridge_changed(step) ||
-                    write_save(args.save_path, step.disk.cartridge.data(),
-                               step.disk.cartridge.size(), "save")) {
-                    save_keeper.cartridge_done(step);
-                    if (!step.waiting) bus.save().clear_dirty();
-                } else {
-                    all_ok = false;
-                }
-            }
-            // The battery extension goes to its own companion file.
-            if (extension) {
-                if (!save_keeper.extension_changed(step) ||
-                    write_save(gba::save_extension_path(args.save_path),
-                               step.disk.extension.data(),
-                               step.disk.extension.size(), "save_extension")) {
-                    save_keeper.extension_done(step);
-                    if (!step.waiting) bus.save().clear_extension_dirty();
-                } else {
-                    all_ok = false;
-                }
-            }
+        const bool extension = bus.save().extension_dirty() || saving.extension_again;
+        // Files 4..9 never lie there alone: whoever looks for a save, as The
+        // Lost Age and the launcher do, looks for the .sav.
+        std::error_code ec;
+        const bool alone = (extension || extension_read) && has_save && !std::filesystem::exists(args.save_path, ec) && !ec;
+        const bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again || alone);
+        if (!cartridge && !extension) return true;
+        // One that cannot be copied stays unsaved and does not hold up the other.
+        const bool write_cartridge = cartridge && keep_found(cartridge_file),
+                   write_extension = extension && keep_found(extension_file);
+        saving.held_back = write_cartridge != cartridge || write_extension != extension;
+        if (saving.held_back) g_save_write_failing.store(true);
+        if (!write_cartridge && !write_extension) return false;
+        SaveKeeper::Step step = save_keeper.next(save_image(), how == Flush::Playing);
+        // What the game writes from here on belongs to the next step.
+        if (write_cartridge) {
+            bus.save().clear_dirty();
+            saving.cartridge_again = step.waiting;
+            if (alone || save_keeper.cartridge_changed(step))
+                saving.cartridge = gba::write_file_later(args.save_path, step.disk.cartridge);
+            else
+                save_keeper.cartridge_done(step);
         }
-        // Shown in game until a later flush stores everything (the dirty
-        // parts are retried; see the loop).
-        g_save_write_failing.store(!all_ok);
-        return all_ok;
+        // The battery extension goes to its own companion file.
+        if (write_extension) {
+            bus.save().clear_extension_dirty();
+            saving.extension_again = step.waiting;
+            if (save_keeper.extension_changed(step))
+                saving.extension = gba::write_file_later(
+                    gba::save_extension_path(args.save_path), step.disk.extension);
+            else
+                save_keeper.extension_done(step);
+        }
+        saving.step = std::move(step);
+        if (how != Flush::Whole) return true;
+        save_arrived(true);
+        return !g_save_write_failing.load();
     };
 
     g_update_save = [&](bool extension, const auto& expected, const auto& replacement,
@@ -2157,6 +2288,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             e = "the last save could not be written to its file yet";
             return false;
         }
+        gba::wait_for_files();  // the savestate may be on its way too
         if (!debug::load_state(path.c_str(), make_snapshot_ctx(), &e)) {
             return false;
         }
@@ -2164,6 +2296,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             save_keeper.state_loaded(save_image());
             bus.save().clear_dirty();
             bus.save().clear_extension_dirty();
+            saving.cartridge_again = saving.extension_again = false;
         }
         sync_frame_counter();  // realign vblank_count with restored PPU
         // Re-origin the fingerprint cycle clock + ring at the load point so the
@@ -3047,6 +3180,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                       args.screen.empty() ? nullptr : args.screen.c_str(),
                       args.linear_filter, resize_view_enabled,
                       bus.audio().stereo_audio_requested())) {
+            refuse_start(true, "The game's window could not be opened.\n\nClose other programs or restart "
+                               "this device, then start the game again.", "no window\n");
             gbarecomp::overlay_loader_shutdown();
             runtime_shutdown();
             return 1;
@@ -3127,6 +3262,25 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         win.set_savestate_times(times);
     };
     if (args.window) publish_savestates();
+    // Slots on their way to the disk (file_writer.h), oldest first.
+    std::deque<std::pair<int, gba::FileWriteRef>> savestates_on_the_way;
+    auto savestates_arrived = [&] {
+        for (; !savestates_on_the_way.empty() && savestates_on_the_way.front().second->done;
+             savestates_on_the_way.pop_front()) {
+            const auto& [slot, file] = savestates_on_the_way.front();
+            win.savestate_finished(slot, false, file->ok);
+            if (file->ok) {
+                publish_savestates();
+                std::printf("savestate_saved slot=%d path=\"%s\"\n",
+                            slot, file->path.string().c_str());
+                std::fflush(stdout);
+            } else {
+                std::fprintf(stderr,
+                             "[gbarecomp:runtime] savestate save (slot %d) "
+                             "failed: snapshot: %s\n", slot, file->error.c_str());
+            }
+        }
+    };
 
     uint64_t last_presented_frame = ppu.frame_count();
 
@@ -3461,22 +3615,10 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 if (interpolation_pacer) interpolation_pacer->reset();
             }
         }
-        if (ev.save_slot) {
-            std::string path = slot_path(ev.save_slot);
-            std::string e;
-            const bool ok = do_savestate_save(path, e);
-            win.savestate_finished(ev.save_slot, false, ok);
-            if (ok) {
-                publish_savestates();
-                std::printf("savestate_saved slot=%d path=\"%s\"\n",
-                            ev.save_slot, path.c_str());
-                std::fflush(stdout);
-            } else {
-                std::fprintf(stderr,
-                             "[gbarecomp:runtime] savestate save (slot %d) "
-                             "failed: %s\n", ev.save_slot, e.c_str());
-            }
-        }
+        if (ev.save_slot)
+            savestates_on_the_way.emplace_back(ev.save_slot,
+                gba::write_file_later(slot_path(ev.save_slot), debug::capture_state(make_snapshot_ctx())));
+        savestates_arrived();
         if (ev.load_slot) pending_load_slot = ev.load_slot;
         // Publish one bounded snapshot for the optional overlay. This reads
         // cached runtime/config state at the emulation boundary, never from
@@ -3999,6 +4141,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     // Battery-save auto-flush debounce (see the loop body). ~1 s at 59.7 Hz.
     constexpr uint64_t kSaveFlushIntervalFrames = 60;
     uint64_t save_last_flush_frame = ppu.frame_count();
+    auto paused_save_time = std::chrono::steady_clock::now();
     if (cycle_input_replay && taken != replay_start_dispatch) {
         std::fprintf(stderr, "[gbarecomp:runtime] report replay checkpoint does not match input history\n");
         gbarecomp::overlay_loader_shutdown();
@@ -4016,6 +4159,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                g_requested_exit_code.load() < 0) {
             const auto pause_loop_start = std::chrono::steady_clock::now();
             pump_host_input();
+            // A save made just before the pause, or one that failed.
+            save_arrived(false);
+            if (unsaved() && pause_loop_start - paused_save_time >= std::chrono::seconds(1)) {
+                flush_save(Flush::Paused);
+                paused_save_time = pause_loop_start;
+            }
             load_pending_savestate();
             sync_resize_driven_view();
             if (view_redraw_pending) {
@@ -4198,10 +4347,11 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         // flush_save() writes atomically and clears the dirty flag. This runs
         // on the game/step thread in both windowed and headless loops. The
         // separate TCP debug path keeps its exit-only flush.
-        if (bus.save().dirty() || bus.save().extension_dirty()) {
+        save_arrived(false);
+        if (unsaved()) {
             uint64_t fc_now = ppu.frame_count();
             if (fc_now - save_last_flush_frame >= kSaveFlushIntervalFrames) {
-                flush_save(true);
+                flush_save(Flush::Playing);
                 save_last_flush_frame = fc_now;
             }
         }
@@ -4254,6 +4404,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         }
     }
     if (args.window) win.close();
+    gba::wait_for_files();
+    savestates_arrived();
 
     if (turbo_presented_frames || turbo_skipped_frames) {
         std::fprintf(stderr,

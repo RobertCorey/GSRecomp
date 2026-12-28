@@ -122,6 +122,27 @@ add_executable(gsr_collection_storage_test tests/cpp/collection_storage_test.cpp
 target_include_directories(gsr_collection_storage_test PRIVATE "${CMAKE_SOURCE_DIR}/../engine/src/gba")
 add_test(NAME collection_storage COMMAND gsr_collection_storage_test)
 
+# Replacing a file while others write or hold it, and with the program killed halfway.
+add_executable(gsr_file_replace_test tests/cpp/file_replace_test.cpp
+    "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_replace.cpp")
+target_include_directories(gsr_file_replace_test PRIVATE "${CMAKE_SOURCE_DIR}/../engine/src/gba")
+if(NOT WIN32)
+    find_package(Threads REQUIRED)
+    target_link_libraries(gsr_file_replace_test PRIVATE Threads::Threads)
+endif()
+add_test(NAME file_replace COMMAND gsr_file_replace_test)
+
+# Writing files beside the game: order, newest settings, everything there at the end.
+add_executable(gsr_file_writer_test tests/cpp/file_writer_test.cpp
+    "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_replace.cpp"
+    "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_writer.cpp")
+target_include_directories(gsr_file_writer_test PRIVATE
+    "${CMAKE_SOURCE_DIR}/../engine/src/gba" "${CMAKE_SOURCE_DIR}/../engine/src/armv4t")
+if(NOT WIN32)
+    target_link_libraries(gsr_file_writer_test PRIVATE Threads::Threads)
+endif()
+add_test(NAME file_writer COMMAND gsr_file_writer_test)
+
 # The launcher's settings files, also when they cannot be written.
 add_executable(gsr_settings_file_test tests/cpp/settings_file_test.cpp
     "${CMAKE_SOURCE_DIR}/../engine/src/gba/file_replace.cpp")
@@ -1193,7 +1214,8 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
             "${GBARECOMP_ROOT}/src/gba/sha1.cpp"
             "${GBARECOMP_ROOT}/src/runtime/crash_handler.cpp"
             "${GBARECOMP_ROOT}/src/runtime/game_options.cpp"
-            "${GBARECOMP_ROOT}/src/gba/file_replace.cpp")
+            "${GBARECOMP_ROOT}/src/gba/file_replace.cpp"
+            "${GBARECOMP_ROOT}/src/gba/file_writer.cpp")
         if(WIN32)
             add_executable(GoldenSunCollection WIN32 ${GSR_COLLECTION_SOURCES})
             target_compile_definitions(GoldenSunCollection PRIVATE
@@ -1220,7 +1242,8 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
         endif()
         target_include_directories(GoldenSunCollection PRIVATE
             "${GBARECOMP_ROOT}/src/runtime"
-            "${GBARECOMP_ROOT}/src/gba")
+            "${GBARECOMP_ROOT}/src/gba"
+            "${GBARECOMP_ROOT}/src/armv4t")
         if(WIN32)
             option(GSR_RELEASE_LAUNCHER "Build the player launcher" OFF)
             if(NOT GSR_RELEASE_LAUNCHER)

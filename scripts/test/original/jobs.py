@@ -12,6 +12,8 @@ same job is the same play every time.
   story     The Broken Seal's recorded playthrough (--checkpoints), a stretch from each checkpoint
   recorded  a playthrough of The Lost Age from New Game on, in parts: first the sound for a few seconds, then every frame"""
 import array
+import cmath
+import math
 import operator
 import os
 import random
@@ -27,7 +29,7 @@ OWN = {"tla": {312}, "tbs": {190}}                         # the battle arenas: 
 GROUPS = {"tbs": range(1, 378), "tla": range(1, 660)}      # of enemies
 FRAMES = {"rooms": 2000, "people": 400, "events": 2400, "menus": 2500, "battles": 1500, "saves": 0, "sound": 300, "ship": 2500, "story": 2000, "recorded": 0}
 # A few of each, for a run of a few minutes: towns with shops, a cave, a ship, small and large groups, a boss.
-SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189), ("saves", 6), ("sound", 2), ("sound", 1040)],
+SHORT = {"tbs": [("rooms", 5), ("rooms", 32), ("people", 6), ("menus", 6), ("battles", 40), ("battles", 189), ("saves", 6), ("sound", 2), ("sound", 81), ("sound", 1040)],
          "tla": [("rooms", 14), ("rooms", 102), ("people", 46), ("menus", 44), ("battles", 69), ("battles", 400), ("saves", 44), ("ship", 9), ("sound", 2), ("sound", 1069)]}
 
 
@@ -197,8 +199,26 @@ def ship(pair, place, rng, frames):
                                                      (.07, tap(rng, ["A"], 10, 40)), (.03, tap(rng, ["B"], 10, 40))], frames))
 
 
+CLOCK = slice(PLAY_TIME - 0x02000000, PLAY_TIME - 0x02000000 + 4)     # in a part
+
+
+def save_parts(path, size):
+    """{number: what it holds} of the newest copy of each part of a save file. The Broken Seal keeps a file in two parts of one
+    sector, The Lost Age in one of three."""
+    out = {}
+    with open(path, "rb") as f:
+        b = f.read()
+    for at in range(0, len(b), 4096):
+        count = struct.unpack_from("<H", b, at + 10)[0] if b[at:at + 7] == b"CAMELOT" else 0
+        if count > out.get(b[at + 7], (0,))[0] and b[at + 7] < 16:
+            out[b[at + 7]] = count, b[at + 16:at + size]
+    return {part: held for part, (_, held) in out.items()}
+
+
 def saves(pair, room, rng, frames):
-    """The save files must hold the same, and each game must continue from the other's."""
+    """The save files must hold the same, and each game must continue from the other's. The first is made at the same moment in
+    both and must be the same to the last byte, where the people stand included. The recompiled game's longer list of files makes
+    the next ones a few frames later."""
     g, o, tbs = pair.g, pair.o, pair.which == "tbs"
     pair.new_game(skip_opening=True)
     joined, members = party(g, rng)
@@ -220,8 +240,6 @@ def saves(pair, room, rng, frames):
         at = file
         used[file] = coins
         pair.frames += 1000
-    want = bytearray(g.read(KEPT[0], KEPT[1] - KEPT[0]))
-    want[g.COINS - KEPT[0]:g.COINS - KEPT[0] + 4] = used[min(used)]     # resume() takes the first file
     files = []
     for x in (g, o):
         x.close()
@@ -235,16 +253,36 @@ def saves(pair, room, rng, frames):
         return
     if not all(files):
         raise RuntimeError("only one of them has saved")
-    for program in (type(g), Original if tbs else OriginalLostAge):
-        for x in (g, o):
+    here, there = (save_parts(x.save_path, 4096 if tbs else 3 * 4096) for x in (g, o))
+    first = min(there)
+    if here.get(first, b"")[CLOCK] == there[first][CLOCK]:  # else it was written over by a later one, or a slow frame came before
+        for part in (first, first + 3) if tbs else (first,):
+            a, b = here[part], there[part]
+            d = [(i, i, *struct.unpack_from("<I", a, i), *struct.unpack_from("<I", b, i)) for i in range(0, len(b), 4) if a[i:i + 4] != b[i:i + 4]]
+            if d:
+                pair.found.append((pair.frames, f"{room}, part {part} of the first save", d))
+    # The yardstick is the original with its own file. What a place counts by itself goes on while a game continues: the words that
+    # move in the original. What moves in the recompiled game alone is a difference.
+    size, read = KEPT[1] - KEPT[0], {}
+    for program in (Original if tbs else OriginalLostAge, type(g)):
+        for x in (o, g):
             with program(save=x.save_path) as again:
                 if not again.resume():
                     raise RuntimeError(f"{program.__name__} does not continue from the file of {type(x).__name__}")
-                have = again.read(KEPT[0], KEPT[1] - KEPT[0])
-            d = [(KEPT[0] + i, KEPT[0] + i, *struct.unpack("<I", have[i:i + 4]), *struct.unpack("<I", want[i:i + 4]))
-                 for i in range(0, len(want), 4) if have[i:i + 4] != want[i:i + 4] and KEPT[0] + i != PLAY_TIME]
-            if d:
-                pair.found.append((pair.frames, f"{room}, {program.__name__} from the file of {type(x).__name__}", d))
+                have = again.read(KEPT[0], size)
+                again.run(10)
+                later = again.read(KEPT[0], size)
+            read[program, x] = have, {i for i in range(0, size, 4) if have[i:i + 4] != later[i:i + 4]} | {PLAY_TIME - KEPT[0]}
+    want = next(iter(read.values()))[0]
+    counts = set().union(*(moving for (program, _), (_, moving) in read.items() if program is not type(g)))
+    coins = want[g.COINS - KEPT[0]:g.COINS - KEPT[0] + 4]
+    if coins not in used.values() and not pair.broken:
+        raise RuntimeError("the original's file has none of the coins that were saved")
+    for (program, x), (have, _) in read.items():
+        d = [(KEPT[0] + i, KEPT[0] + i, *struct.unpack("<I", have[i:i + 4]), *struct.unpack("<I", want[i:i + 4]))
+             for i in range(0, size, 4) if have[i:i + 4] != want[i:i + 4] and i not in counts]
+        if d:
+            pair.found.append((pair.frames, f"{room}, {program.__name__} from the file of {type(x).__name__}", d))
 
 
 def alike(a, b, most=48):
@@ -264,19 +302,42 @@ def alike(a, b, most=48):
     return best, (vx / max(1.0, vy)) ** .5
 
 
+def pitches(v):
+    """How much of the sound lies in each third of an octave, from 32 Hz on, whatever its loudness and its waves' beginnings."""
+    def spectrum(x):
+        if len(x) == 1:
+            return x
+        a, b = spectrum(x[::2]), spectrum(x[1::2])
+        b = [cmath.exp(-2j * math.pi * k / len(x)) * z for k, z in enumerate(b)]
+        return [p + q for p, q in zip(a, b)] + [p - q for p, q in zip(a, b)]
+    n, middle, bands = len(v), sum(v) / len(v), [0] * 30
+    for k, z in enumerate(spectrum([(x - middle) * (.5 - .5 * math.cos(2 * math.pi * i / n)) for i, x in enumerate(v)])[4:n // 2], 4):
+        bands[int(3 * math.log2(k / 4))] += abs(z) ** 2
+    return [(x / max(1, sum(bands))) ** .5 for x in bands]
+
+
+def same_pitches(a, b):
+    """1 for the same share in every band. Measured: .93 and more for the same moment, .54 to .93 for another one of the same music."""
+    return sum(map(operator.mul, pitches(a), pitches(b)))
+
+
 def sound(pair, what, rng, frames):
-    """What the player hears: as many samples as the original gives, and the same sound."""
-    g = pair.g
+    """What the player hears: as many samples as the original gives, and the same sound. Both go there by themselves: a note
+    that sounds already is not among what the original takes over from the recompiled game."""
+    g, o = pair.g, pair.o
     pair.new_game(skip_opening=True)
     fight = what >= 1000
     if fight:
         joined, members = party(g, rng)
         g.poke(joined + members)
         g.run(5)
-    g.warp(*((game.BATTLE, what - 1000) if fight else (what, 1)))
-    if fight and not g.until(g.battle, 400):
+    if not pair.together():
         return
-    g.run(300)
+    for x in (g, o):
+        x.warp(*((game.BATTLE, what - 1000) if fight else (what, 1)))
+        if fight and not x.until(x.battle, 400):
+            return
+        x.run(300)
     if pair.together():
         listen(pair, what, [""] * 60 + (fighting(rng, frames) if fight else [""] * frames))
 
@@ -299,12 +360,37 @@ def listen(pair, what, keys):
         return
     if abs(len(a) - len(b)) > 8:
         pair.found.append((pair.frames, f"{what}, samples of sound", [(1, 1, len(a), len(b))]))
-    # Mostly .99 and more. A beep of the square channels makes it less: the wave starts at another point of its period.
-    for at in range(0, min(len(a), len(b)) - 8192, 32768):
-        like, loud = alike(a[at:at + 8192], b[at:at + 8192])
-        if like < .6 or not .85 < loud < 1.18:
-            pair.found.append((pair.frames, f"{what}, sound {at / 65536:.1f} s in, thousandths alike and loud",
-                               [(1, 1, round(1000 * like), 1000), (2, 2, round(1000 * loud), 1000)]))
+    if pair.broken:                                         # --broken: each of these must be noticed
+        missed = [name for name, change in FAULTS.items() if not unlike(change(a), b)]
+        if missed:
+            raise RuntimeError("did not notice a sound that is " + ", ".join(missed))
+        a = FAULTS["louder"](a)
+    for at, like, loud in unlike(a, b):
+        pair.found.append((pair.frames, f"{what}, sound {at / 65536:.1f} s in, thousandths alike and loud",
+                           [(1, 1, round(1000 * like), 1000), (2, 2, round(1000 * loud), 1000)]))
+
+
+def unlike(a, b):
+    """[(sample, how alike, how loud)] where a does not sound like b, looked at twice a second.
+    The waves are mostly .99 alike and more. A beep of the square channels makes it less: the wave starts at another point of its
+    period. So does noise, one long pattern that the recompiled game has upside down and 14 steps on. Neither can be heard, and the
+    pitches tell. They are coarse, so the waves must be alike at some moment at least: they never are in a sound a semitone too high.
+    The loudness counts always."""
+    rows = [(at, *alike(a[at:at + 8192], b[at:at + 8192])) for at in range(0, min(len(a), len(b)) - 8192, 32768)]
+    waves = any(like >= .6 for _, like, _ in rows)
+    return [(at, like, loud) for at, like, loud in rows if not .85 < loud < 1.18
+            or like < .6 and not (waves and same_pitches(a[at:at + 8192], b[at:at + 8192]) > .9)]
+
+
+def faster(v, by):
+    return array.array("h", (v[int(i * by) % len(v)] for i in range(len(v))))
+
+
+FAULTS = {"louder": lambda v: array.array("h", (max(-32768, min(32767, int(x * 1.3))) for x in v)),
+          "quieter": lambda v: array.array("h", (int(x * .75) for x in v)),
+          "silent": lambda v: array.array("h", bytes(2 * len(v))),
+          "a semitone too high": lambda v: faster(v, 2 ** (1 / 12)),
+          "at half speed": lambda v: faster(v, .5)}
 
 
 def story(pair, name, rng, frames):

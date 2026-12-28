@@ -44,6 +44,7 @@
 // gba::g_hide_bg0..g_hide_bg3: live BG-layer visibility toggle.
 #include "../gba/gba_ppu.h"
 #include "../gba/file_replace.h"
+#include "../gba/file_writer.h"
 
 #if defined(GBARECOMP_HAVE_SDL2)
 
@@ -693,6 +694,16 @@ int aspect_choice_count(const Backend* b) {
     return b->aspect_view_available ? kViewAspectCount : 2;
 }
 
+// Largest window scale that still fits the display the window is on.
+int largest_scale(const Backend* b) {
+    SDL_Rect usable{};
+    const int display = SDL_GetWindowDisplayIndex(b->window);
+    if (display < 0 || b->base_w <= 0 || b->base_h <= 0 ||
+        SDL_GetDisplayUsableBounds(display, &usable) != 0) return 8;
+    return std::clamp(std::min(usable.w / shown_width(b, b->base_w, b->base_h),
+                               usable.h / b->base_h), 1, 8);
+}
+
 // Resize and re-centre the window to the current shown width at the current
 // scale. Fullscreen and resize-driven views own their geometry.
 void apply_aspect_window_size(Backend* b) {
@@ -852,6 +863,9 @@ HotkeyBind parse_hotkey(const char* value) {
         else break;
     }
     SDL_Keycode k = SDL_GetKeyFromName(v.c_str());
+    if (k == SDLK_UNKNOWN && v.rfind("Key ", 0) == 0)   // one without a name (keycode_name)
+        if (const SDL_Scancode sc = scancode_from_name(v.c_str()); sc != SDL_SCANCODE_UNKNOWN)
+            k = SDL_SCANCODE_TO_KEYCODE(sc);
     if (k == SDLK_UNKNOWN) return hb;   // unparseable = unbound
     hb.key = k;
     hb.mods = mods;
@@ -942,6 +956,7 @@ void fire_hotkey(int h, Backend* b, HostWindow::Events& ev) {
 // calls fn(key, value) for each assignment inside `section`.
 template <typename Fn>
 void ini_scan_section(const char* path, const char* section, Fn fn) {
+    gba::wait_for_files();
     std::FILE* f = std::fopen(path, "r");
     if (!f) return;
     char line[512];
@@ -1095,6 +1110,10 @@ HostWindow::~HostWindow() {
 }
 
 bool HostWindow::is_available() { return true; }
+void HostWindow::tell_player(const char* title, const char* text) {
+    if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, nullptr) != 0)
+        std::fprintf(stderr, "host_window: no message box: %s\n", SDL_GetError());
+}
 
 // The Nvidia Shield's remote services (virtual-search, IPControl_UPnP_
 // RemoteService, shield-ask-remote) list themselves as game controllers ahead
@@ -2404,11 +2423,8 @@ void HostWindow::load_input_config(const char* dir) {
         // Seed missing shared files from this game's existing bindings. Once
         // present, they take precedence on subsequent launches of either game.
         const auto missing = [](const std::string& path) {
-            if (std::FILE* file = std::fopen(path.c_str(), "rb")) {
-                std::fclose(file);
-                return false;
-            }
-            return true;
+            std::error_code ec;             // there but not readable is not missing
+            return !std::filesystem::exists(path, ec) && !ec && !gba::out_of_reach(path);
         };
         if (missing(b->controls_dir + "/keybinds.ini") &&
             !write_keybinds_ini(b->controls_dir, b->bind_sc, b->pad_bind, b->pad_bind_alt))
@@ -2545,6 +2561,8 @@ void HostWindow::load_input_config(const char* dir) {
         b->cfg.fullscreen = b->fullscreen;
     }
     // Restore size before fullscreen; fullscreen owns the desktop geometry.
+    // A size chosen on a larger screen is cut to what this one can show.
+    b->cfg.scale = std::min(b->cfg.scale, std::max(b->scale, largest_scale(b)));
     adjust_scale(b->cfg.scale - b->scale);
     set_fullscreen(b->cfg.fullscreen);
     set_fps_readout(b->cfg.show_fps);
@@ -3032,6 +3050,13 @@ const char* scancode_name(int scancode) {
     return number;
 }
 
+const char* keycode_name(int keycode) {
+    const char* n = SDL_GetKeyName(static_cast<SDL_Keycode>(keycode));
+    if (n && *n) return n;
+    // A key without a name has its scancode's number as its code.
+    return (keycode & SDLK_SCANCODE_MASK) ? scancode_name(keycode & ~SDLK_SCANCODE_MASK) : "None";
+}
+
 namespace {
 
 // Write keybinds.ini ([player1] keyboard, [player1_pad] controller) in the
@@ -3067,14 +3092,26 @@ bool write_keybinds_ini(const std::string& dir, const SDL_Scancode* bind_sc,
             text += '\n';
         }
     }
-    return gba::replace_file(path, text.data(), text.size(), nullptr);
+    gba::write_settings_later(path, text);
+    return true;
 }
 
-// config.ini as lines (no line endings); empty when the file is absent.
-std::vector<std::string> read_ini_lines(const std::string& path) {
-    std::vector<std::string> lines;
+// config.ini as lines (no line endings); none when the file is absent.
+// False when it is there but cannot be read: writing it anew would lose it.
+bool read_ini_lines(const std::string& path, std::vector<std::string>& lines) {
+    if (const auto waiting = gba::waiting_text(path)) {
+        for (std::size_t at = 0; at < waiting->size();) {
+            const std::size_t end = std::min(waiting->find('\n', at), waiting->size());
+            lines.push_back(waiting->substr(at, end - at));
+            at = end + 1;
+        }
+        return true;
+    }
     std::FILE* in = std::fopen(path.c_str(), "rb");
-    if (!in) return lines;
+    if (!in) {
+        std::error_code ec;
+        return !std::filesystem::exists(path, ec) && !ec && !gba::out_of_reach(path);
+    }
     std::string cur;
     int c;
     while ((c = std::fgetc(in)) != EOF) {
@@ -3082,8 +3119,9 @@ std::vector<std::string> read_ini_lines(const std::string& path) {
         else if (c != '\r') cur.push_back(static_cast<char>(c));
     }
     if (!cur.empty()) lines.push_back(cur);
+    const bool whole = std::ferror(in) == 0;
     std::fclose(in);
-    return lines;
+    return whole;
 }
 
 bool write_ini_lines(const std::string& path,
@@ -3093,7 +3131,8 @@ bool write_ini_lines(const std::string& path,
         text += line;
         text += '\n';
     }
-    return gba::replace_file(path, text.data(), text.size(), nullptr);
+    gba::write_settings_later(path, text);
+    return true;
 }
 
 // Replace the keys of one named INI section in place, appending any of
@@ -3164,8 +3203,7 @@ bool write_hotkeys_ini(const std::string& dir, const HotkeyBind* hotkeys) {
         if (hb.mods & KMOD_CTRL)  pre += "Ctrl+";
         if (hb.mods & KMOD_ALT)   pre += "Alt+";
         if (hb.mods & KMOD_SHIFT) pre += "Shift+";
-        const char* kn = SDL_GetKeyName(hb.key);
-        return pre + ((kn && *kn) ? kn : "None");
+        return pre + keycode_name(static_cast<int>(hb.key));
     };
     auto render_pad = [](const HotkeyBind& hb) -> std::string {
         if (hb.pad_button < 0) return "None";
@@ -3179,7 +3217,8 @@ bool write_hotkeys_ini(const std::string& dir, const HotkeyBind* hotkeys) {
     };
 
     // Read the existing file (if any) into lines.
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
 
     std::vector<std::string> key_values(hotkey_count());
     std::vector<std::string> pad_values(hotkey_count());
@@ -3211,7 +3250,8 @@ void read_menu_layout_ini(const std::string& path, ConfigUiState& state) {
 
 bool write_menu_layout_ini(const std::string& dir, const ConfigUiState& state) {
     const std::string path = dir + "/config.ini";
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
     static const char* const names[] = {"Width", "Height", "X", "Y"};
     const std::string values[] = {
         std::to_string(state.menu_width), std::to_string(state.menu_height),
@@ -3231,7 +3271,8 @@ void save_menu_layout(Backend* b) {
 // Update only [Video], preserving launcher settings and unknown sections.
 bool write_video_ini(const Backend* b) {
     const std::string path = b->config_dir + "/config.ini";
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
     std::vector<const char*> names = {
         "WindowScale", "Fullscreen", "VSync", "LinearFilter",
         "IntegerScale", "ScreenFilter", "ShowFPS", "TouchButtons", "ControllerAsked",
@@ -3318,7 +3359,8 @@ void controller_connected(Backend* b) {
 bool write_speed_ini(const std::string& dir, float multiplier,
                      bool mute_during_turbo, bool uncapped) {
     const std::string path = dir + "/config.ini";
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
 
     const char* const names[] = {
         "TurboMultiplier", "MuteDuringTurbo", "Uncapped"
@@ -3342,7 +3384,8 @@ bool write_enhancements_ini(const std::string& dir, bool enhanced_timing,
                             int temporal_blend_index,
                             int view_mode) {
     const std::string path = dir + "/config.ini";
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
 
     const char* const names[] = {
         "EnhancedTiming", "CpuOverclock", "TemporalBlend", "ViewMode", "Widescreen"
@@ -3384,7 +3427,8 @@ bool write_picture_ini(const std::string& dir, int screen_kind,
         kViewAspectKeys[std::clamp(aspect, 0, kViewAspectCount - 1)],
         vision_name ? vision_name : "normal"
     };
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
     rewrite_ini_section(lines, "Enhancements", names, values, int(std::size(names)));
     return write_ini_lines(path, lines);
 }
@@ -3393,7 +3437,8 @@ bool write_picture_ini(const std::string& dir, int screen_kind,
 bool write_cheats_ini(const std::string& dir, bool infinite_hp,
                       bool infinite_pp, int player_speed_multiplier) {
     const std::string path = dir + "/config.ini";
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
 
     // Migrate legacy PlayerWalkRun2x inside [Cheats]: rename the first one to
     // PlayerWalkRunSpeedMultiplier if the new key is absent, and drop any
@@ -3457,7 +3502,8 @@ bool write_cheats_ini(const std::string& dir, bool infinite_hp,
 // Update only [Audio], preserving launcher settings and unknown sections.
 bool write_audio_ini(const std::string& dir, int volume, bool mute) {
     const std::string path = dir + "/config.ini";
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
 
     static const char* const kNames[] = {"Volume", "Mute"};
     const std::string values[] = {std::to_string(volume),
@@ -3484,7 +3530,8 @@ void persist_audio(Backend* b) {
 bool write_logging_ini(const std::string& dir, bool additional_debug_logging,
                        bool crash_log) {
     const std::string path = dir + "/config.ini";
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
 
     static const char* const kNames[] = {"AdditionalDebugLogging",
                                          "CrashLog"};
@@ -3498,7 +3545,8 @@ bool write_logging_ini(const std::string& dir, bool additional_debug_logging,
 // Update only [Debug], preserving launcher settings and unknown sections.
 bool write_debug_overlay_ini(const std::string& dir, bool debug_overlay) {
     const std::string path = dir + "/config.ini";
-    std::vector<std::string> lines = read_ini_lines(path);
+    std::vector<std::string> lines;
+    if (!read_ini_lines(path, lines)) return false;
 
     const char* const names[] = {"DebugOverlay"};
     const std::string values[] = {debug_overlay ? "true" : "false"};
@@ -3611,18 +3659,7 @@ HostWindow::Events HostWindow::pump() {
     }
     // Largest window scale that still fits the display the window is on, so
     // the Window Size slider never offers a size the desktop cannot show.
-    {
-        int max_scale = 8;
-        SDL_Rect usable{};
-        const int display = SDL_GetWindowDisplayIndex(b->window);
-        if (display >= 0 && b->base_w > 0 && b->base_h > 0 &&
-            SDL_GetDisplayUsableBounds(display, &usable) == 0) {
-            max_scale = std::clamp(std::min(usable.w /
-                                                shown_width(b, b->base_w, b->base_h),
-                                            usable.h / b->base_h), 1, 8);
-        }
-        b->cfg.max_scale = std::max(max_scale, b->scale);
-    }
+    b->cfg.max_scale = std::max(largest_scale(b), b->scale);
     if (!b->cfg.video_changed) {
         b->cfg.scale = b->scale;
         b->cfg.fullscreen = b->fullscreen;
@@ -3761,6 +3798,8 @@ HostWindow::Events HostWindow::pump() {
             touch_controls_menu_gesture(e.tfinger, w, h, quit_modal || config_ui_visible());
         }
 #endif
+        // From here on the system may end the game at any time.
+        if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_TERMINATING) gba::wait_for_files();
         // Going to the background (Android Home, recents): stop the sound at
         // once. SDL pauses the device itself only a pump later, and the game
         // stalls meanwhile (its surface is going away), so the bridge's stall
@@ -4535,6 +4574,7 @@ void set_screen_veil(bool, bool) {}
 bool screen_veil_covered() { return true; }
 
 bool HostWindow::is_available() { return false; }
+void HostWindow::tell_player(const char*, const char*) {}
 
 bool HostWindow::open(int /*scale*/, int /*base_w*/, int /*base_h*/,
                       const char* /*title*/, const char* /*screen*/,

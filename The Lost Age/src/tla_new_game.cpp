@@ -933,6 +933,8 @@ bool naming_entry(std::uint32_t pc) {
     if (lr < 0x02008000u || lr >= 0x0200C000u) return false;
     gba::GbaBus* b = bus();
     if (!b) return false;
+    // Room 324's code names heroes too. The room is 0 or 1 during the title.
+    if (b->read16(0x02000428u) > 1u) return false;
     const std::uint32_t index = g_cpu.R[0];
     if (index == kFelix) {
         g_names = Names::Unasked;

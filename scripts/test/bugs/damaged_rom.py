@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 
+import build
 import game
 from game import Game, LostAge
 
@@ -17,6 +18,8 @@ def check(G, view, mark):
     roms = {"one byte short": good[:-1], "half of it": good[:at], "only its first bytes": good[:192], "empty": b"", "longer": good + bytes(4096),
             "one byte wrong": good[:at] + bytes([good[at] ^ 1]) + good[at + 1:], "only zeros": bytes(len(good)), "the other game's":
             good[:0xAC] + (b"AGF" if G.which == "tbs" else b"AGS") + good[0xAF:]}
+    if build.WINDOWS:
+        del roms["empty"]                                   # asset_picker.cpp: there it opens a window that asks for the ROM, and waits
     wrong = []
     for what, data in roms.items():
         folder = tempfile.mkdtemp(dir=os.path.join(game.WORK, "run"))

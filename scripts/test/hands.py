@@ -178,7 +178,7 @@ def play(which, exe, rom, folder, args=(), env=None, save=None):
         shutil.copy(save, folder + "/game.sav")
     more = dict(GBARECOMP_PRESENT_IN_PLACE="0", GBARECOMP_EXPERIMENTAL_FIXES="1", GBARECOMP_AUDIO_STEREO="1", GSR_HOST_EFFECTS="1", GSR_GPU_FIELD="1", GSR_GPU_FIELD_ONLY="1",
                 GSR_GPU_FIELD_WIDE="1", GSR_FRAME_REWIND="1", GSR_SCREEN_FILTERS="1", GSR_UNPACKER_CATCH="1", GBARECOMP_SELFHEAL_RAM="1",
-                GBARECOMP_CONTROLS_DIR=folder, GBARECOMP_STATE_BASE=folder + "/state", GBARECOMP_HEAL_CACHE=folder + "/heal", GBARECOMP_LOG_DIR=folder)
+                GBARECOMP_CONTROLS_DIR=folder, GBARECOMP_STATE_BASE=folder + "/state", GBARECOMP_HEAL_CACHE=folder + "/heal", GBARECOMP_LOG_DIR=folder, HANDS_BOX="log")
     # Called by a name in the folder: the game keeps its options beside its program.
     h = start_as(exe, folder, ["--rom", rom, "--save-path", folder + "/game.sav", *args], dict(more, **(env or {})))
     h.which = which

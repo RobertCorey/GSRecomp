@@ -167,7 +167,7 @@ def collect():
         with open(path, "rb") as f:
             key = hashlib.sha1(f.read()).hexdigest()
         report = load(path, {})
-        if key in seen or not isinstance(report, dict) or not {"what", "code", "tests", "system", "rows"} <= set(report) or report.get("other_program"):
+        if key in seen or not isinstance(report, dict) or not {"what", "code", "tests", "system", "rows"} <= set(report) or report.get("other_program") or report.get("quick"):
             continue
         code = report["code"]
         add(stores.setdefault(code, load(path_of(code), {})), report)

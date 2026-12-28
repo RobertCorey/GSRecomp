@@ -11,6 +11,11 @@ CHALLENGE, RUN = 0x02000028, 0x02000030                    # Challenge Mode's fo
 def begin(g, difficulty=0, random=False, solo=False):
     """New Game with these answers, the opening skipped. `difficulty` counts down from Normal; random: everything there is to tick, and
     every question it leads to answered with its first row."""
+    if not (difficulty or random or solo):                  # the same presses
+        g.new_game(True)
+        if g.which == "tbs":
+            g.run(100)
+        return
     g.run(700)
     names = "ST A D A" if g.which == "tbs" else "ST A D A R A A"
     ticks = "A D A D A D A D A D D A ST" if random else "ST"    # Weapons, Armor, Items, Coins, Psynergy, (Enemy Skills,) Djinn

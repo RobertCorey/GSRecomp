@@ -37,6 +37,7 @@
 #include "../shared_game/custom_battle_option.h"
 #include "../The Lost Age/src/tla_green_cape.h"
 #include "../engine/src/runtime/soft_reset.h"
+#include "../engine/src/gba/file_writer.h"
 #ifdef __ANDROID__
 #include "android_host.h"
 #include "../engine/src/runtime/android_display.h"
@@ -1178,6 +1179,18 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     bool tla_custom_battle = false;
     bool green_cape = false;
     std::shared_ptr<std::atomic<CapeDownload>> cape_download;
+    // Afterwards the loaded options are The Broken Seal's again. True when the
+    // choice is in the file, which the page's other choices write too.
+    const auto save_option = [&](int game, const char* key, bool on) {
+        const auto options = options_file(game).string();
+        gbarecomp::game_options_load(options);
+        gbarecomp::game_option_set(key, on ? 1 : 0);
+        gba::settings_arrived(options);
+        gbarecomp::game_options_load(options);
+        const bool saved = gbarecomp::game_option_get(key, -1) == (on ? 1 : 0);
+        gbarecomp::game_options_load(options_file(0).string());
+        return saved;
+    };
     const char* green_cape_problem = nullptr;
     if (preview.empty()) {
         gbarecomp::game_options_load(options_file(1).string());
@@ -1185,13 +1198,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         gbarecomp::game_options_load(options_file(0).string());
     }
     const auto save_green_cape = [&](bool enabled) {
-        const auto options = options_file(1).string();
-        gbarecomp::game_options_load(options);
-        gbarecomp::game_option_set(tla_green_cape::kOption, enabled ? 1 : 0);
-        gbarecomp::game_options_load(options);
-        green_cape = gbarecomp::game_option_get(tla_green_cape::kOption, 0) != 0;
-        gbarecomp::game_options_load(options_file(0).string());
-        green_cape_problem = green_cape == enabled ? nullptr : "Could not save this setting.";
+        const bool saved = save_option(1, tla_green_cape::kOption, enabled);
+        if (saved) green_cape = enabled;
+        green_cape_problem = saved ? nullptr : "Could not save this setting.";
     };
     const auto toggle_green_cape = [&] {
         if (cape_download) return;
@@ -2379,8 +2388,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     reload_fonts = true;
                     for (int game = 0; game < 2; ++game) {
                         preferences[game].language = gsr_launcher::language_code(gsr_launcher::g_language);
-                        if (preview.empty())
-                            gsr_session::save_launcher_audio_settings(gsr_session::game_root(root, game), preferences[game]);
+                        if (preview.empty() &&
+                            !gsr_session::save_launcher_audio_settings(gsr_session::game_root(root, game), preferences[game]))
+                            error = "Could not save the language.";
                     }
                 }
                 ImGui::SameLine();
@@ -2410,9 +2420,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 // survive.
                 bool seamless_on = gbarecomp::game_option_get(gbarecomp::seamless::kOptionKey, 0) != 0;
                 if (ImGui::Checkbox(gsr_launcher::lt("Seamless mode"), &seamless_on) && preview.empty()) {
-                    gbarecomp::game_options_load(options_file(0).string());
-                    gbarecomp::game_option_set(gbarecomp::seamless::kOptionKey, seamless_on ? 1 : 0);
-                    if (seamless_on) {
+                    if (!save_option(0, gbarecomp::seamless::kOptionKey, seamless_on)) {
+                        error = "Could not save this setting.";
+                    } else if (seamless_on) {
                         const std::string warning = std::string(
                             gsr_launcher::lt("Build The Lost Age before you finish The Broken Seal: Seamless mode can only go on to The Lost Age when it is ready to play.")) +
                             (built[1] ? "" : std::string("\n\n") + gsr_launcher::lt("The Lost Age is not built yet."));
@@ -2432,12 +2442,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     ? gbarecomp::game_option_get(gsr::custom_battle::kOptionKey, gsr::custom_battle::kOptionDefault) != 0
                     : tla_custom_battle;
                 if (ImGui::Checkbox(gsr_launcher::lt("Choose Battle Mode opponents"), &custom_battle_on) && preview.empty()) {
-                    gbarecomp::game_options_load(options_file(settings_game).string());
-                    gbarecomp::game_option_set(gsr::custom_battle::kOptionKey, custom_battle_on ? 1 : 0);
-                    if (settings_game == 1) {
+                    if (!save_option(settings_game, gsr::custom_battle::kOptionKey, custom_battle_on))
+                        error = "Could not save this setting.";
+                    else if (settings_game == 1)
                         tla_custom_battle = custom_battle_on;
-                        gbarecomp::game_options_load(options_file(0).string());
-                    }
                 }
                 ImGui::TextWrapped("%s", gsr_launcher::lt(settings_game == 0
                     ? "In Battle Mode the receptionist lets you choose how many monsters to fight, each one, and whether they match your party's strength. Unfinished saves offer what you could have met so far; Clear Data offers every opponent."

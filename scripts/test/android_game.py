@@ -60,6 +60,11 @@ def bring(there, here, pack="tar cf - --exclude '*.st' ."):
         t.extractall(here, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
 
 
+def run_folder(here, pid):
+    """Where a game keeps this folder on the device while it runs; `pid` is that of the program here that stands for it."""
+    return f"{android.THERE}/run/{os.path.basename(here)}-{pid}"
+
+
 def main(*given):
     """Ends as the game did, or with 125 when it is this program that failed."""
     try:
@@ -76,15 +81,22 @@ def play(serial, programs, library, rom, rom_there):
     os.environ["ANDROID_SERIAL"] = serial
     args = sys.argv[1:]
     here = os.path.dirname(option(args, "--save-path"))
-    there = f"{android.THERE}/run/{os.path.basename(here)}-{os.getpid()}"
+    there = run_folder(here, os.getpid())
     port = int(option(args, "--tcp")) if "--tcp" in args else None
+    # Taken before the game starts: once it says that the port is its own on the device, a tester comes to this one. Without it no
+    # game starts, and the tester tries another port (game.py).
+    try:
+        door = socket.create_server(("127.0.0.1", port)) if port else None
+    except OSError as e:
+        print(f"android_game: port {port} on this computer: {e}", file=sys.stderr)
+        return 1
     # Its cache of compiled code may be one that another run left, or that a test damaged.
     cache = os.environ.get("GBARECOMP_HEAL_CACHE", here)
     folders = [(here, there)] + ([] if cache.startswith(here) else [(cache, there + "/cache")])
 
     settings = {k: v for k, v in os.environ.items() if k.startswith(("GBARECOMP_", "GSR_", "SDL_")) and not k.startswith("GSR_TEST_")}
-    # A setting may name a file of another run, such as the other game's save.
-    files = [(v, f"{there}-given/{os.path.basename(v)}") for v in settings.values()
+    # A setting may name a file of another run, such as the other game's save, and a word a savestate to start from.
+    files = [(v, f"{there}-given/{os.path.basename(v)}") for v in (*settings.values(), *args)
              if os.path.isfile(v) and not v.startswith((rom, *(a for a, _ in folders)))]
 
     def away(text):
@@ -100,14 +112,16 @@ def play(serial, programs, library, rom, rom_there):
                f"GBARECOMP_HEAL_INCLUDE={programs}/include"]
     words = [f"LD_LIBRARY_PATH={programs}", f"HOME={there}", f"TMPDIR={there}", *healing, *(f"{k}={away(v)}" for k, v in settings.items()),
              f"{programs}/gsr_run", f"{programs}/{library}", *map(away, args)]
+    # No file may grow beyond this (alone.py): a write that would fails, and does not end the game.
+    limit = f"trap '' XFSZ && ulimit -f {int(os.environ['GSR_TEST_FILE_LIMIT']) // 512} && " if "GSR_TEST_FILE_LIMIT" in os.environ else ""
     # Its standard input stays open as long as this program lives, however it ends; the game ends with it.
-    p = subprocess.Popen([android.adb_program(), "shell", "-T", f"cd {there} && exec env " + " ".join(map(shlex.quote, words))],
+    p = subprocess.Popen([android.adb_program(), "shell", "-T", f"cd {there} && {limit}exec env " + " ".join(map(shlex.quote, words))],
                          stdin=subprocess.PIPE)
     forwarded = None
     try:
         if port:
             forwarded = int(android.adb("forward", "tcp:0", f"tcp:{port}"))
-            threading.Thread(target=serve, args=(port, forwarded, p, here, there, os.path.basename(option(args, "--save-path"))), daemon=True).start()
+            threading.Thread(target=serve, args=(door, forwarded, p, here, there, os.path.basename(option(args, "--save-path"))), daemon=True).start()
         code = p.wait()
         for a, b in folders[::-1]:
             bring(b, a)
@@ -118,13 +132,12 @@ def play(serial, programs, library, rom, rom_there):
     return code
 
 
-def serve(port, forwarded, p, here, there, save):
+def serve(door, forwarded, p, here, there, save):
     """Hands on commands and answers until the game ends. One tester at a time; another may come after it (run.py play)."""
     link = reach(forwarded, p)
     if not link:
         return
     game, answers = link
-    door = socket.create_server(("127.0.0.1", port))
     while True:
         tester, _ = door.accept()
         tester.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)

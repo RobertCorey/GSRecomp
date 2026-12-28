@@ -15,15 +15,19 @@ from .emulator import Original, OriginalLostAge
 FRAMES = {"tbs": 0x03001E40, "tla": 0x0300122C}
 REFRESHES = {"tbs": 0x03001800, "tla": 0x03001100}         # the game's count of screen refreshes
 REST = {"tbs": 0x08003324, "tla": 0x0801353A}              # here it waits for the next refresh, its frame's work done
+PEOPLE = {"tbs": (66, 0x70), "tla": (80, 0x80)}            # how many the place's list holds, from its sixth word on, and the size of one
 SEED = {"tbs": 0x03001CB4, "tla": 0x030011BC}
 LEFTOVERS = {"tbs": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)], "tla": [(0x03007800, 0x03008000), (0x030009A0, 0x030009A8)]}
 # What goes by refreshes and not by frames of play: the sound, the counts of refreshes, and how far a frame's work gets.
-BY_REFRESH = {"tbs": [(0x02003000, 0x02005000), (0x03000990, 0x030009B0), (0x03000DF8, 0x03001804), (0x03001CCC, 0x03001CD4), (0x03001D28, 0x03001D2C),
+# 0x02002090 is how many copies wait for the next refresh; what they are is compared.
+BY_REFRESH = {"tbs": [(0x02002090, 0x02002094), (0x02003000, 0x02005000), (0x03000990, 0x030009B0), (0x03000DF8, 0x03001804), (0x03001CCC, 0x03001CD4), (0x03001D28, 0x03001D2C),
                       (0x03001E44, 0x03001E48), (0x03001B00, 0x03001B04)],
               "tla": [(0x02003000, 0x02007800), (0x03000990, 0x030009B0), (0x03000AE8, 0x03000D40), (0x03001100, 0x03001104),
                       (0x030011D4, 0x030011DC), (0x03001138, 0x03001144), (0x03001184, 0x03001188), (0x03001230, 0x03001234), (0x03001158, 0x0300117C), (0x03006FC0, 0x03007800)]}
 # The list of save files: the recompiled game's has nine and its own autosave, so while it is open nothing is compared.
 FILE_BOX = {"tbs": (0x08020244, 0x080207C0), "tla": (0x08043CD8, 0x08044340)}
+# Where the Pause menu's routine waits for a choice. Its row "Quality of Life" has more letters than "Sleep", and each is a sprite.
+PAUSE = {"tbs": 0x0802950B, "tla": 0x0804E0DB}
 QUALITY = struct.pack("<II", 0x514F4C4D, 0xFFFFFFFF ^ 0x514F4C4D)  # on the stack while its Quality of Life page, in place of Sleep, is open
 # What a save holds: story flags, coins, the party and what it carries. This must agree at any speed.
 KEPT = (0x02000040, 0x02001000)
@@ -89,9 +93,11 @@ class Pair:
         self.blips, self.level = [], False                 # level: the last two states on disk are the same moment
         self.found, self.late, self.frames, self.early, self.boxed = [], [], 0, False, False
         self.met, self.after = b"", []                      # after: the rows of .late where seed, place or people differ, by name
+        self.sent, self.following = "", False               # the buttons of the last step; is it a recording, see follow()
         self.held = ""                                      # the buttons of the last frame, also from one play() to the next
         self.gap = False                                    # in_the_gap() was so in a frame that is not compared
         self.shut = -99                                     # when the last of those pages was left
+        self.paused = -99                                   # when the Pause menu was last seen open
         self.slower = []                                    # refreshes the recompiled game needed more, each time they came apart
         self.pc_g = self.pc_o = self.sp_g = 0
 
@@ -148,15 +154,26 @@ class Pair:
                                          (word(a, i + 8) == 0x030001BD) != (word(b, i + 8) == 0x030001BD)
                                          for i in range(first, first + 24 * 0x48, 0x48))
 
+    def early_markers(self):
+        """In a fight, the menu to choose a target keeps x, y, flags and a place for its cursor on the stack, and reads that
+        place before it has set it. When a 0 was left there, its flag to move (1) stays set, and the markers of the others show
+        a frame early. That happens to both games, by chance in other fights. The flags are 2 and 3 for a frame then. The Lost Age
+        has the same code, but no fight there was ever seen to differ by it."""
+        a, b = self.previous
+        low, high = index(0x03007800), index(0x03007F00)
+        return bool(a and b) and self.which == "tbs" and self.g.battle() and any(
+            word(a, i) ^ word(b, i) == 0x10000 and word(a, i) >> 17 == 1 for i in range(low, high, 4) if a[i:i + 4] != b[i:i + 4])
+
     def parts_of_play(self, d, a):
         """The differences in the random numbers, in the place's own data, and in the people and things that stand in it: three
         lists by name, without the empty ones. a: the recompiled game's memory that d is from."""
         field = word(a, index(self.g.FIELD))
         areas = {"seed": [(SEED[self.which], SEED[self.which] + 4)]}
         if EWRAM <= field < EWRAM + 0x3F000:
-            actors = struct.unpack_from("<128I", a, index(field))   # the party's are listed before the others'
+            count, size = PEOPLE[self.which]
+            actors = struct.unpack_from(f"<{count}I", a, index(field) + 20)     # the party's are listed before the others'
             areas["place"] = [(field, field + 0x200)]
-            areas["people"] = [(x, x + 0x80) for x in actors if EWRAM <= x < EWRAM + 0x3FF00]
+            areas["people"] = [(x, x + size) for x in actors if EWRAM <= x < EWRAM + 0x3FF00]
         d = [x for x in d if not (x[0] == x[1] and {x[2], x[3]} == BIOS_LINES)]
         found = {name: [x for x in d if any(low <= x[1] and x[0] < high for low, high in those)] for name, those in areas.items()}
         return {name: those for name, those in found.items() if those}
@@ -226,6 +243,13 @@ class Pair:
         low, high = FILE_BOX[self.which]
         return any(low < word(a, i) < high for i in range(index(self.sp_g & ~3), index(0x03007F00), 4)) if self.sp_g > 0x03006000 else False
 
+    def pause_menu(self):
+        """Was the Pause menu open in the recompiled game in the last few frames?"""
+        a = self.last[0]
+        if self.sp_g > 0x03006000 and any(word(a, i) == PAUSE[self.which] for i in range(index(self.sp_g & ~3), index(0x03007F00), 4)):
+            self.paused = self.frames
+        return self.frames - self.paused < 9
+
     def together(self):
         """The original goes on from where the recompiled game is. False where that cannot be (inside the BIOS)."""
         path = self.g.dir + "/adopt.st"
@@ -265,7 +289,8 @@ class Pair:
     def step(self, keys=""):
         """One frame in both. Returns the differences, [] when there are none, None when they cannot be compared now: one
         is in the middle of its work, or needed more refreshes for it."""
-        self.g.run(1, keys)
+        self.g.run(1, self.sent if self.early and not self.following else keys)     # just before the refresh's routine: that one
+        self.sent = keys                                    # still has the buttons that the original had a frame ago
         self.seen = self.o.picture() if self.card else None
         self.chance = self.o.run(1, keys)["chances"] > 0
         self.frames += 1
@@ -317,6 +342,7 @@ class Pair:
         """n frames with the same keys in one go. True when nothing differs after them; else both are back at the start."""
         if not self.level or self.streak:
             return False
+        self.sent = keys
         self.g.run(n, keys)
         if self.card:
             self.o.run(n - 1, keys)
@@ -388,7 +414,7 @@ class Pair:
                 if self.level and self.pc_g == REST[self.which]:
                     self.look()
                 continue
-            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or gap and not self.about_play(d) or self.frames - self.shut < 9):
+            if d and not self.kept(d) and (self.chance or self.off_the_stack(d) or (gap or self.early_markers() or self.pause_menu()) and not self.about_play(d) or self.frames - self.shut < 9):
                 self.blips.append((self.frames, self.g.room(), d))
                 self.together()
                 self.level = False
@@ -425,7 +451,7 @@ class Pair:
     def follow(self, keys):
         """As play(), for the presses of a recording: they go by the recompiled game's own frames. What it plays while the two
         meet again is part of the recording, or the presses after it would come too late."""
-        start = self.ran
+        start, self.following = self.ran, True
         while self.ran - start < len(keys):
             at = self.ran - start
             n = 1
