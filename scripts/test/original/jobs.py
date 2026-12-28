@@ -199,8 +199,26 @@ def ship(pair, place, rng, frames):
                                                      (.07, tap(rng, ["A"], 10, 40)), (.03, tap(rng, ["B"], 10, 40))], frames))
 
 
+CLOCK = slice(PLAY_TIME - 0x02000000, PLAY_TIME - 0x02000000 + 4)     # in a part
+
+
+def save_parts(path, size):
+    """{number: what it holds} of the newest copy of each part of a save file. The Broken Seal keeps a file in two parts of one
+    sector, The Lost Age in one of three."""
+    out = {}
+    with open(path, "rb") as f:
+        b = f.read()
+    for at in range(0, len(b), 4096):
+        count = struct.unpack_from("<H", b, at + 10)[0] if b[at:at + 7] == b"CAMELOT" else 0
+        if count > out.get(b[at + 7], (0,))[0] and b[at + 7] < 16:
+            out[b[at + 7]] = count, b[at + 16:at + size]
+    return {part: held for part, (_, held) in out.items()}
+
+
 def saves(pair, room, rng, frames):
-    """The save files must hold the same, and each game must continue from the other's."""
+    """The save files must hold the same, and each game must continue from the other's. The first is made at the same moment in
+    both and must be the same to the last byte, where the people stand included. The recompiled game's longer list of files makes
+    the next ones a few frames later."""
     g, o, tbs = pair.g, pair.o, pair.which == "tbs"
     pair.new_game(skip_opening=True)
     joined, members = party(g, rng)
@@ -235,6 +253,14 @@ def saves(pair, room, rng, frames):
         return
     if not all(files):
         raise RuntimeError("only one of them has saved")
+    here, there = (save_parts(x.save_path, 4096 if tbs else 3 * 4096) for x in (g, o))
+    first = min(there)
+    if here.get(first, b"")[CLOCK] == there[first][CLOCK]:  # else it was written over by a later one, or a slow frame came before
+        for part in (first, first + 3) if tbs else (first,):
+            a, b = here[part], there[part]
+            d = [(i, i, *struct.unpack_from("<I", a, i), *struct.unpack_from("<I", b, i)) for i in range(0, len(b), 4) if a[i:i + 4] != b[i:i + 4]]
+            if d:
+                pair.found.append((pair.frames, f"{room}, part {part} of the first save", d))
     # The yardstick is the original with its own file. What a place counts by itself goes on while a game continues: the words that
     # move in the original. What moves in the recompiled game alone is a difference.
     size, read = KEPT[1] - KEPT[0], {}

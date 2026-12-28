@@ -248,6 +248,8 @@ void question_hold_naming_entry() {
     }
     const std::uint32_t lr = g_cpu.R[14];
     if (lr < 0x02008000u || lr >= 0x0200A000u) return;
+    // Room 200's code names the hero too, and has something else at that halfword.
+    if (bus_read_u16(0x02000400u) == 200u) return;
     const std::uint32_t index = g_cpu.R[0];
     if (index == 0) {
         g_names = Names::Unasked;
