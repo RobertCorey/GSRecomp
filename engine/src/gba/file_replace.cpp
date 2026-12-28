@@ -12,8 +12,10 @@
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
 #  include <windows.h>
+#  include <fcntl.h>
 #  include <io.h>
 #  include <process.h>
+#  include <sys/stat.h>
 #else
 #  include <fcntl.h>
 #  include <unistd.h>
@@ -134,7 +136,14 @@ bool replace_file(const fs::path& name, const void* data, std::size_t len,
     tmp += "." + std::to_string(process) + "-" + std::to_string(++count) + ".tmp";
     {
 #ifdef _WIN32
-        std::FILE* f = _wfopen(tmp.c_str(), L"wb");
+        // Not for a program started meanwhile, such as the compiler: it would
+        // keep the file open, and the rename below fails while it does.
+        const int number = _wopen(tmp.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);
+        std::FILE* f = number < 0 ? nullptr : _fdopen(number, "wb");
+        if (!f && number >= 0) {
+            _close(number);
+            fs::remove(tmp, ec);
+        }
 #else
         std::FILE* f = std::fopen(tmp.c_str(), "wb");
 #endif

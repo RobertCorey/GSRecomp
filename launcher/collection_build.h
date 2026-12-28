@@ -23,6 +23,7 @@
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
+#include "../engine/src/gba/child_handles.h"
 #else
 #include <cerrno>
 #include <csignal>
@@ -548,9 +549,12 @@ class CollectionBuild {
             L" -LauncherProcessId " + std::to_wstring(GetCurrentProcessId()) + L" -SkipLauncher" +
             L" -BuildRom " + quote(rom.wstring());
         if (!player && reduced) cmd += L" -CpuPercent 50 -RamPercent 50 -CpuCapInherited";
-        STARTUPINFOW startup{}; startup.cb = sizeof(startup);
-        startup.dwFlags = STARTF_USESTDHANDLES;
-        startup.hStdInput = input; startup.hStdOutput = startup.hStdError = writer;
+        STARTUPINFOEXW startup{}; startup.StartupInfo.cb = sizeof(startup.StartupInfo);
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = input; startup.StartupInfo.hStdOutput = startup.StartupInfo.hStdError = writer;
+        DWORD flags = CREATE_NO_WINDOW | CREATE_SUSPENDED;
+        const gba::ChildHandles handles({input, writer});  // a build is long: none of the launcher's own files
+        handles.give(startup, flags);
         PROCESS_INFORMATION process{};
         // "Skip the ROM check" (any_rom.h): the builder inherits it from here,
         // as it does from a game session.
@@ -577,7 +581,7 @@ class CollectionBuild {
             (!reduced || SetInformationJobObject(job, JobObjectCpuRateControlInformation, &cpu, sizeof(cpu)));
         bool started = configured &&
             CreateProcessW(executable.c_str(), cmd.data(), nullptr, nullptr, TRUE,
-                CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, directory.c_str(), &startup, &process);
+                flags, nullptr, directory.c_str(), &startup.StartupInfo, &process);
         CloseHandle(writer); CloseHandle(input);
         if (!started || !AssignProcessToJobObject(job, process.hProcess)) {
             if (process.hProcess) { TerminateProcess(process.hProcess, 1); WaitForSingleObject(process.hProcess, INFINITE); CloseHandle(process.hProcess); CloseHandle(process.hThread); }

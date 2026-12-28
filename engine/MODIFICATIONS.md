@@ -109,7 +109,9 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   opens matching cached overlays on demand.
 - **Runtime compiler launch.** `overlay_compile.cpp` builds the compiler
   command as an argument list (`overlay_include_args`). Windows quotes each
-  argument for `CreateProcessA`; Linux starts the compiler with `posix_spawnp`
+  argument for `CreateProcessA` and hands the compiler its own output and no
+  other open file (`src/gba/child_handles.h`), so that it cannot keep a save
+  open while it runs; Linux starts the compiler with `posix_spawnp`
   and an explicit environment (bundled toolchain `PATH`/`LD_LIBRARY_PATH`),
   with output redirected to the compile log, instead of a `std::system` shell
   line.
@@ -559,7 +561,8 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 - **Whole-file save replacement.** `gba::replace_file` (`src/gba/file_replace.h`)
   writes a sibling `.tmp`, checks every write and the close, then renames it
   over the target (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` on Windows,
-  `rename` elsewhere). It never deletes or writes the target in place; a failed
+  `rename` elsewhere). On Windows programs started meanwhile do not inherit the
+  `.tmp`. It never deletes or writes the target in place; a failed
   rename keeps both the old file and the complete `.tmp`. The battery-save
   flush, the pre-update save backup, `debug::save_state` and the game options
   file use it. Replaces upstream's remove-then-rename fallback, which could

@@ -1,6 +1,7 @@
 // gba::replace_file (engine/src/gba/file_replace.h), which writes every save, savestate and settings file. The program writes a file again and
 // again, each time full of one letter. Killed at any moment, or with several programs and threads at it at once, the file is one letter
 // throughout and of full length. On Windows also with the file held open by another program. The program starts itself: "write FILE LETTER".
+#include "child_handles.h"
 #include "file_replace.h"
 
 #include <atomic>
@@ -220,6 +221,71 @@ void held_open(const fs::path& path) {
     for (const auto& left : beside(path)) fs::remove(left);
     check(put(path, 'j') && wrong(read(path), "j").empty(), "held open, then closed: it cannot be written");
 }
+
+// Another program, started with handles to take along as the compiler is, that stays for a while: this one once more, as "wait".
+// `only`: it gets that handle and no other. Returns the program, to be closed.
+HANDLE start_child(HANDLE only = nullptr) {
+    wchar_t self[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    std::wstring line = L"\"" + std::wstring(self) + L"\" wait";
+    STARTUPINFOEXW start{};
+    start.StartupInfo.cb = sizeof(start.StartupInfo);
+    PROCESS_INFORMATION process{};
+    DWORD flags = CREATE_NO_WINDOW;
+    const gba::ChildHandles handles({only});
+    handles.give(start, flags);
+    check(CreateProcessW(self, line.data(), nullptr, nullptr, TRUE, flags, nullptr, nullptr, &start.StartupInfo, &process) != 0, "it cannot start itself");
+    if (process.hThread) CloseHandle(process.hThread);
+    return process.hProcess;
+}
+
+constexpr auto kChildLives = 3000ms;
+
+// Programs started while files are written keep none of them open. A virus scanner may hold one for a moment, so a refused one now and
+// then says nothing; when the programs do it, about half are refused.
+void children(const fs::path& path) {
+    std::atomic<int> tries{0};
+    std::vector<HANDLE> started;
+    std::thread starts([&] {
+        for (int i = 0; i < 300 && (i < 60 || tries < 12); ++i) {
+            started.push_back(start_child());
+            std::this_thread::sleep_for(15ms);
+        }
+        tries = -1;
+    });
+    int written = 0, refused = 0;
+    std::string error, first;
+    while (tries >= 0) {
+        if (put(path, 'p', &error)) ++written;
+        else if (!refused++) first = error;
+        for (int n = tries; n >= 0 && !tries.compare_exchange_weak(n, n + 1);) {}
+    }
+    starts.join();
+    std::printf("while %zu programs started: written %d times, refused %d times\n", started.size(), written, refused);
+    check(written > 0 && refused * 4 <= written + refused, "written while other programs start: " + std::to_string(refused) + " of " +
+          std::to_string(written + refused) + " refused, first: " + first);
+
+    // A file opened in the usual way, which a child does take along: only the named handle goes with ChildHandles.
+    const fs::path open = path.parent_path() / "open", moved = path.parent_path() / "moved";
+    const auto can_move = [&](HANDLE only) {
+        std::FILE* f = _wfopen(open.c_str(), L"wb");
+        started.push_back(start_child(only));
+        std::fclose(f);
+        std::error_code ec;
+        const auto end = std::chrono::steady_clock::now() + 1s;
+        for (fs::rename(open, moved, ec); ec && std::chrono::steady_clock::now() < end; fs::rename(open, moved, ec)) std::this_thread::sleep_for(20ms);
+        return !ec;
+    };
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+    HANDLE nothing = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, 0, nullptr);
+    check(can_move(nothing), "a program started with one named handle keeps another file open");
+    check(!can_move(nullptr), "a program started without naming any keeps no file open, so this showed nothing");
+    CloseHandle(nothing);
+    for (const HANDLE process : started) {  // nothing is left behind
+        WaitForSingleObject(process, 20000);
+        CloseHandle(process);
+    }
+}
 #endif
 
 }  // namespace
@@ -228,6 +294,12 @@ void held_open(const fs::path& path) {
 int wmain(int argc, wchar_t** argv) {
 #else
 int main(int argc, char** argv) {
+#endif
+#ifdef _WIN32
+    if (argc == 2) {
+        std::this_thread::sleep_for(kChildLives);
+        return 0;
+    }
 #endif
     if (argc == 4) {
         const fs::path path = argv[2];
@@ -247,6 +319,7 @@ int main(int argc, char** argv) {
         refused(path);
 #ifdef _WIN32
         held_open(path);
+        children(path);
 #else
         linked(path);
 #endif
