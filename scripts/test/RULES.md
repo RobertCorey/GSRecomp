@@ -65,7 +65,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
   cut while saving leaves the old save or the new one, never neither. A saves folder that is missing is made; while nothing can be
   written, or the disk is full, the old save stays, the game says so, and it writes the new one as soon as it can.
   A slow disk holds up neither picture nor sound, and quitting waits for it.
-- Shown by: `game: save`, `game: save twice *`, `game: save disk *`, `engine: file_replace`, `engine: file_writer`, `window: slow disk`, `original: saves * x190`, `tbs full: saves: * x600`,
+- Shown by: `game: save`, `game: save twice *`, `game: save disk *`, `game: late files alone *`, `engine: file_replace`, `engine: file_writer`, `window: slow disk`, `original: saves * x190`, `tbs full: saves: * x600`,
   `tbs full: ownsave: * x15`
 
 ### Savestates

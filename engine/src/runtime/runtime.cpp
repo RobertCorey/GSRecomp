@@ -1706,8 +1706,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         const bool has_save =
             bus.save().sram_enabled() || bus.save().eeprom_enabled() ||
             bus.save().flash_enabled();
-        const bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again);
         const bool extension = bus.save().extension_dirty() || saving.extension_again;
+        // Files 4..9 never lie there alone: whoever looks for a save, as The
+        // Lost Age and the launcher do, looks for the .sav.
+        std::error_code ec;
+        const bool alone = (extension || extension_read) && has_save && !std::filesystem::exists(args.save_path, ec) && !ec;
+        const bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again || alone);
         if (!cartridge && !extension) return true;
         // One that cannot be copied stays unsaved and does not hold up the other.
         const bool write_cartridge = cartridge && keep_found(cartridge_file),
@@ -1720,7 +1724,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (write_cartridge) {
             bus.save().clear_dirty();
             saving.cartridge_again = step.waiting;
-            if (save_keeper.cartridge_changed(step))
+            if (alone || save_keeper.cartridge_changed(step))
                 saving.cartridge = gba::write_file_later(args.save_path, step.disk.cartridge);
             else
                 save_keeper.cartridge_done(step);
