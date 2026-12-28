@@ -107,6 +107,7 @@
 #include "../../shared_game/name_scroll.h"
 #include "../../shared_game/new_game_flow.h"
 #include "../../shared_game/party_window_fade.h"
+#include "random_psynergy_tla.h"
 #include "tla_treasure_randomizer.h"
 
 namespace {
@@ -124,7 +125,8 @@ constexpr std::uint32_t kStoryFlags = 0x02000040u;
 constexpr std::uint32_t kTransferFlag = 0x2Fu;
 constexpr std::uint32_t kDifficulty = 0x020004C7u;
 constexpr std::uint8_t kHard = 2u;
-constexpr unsigned kFelix = 4, kJenna = 5, kSheba = 6;
+using rp::tla::kFelix, rp::tla::kJenna;
+constexpr unsigned kSheba = 6;
 
 std::uint32_t record(unsigned id) { return kRecords + id * kRecordSize; }
 gba::GbaBus* bus() { return gbarecomp::active_bus(); }
@@ -144,14 +146,8 @@ bool story_flag(gba::GbaBus& b, std::uint32_t flag) {
 //   - Italy 0x080C1600
 //   - France 0x080C65F4
 //   - Germany 0x080CE5F4
-constexpr int kClasses = 244;
-
-// The class-taught field Psynergy that opens puzzles: held by Felix or Jenna,
-// in the party from the first scene, and known from the start.
-constexpr std::uint8_t kStarters = (1u << kFelix) | (1u << kJenna);
-constexpr rp::Key kKeys[] = {
-    {12, kStarters}, {24, kStarters}, {33, kStarters}, {78, kStarters}, {185, kStarters},
-};
+// Their number, the keys, the starters and the join levels: random_psynergy_tla.h.
+using rp::tla::kClasses;
 
 // Enemy skills:
 //   - Enemy records are at 0x080B9E7C + (id - 8) * 0x4C, 0x17B of them (row
@@ -293,14 +289,13 @@ constexpr rp::Line kRpLines[] = {
 };
 
 const rp::Game& rp_game() {
-    // Ids Isaac..Mia 0..3, Felix 4, Jenna 5, Sheba 6, Piers 7; the builder's
-    // story levels (hero table +0x96).
+    // Ids Isaac..Mia 0..3, Felix 4, Jenna 5, Sheba 6, Piers 7.
     static const rp::Game g{
         0x02000030u, kRecords, kRecordSize, TLA_ROM(0x080AF4E4u), TLA_ROM(0x080B2364u),
         {TLA_ROM(0x080C15F4u), kClasses, true, kClasses},
-        8, {28, 28, 28, 28, 5, 5, 5, 18},
-        kKeys, static_cast<int>(std::size(kKeys)),
-        kStarters,  // Felix and Jenna, there from the first scene
+        8, rp::tla::kJoinLevels,
+        rp::tla::kKeys, rp::tla::kKeyCount,
+        rp::tla::kStarters,  // Felix and Jenna, there from the first scene
         {TLA_ROM(0x080B9E7Cu), 0x17B, 0x4Cu, 0x2Eu},
         {TLA_ROM(0x080B7C14u), 12u, 0x2DFu},
         TLA_ROM(0x080AF43Cu), rp_pp_sites(),

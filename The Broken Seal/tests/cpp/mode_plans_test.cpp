@@ -33,6 +33,7 @@
 #include "runtime.h"
 #include "random_djinn.h"
 #include "../../src/random_djinn_tbs.h"
+#include "../../../The Lost Age/src/random_psynergy_tla.h"
 
 // The USA/Europe ROMs: every address is its own.
 namespace gs {
@@ -56,11 +57,11 @@ void require(bool condition, const std::string& message) {
 }
 
 // The Lost Age's places, as rp_game() and rd_game() in tla_new_game.cpp have
-// them (that file cannot be compiled alone).
-constexpr rp::Key kLostAgeKeys[] = {{12, 0x30}, {24, 0x30}, {33, 0x30}, {78, 0x30}, {185, 0x30}};
+// them (that file cannot be compiled alone). The rules themselves are the
+// game's own: random_psynergy_tla.h.
 const rp::Game& lost_age() {
-    static const rp::Game g{0x02000030u, 0x02000520u, 0x14Cu, 0x080AF4E4u, 0x080B2364u, {0x080C15F4u, 244, true, 244},
-                            8, {28, 28, 28, 28, 5, 5, 5, 18}, kLostAgeKeys, 5, 0x30, {0x080B9E7Cu, 0x17B, 0x4Cu, 0x2Eu},
+    static const rp::Game g{0x02000030u, 0x02000520u, 0x14Cu, 0x080AF4E4u, 0x080B2364u, {0x080C15F4u, rp::tla::kClasses, true, rp::tla::kClasses},
+                            8, rp::tla::kJoinLevels, rp::tla::kKeys, rp::tla::kKeyCount, rp::tla::kStarters, {0x080B9E7Cu, 0x17B, 0x4Cu, 0x2Eu},
                             {0x080B7C14u, 12u, 0x2DFu}, 0x080AF43Cu, {}, 0, 0, {}, 0, {}};
     return g;
 }
