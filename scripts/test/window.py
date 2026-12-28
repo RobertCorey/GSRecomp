@@ -734,10 +734,10 @@ def save_editor(p):
     h.key("F1", after=0.8)
     h.click(912, 130)
     page(6)
-    old, new, a, b = change("Set coins", (855, 215), (945, 215), may=("coins",))
+    old, new, a, b = change("Set coins", (856, 264), (945, 264), may=("coins",))
     if new["coins"] != old["coins"] + 100 or a != b:
         wrong.append(f"Set coins: {old['coins']} became {new['coins']}")
-    old, new, a, b = change("Raise level", (838, 363), (936, 363))
+    old, new, a, b = change("Raise level", (838, 413), (936, 413))
     if b[15] != a[15] + 1 or bag(a) != bag(b) or djinn(a) != djinn(b) or a[:15] != b[:15] or b[0x124:0x128][::-1] <= a[0x124:0x128][::-1]:
         wrong.append(f"Raise level: level {a[15]} became {b[15]}; changed in the hero's record: {[hex(i) for i in range(size) if a[i] != b[i]]}")
     page(40)
