@@ -108,7 +108,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Rule: It starts from the launcher or says in words why not. It ends when told to, at any moment, without a crash. The launcher's settings
   are there again the next time; when they cannot be written, the old ones stay. A ROM that is damaged or of the other game is refused in words and
   changes nothing that was there.
-- Shown by: `engine: settings_file`, `engine: choose_rom`, `game: damaged rom *`, `game: start refused *`, `game: folder as rom *`, `game: closing *`, `engine: the launcher builds`, `window: early load`,
+- Shown by: `engine: settings_file`, `engine: update_check_* x2`, `engine: choose_rom`, `game: damaged rom *`, `game: start refused *`, `game: folder as rom *`, `game: closing *`, `engine: the launcher builds`, `window: early load`,
   `window: quitting`, `window: launcher`
 
 ### No crash or freeze

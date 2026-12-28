@@ -181,7 +181,7 @@ namespace desktop = gsr_collection::desktop_update;
 #endif
 
 bool can_install([[maybe_unused]] const fs::path& root, const gsr_online::Release& release) {
-    if (!gsr_online::ordered_update(release).value_or(false) ||
+    if (!gsr_online::ordered_tags(gsr_online::kReleaseVersion, release.tag).value_or(false) ||
         !gsr_online::automatic_asset(release)) return false;
 #ifdef __ANDROID__
     return true;
