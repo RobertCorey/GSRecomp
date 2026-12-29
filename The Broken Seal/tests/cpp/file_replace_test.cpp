@@ -98,10 +98,14 @@ void killed(const char* self, const fs::path& path) {
     std::mt19937 chance(1);
     int halfway = 0;
     int kills = 0;
-    for (; kills < 40 || (halfway == 0 && kills < 400); ++kills) {     // more on a busy computer, where a writer starts late
+    for (; kills < 40 || (halfway == 0 && kills < 400); ++kills) {
         const char before = read(path)[0], letter = before == 'a' ? 'b' : 'a';
         Writer writer(self, path, letter);
-        std::this_thread::sleep_for(std::chrono::milliseconds(20 + chance() % 60));
+        // Counted from its first file on: on a busy computer it starts late, and was always killed before it wrote.
+        const auto begun = std::chrono::steady_clock::now();
+        while (beside(path).empty() && std::chrono::steady_clock::now() - begun < 10s) std::this_thread::yield();
+        if (kills % 2) std::this_thread::sleep_for(std::chrono::milliseconds(chance() % 60));  // at any moment
+        else for (const auto end = std::chrono::steady_clock::now() + std::chrono::microseconds(chance() % (1u << chance() % 13)); std::chrono::steady_clock::now() < end;) {}  // in its first file, mostly early; a sleep is too long in Windows
         writer.kill();
         const std::string what = wrong(read(path), "ab");
         check(what.empty(), "killed while writing: " + what);
