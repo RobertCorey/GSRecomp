@@ -3,7 +3,8 @@
 // A savestate brings back the whole save memory the game sees, with every file
 // as it was then, and the files on disk may be newer. So the disk takes from
 // the game only the files it saves, copies or erases; every other file stays
-// as the disk has it.
+// as the disk has it. Only a disk without any file takes all of them with the
+// first one (save_keeper.h): the save files were gone, or never there.
 //
 // A file is told by its records (save_record.h). A record's number says which
 // file it belongs to; its place in the flash does not, as the games write each
@@ -172,6 +173,18 @@ bool merge_saves(Image& disk, Image& seen, const Image& now, bool settled) {
     const bool cartridge = merge_flash(L, disk.cartridge, seen.cartridge, now.cartridge, settled);
     const bool extension = merge_extension(L, disk.extension, seen.extension, now.extension, settled);
     return cartridge || extension;
+}
+
+// RunOptions::holds_saves: whether a file was ever put there and not erased. A
+// damaged one counts, as something may still be got out of it.
+template <const RecordLayout& L, class Image>
+bool holds_saves(const Image& files) {
+    const Bytes &flash = files.cartridge, &more = files.extension;
+    for (std::size_t at = 0; at + L.bytes <= flash.size(); at += L.bytes)
+        if (present(&flash[at]) && flash[at + 7] < kRows * L.halves) return true;
+    for (std::size_t at = kHeaderBytes; at + L.bytes <= more.size(); at += L.bytes)
+        if (present(&more[at])) return true;
+    return false;
 }
 
 }  // namespace gsr::save_files

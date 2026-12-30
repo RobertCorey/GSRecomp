@@ -112,13 +112,13 @@ def check(G, view, mark):
     if not a.until(lambda: 2 in disk.files(G)):
         wrong.append("missing folder: no save comes to the disk: " + a.text[-300:])
     else:
-        expect(disk, [2], "missing folder")
+        expect(disk, [1, 2], "missing folder")          # file 1 came with the savestate
         disk.delete()
         if not a.until(lambda: 5 in disk.files(G)):
             wrong.append("folder deleted during play: the next save does not come to the disk: " + a.text[-300:])
         else:
             a.until(lambda: 2 in disk.files(G))             # written again: file 5 never lies there alone
-            expect(disk, [2, 5], "folder deleted during play")
+            expect(disk, [1, 2, 5], "folder deleted during play")
     a.stop()
 
     # The folder with the save is not there at the start, like one on a drive that is not connected, and comes back during play. The game

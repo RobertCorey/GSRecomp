@@ -43,6 +43,7 @@ struct RunOptions {
     // Tells the game's files apart, so that the save files only take the ones
     // it saves. nullptr: they are written as the game sees them, all at once.
     MergeSaves merge_saves = nullptr;
+    HoldsSaves holds_saves = nullptr;  // goes with merge_saves
 
     // Optional read-only game observer for exact, hash-gated function-entry
     // research. Installed only when the loaded ROM SHA-1 equals

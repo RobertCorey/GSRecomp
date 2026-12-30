@@ -1631,7 +1631,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 : sv.flash_enabled() ? sv.flash_bytes() : sv.eeprom_bytes(),
                 {sv.extension_data(), sv.extension_data() + sv.extension_size()}};
     };
-    SaveKeeper save_keeper(save_image(), opts.merge_saves);
+    SaveKeeper save_keeper(save_image(), opts.merge_saves, opts.holds_saves);
     struct {
         std::optional<SaveKeeper::Step> step;   // on its way to the disk
         gba::FileWriteRef cartridge, extension; // null: that file is not part of it
@@ -1707,20 +1707,25 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         const bool has_save =
             bus.save().sram_enabled() || bus.save().eeprom_enabled() ||
             bus.save().flash_enabled();
-        const bool extension = bus.save().extension_dirty() || saving.extension_again;
+        bool extension = bus.save().extension_dirty() || saving.extension_again;
         // Files 4..9 never lie there alone: whoever looks for a save, as The
         // Lost Age and the launcher do, looks for the .sav.
         std::error_code ec;
         const bool alone = (extension || extension_read) && has_save && !std::filesystem::exists(args.save_path, ec) && !ec;
-        const bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again || alone);
+        bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again || alone);
         if (!cartridge && !extension) return true;
+        SaveKeeper::Step step = save_keeper.next(save_image(), how == Flush::Playing);
+        // A savestate's files can go along with a save in the other file.
+        if (opts.merge_saves) {
+            if (has_save && save_keeper.cartridge_changed(step)) cartridge = saving.cartridge_again = true;
+            if (save_keeper.extension_changed(step)) extension = saving.extension_again = true;
+        }
         // One that cannot be copied stays unsaved and does not hold up the other.
         const bool write_cartridge = cartridge && keep_found(cartridge_file),
                    write_extension = extension && keep_found(extension_file);
         saving.held_back = write_cartridge != cartridge || write_extension != extension;
         if (saving.held_back) g_save_write_failing.store(true);
         if (!write_cartridge && !write_extension) return false;
-        SaveKeeper::Step step = save_keeper.next(save_image(), how == Flush::Playing);
         // What the game writes from here on belongs to the next step.
         if (write_cartridge) {
             bus.save().clear_dirty();

@@ -6495,6 +6495,7 @@ int main(int argc, char** argv) {
     options.paused_overlay = cheat_menu_paint;
     options.save_extension_bytes = gsr::save_files::tbs::extension_bytes();
     options.merge_saves = gsr::save_files::merge_saves<gsr::save_files::kBrokenSealRecords>;
+    options.holds_saves = gsr::save_files::holds_saves<gsr::save_files::kBrokenSealRecords>;
     gsr::qol::set_switches(kGameSwitches, kGameSwitchCount);
     install_quality_of_life();
     gsr::japanese_rom = gs::japanese();

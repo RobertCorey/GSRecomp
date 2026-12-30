@@ -227,18 +227,20 @@ void session(const char* game) {
     for (int round = 0; round < 100; ++round) {
         Cartridge play{L, random};
         Bytes disk = play.flash;                            // the save file
-        SaveKeeper keeper({disk, {}}, merge_saves<L>);
+        SaveKeeper keeper({disk, {}}, merge_saves<L>, holds_saves<L>);
         std::array<int, kRows> on_disk{}, wanted{};         // what each file held at the last look; what the game last did
         struct State { Bytes flash; };
         std::vector<State> states{{play.flash}};            // one from before the first save
         int busy = -1, text = 0;
         const auto look = [&](bool done) {
+            const bool bare = !holds_saves<L>(SaveImage{disk, {}});  // then a savestate's files may all go there
             const auto step = keeper.next({play.flash, {}}, false);
             if (keeper.cartridge_changed(step)) disk = step.disk.cartridge;
             keeper.cartridge_done(step);
             for (int f = 0; f < kRows; ++f) {
                 const int now = text_of(L, disk, f);
-                check(now == on_disk[f] || (f == busy && now == wanted[f]), game,
+                check(now == on_disk[f] || (f == busy && now == wanted[f]) ||
+                          (bare && now == text_of(L, play.flash, f)), game,
                       "a write in the middle of a save changed another file, or put an older or half a file there");
                 if (now == wanted[f] || f != busy) on_disk[f] = now;
                 if (done && f == busy) check(now == wanted[f], game, "a finished save is not on the disk");
@@ -270,13 +272,13 @@ void session(const char* game) {
             } else if (random() % 6 == 0) {
                 look(false);
                 play.flash = disk;
-                keeper = SaveKeeper({disk, {}}, merge_saves<L>);
+                keeper = SaveKeeper({disk, {}}, merge_saves<L>, holds_saves<L>);
             }
         }
     }
     // Records that never look like one save's are taken once nothing moves any more.
     Cartridge odd{L, random};
-    SaveKeeper keeper({odd.flash, {}}, merge_saves<L>);
+    SaveKeeper keeper({odd.flash, {}}, merge_saves<L>, holds_saves<L>);
     odd.write(0, 60, 600, false);
     if (L.halves == 2) odd.write(3, 61, 601, true);
     auto step = keeper.next({odd.flash, {}}, true);
@@ -289,6 +291,100 @@ void session(const char* game) {
     check(!step.waiting && step.disk.cartridge == odd.flash, game, "a save of unknown make never gets to the disk");
 }
 
+// A savestate with files 1, 2, 4 and 9, and nothing of them on the disk.
+template <const RecordLayout& L>
+void brought(const char* game) {
+    using gbarecomp::SaveImage;
+    using gbarecomp::SaveKeeper;
+    std::mt19937 random(13);
+    const std::size_t file_bytes = L.bytes * static_cast<std::size_t>(L.halves);
+    const auto place = [&](int file) { return kHeaderBytes + file_bytes * static_cast<std::size_t>(file - 4); };
+    const auto put = [&](Bytes& to, int file, int text) {
+        for (int h = 0; h < L.halves; ++h) {
+            const auto r = record(L, kRows * h, 1, text, static_cast<std::uint32_t>(text), h == L.halves - 1);
+            std::copy(r.begin(), r.end(), to.begin() + static_cast<std::ptrdiff_t>(place(file) + L.bytes * static_cast<std::size_t>(h)));
+        }
+    };
+    // Files 1, 2, 3, 4 and 9.
+    const auto held = [&](const SaveImage& i) {
+        const auto more = [&](int file) { return present(&i.extension[place(file)]) ? int(i.extension[place(file) + L.bytes / 2]) : 0; };
+        return std::array<int, 5>{text_of(L, i.cartridge, 0), text_of(L, i.cartridge, 1), text_of(L, i.cartridge, 2), more(4), more(9)};
+    };
+    using Texts = std::array<int, 5>;
+    const SaveImage none{Bytes(0x10000, 0xFF), Bytes(kHeaderBytes + 6 * file_bytes, 0)};
+    Cartridge old{L, random};
+    old.save(0, 10, 100);
+    old.save(1, 11, 101);
+    SaveImage state{old.flash, none.extension};
+    put(state.extension, 4, 14);
+    put(state.extension, 9, 19);
+    // The disk as it is after this step; with `fails` only the cartridge's file could be written.
+    SaveImage disk;
+    const auto write = [&](SaveKeeper& keeper, const SaveImage& now, bool fails = false) {
+        const auto step = keeper.next(now, false);
+        if (keeper.cartridge_changed(step)) disk.cartridge = step.disk.cartridge;
+        keeper.cartridge_done(step);
+        if (fails) return;
+        if (keeper.extension_changed(step)) disk.extension = step.disk.extension;
+        keeper.extension_done(step);
+    };
+    const auto begin = [&](const SaveImage& files) {
+        disk = files;
+        SaveKeeper keeper(files, merge_saves<L>, holds_saves<L>);
+        keeper.state_loaded(state);
+        write(keeper, state);
+        check(disk == files, game, "a savestate only loaded changed the disk");
+        return keeper;
+    };
+
+    SaveKeeper keeper = begin(none);
+    Cartridge play = old;
+    play.meanwhile = [&] {
+        write(keeper, {play.flash, state.extension});
+        check(held(disk) == Texts{} || held(disk) == Texts{10, 11, 33, 14, 19}, game, "a savestate's files went to the disk before the save was whole");
+    };
+    play.save(2, 33, 303);
+    write(keeper, {play.flash, state.extension});
+    play.meanwhile = [] {};
+    check(held(disk) == Texts{10, 11, 33, 14, 19}, game, "no save files: those of the savestate are lost with the next save");
+    keeper.state_loaded(none);                              // from here on the disk has files, and only the saved one changes
+    Cartridge fresh{L, random};
+    fresh.save(0, 40, 400);
+    write(keeper, {fresh.flash, none.extension});
+    check(held(disk) == Texts{40, 11, 33, 14, 19}, game, "a later savestate without files changed more than the file saved");
+
+    keeper = begin(none);                                   // the Autosave: only the extension moves
+    SaveImage now = state;
+    put(now.extension, 9, 29);
+    write(keeper, now);
+    check(held(disk) == Texts{10, 11, 0, 14, 29}, game, "no save files: those of the savestate are lost with the Autosave");
+
+    keeper = begin(none);                                   // one of the two files cannot be written at first
+    play.flash = old.flash;
+    play.save(2, 33, 303);
+    write(keeper, {play.flash, state.extension}, true);
+    write(keeper, {play.flash, state.extension});
+    check(held(disk) == Texts{10, 11, 33, 14, 19}, game, "a failed write lost the savestate's other files");
+
+    keeper = begin(none);
+    play.flash = old.flash;
+    for (int h = 0; h < L.halves; ++h) play.erase(kRows * h);
+    write(keeper, {play.flash, state.extension});
+    check(held(disk) == Texts{0, 11, 0, 14, 19}, game, "no save files: a file erased after the load came back, or the others are lost");
+
+    SaveImage bad = none;                                   // a damaged file may still be worth something
+    put(bad.extension, 5, 25);
+    bad.extension[place(5) + 0x20] ^= 1;
+    check(holds_saves<L>(bad), game, "a damaged file counts as none");
+    keeper = begin(bad);
+    play.flash = old.flash;
+    play.save(2, 33, 303);
+    write(keeper, {play.flash, state.extension});
+    check(held(disk) == Texts{0, 0, 33, 0, 0} && std::equal(bad.extension.begin(), bad.extension.end(), disk.extension.begin()),
+          game, "a disk with a damaged file took more than the file saved");
+    check(!holds_saves<L>(none) && holds_saves<L>(state), game, "files told wrongly");
+}
+
 }  // namespace
 
 int main() {
@@ -296,6 +392,8 @@ int main() {
     cartridge(kLostAgeRecords, "The Lost Age");
     extension(kBrokenSealRecords, "The Broken Seal");
     extension(kLostAgeRecords, "The Lost Age");
+    brought<kBrokenSealRecords>("The Broken Seal");
+    brought<kLostAgeRecords>("The Lost Age");
     session<kBrokenSealRecords>("The Broken Seal");
     session<kLostAgeRecords>("The Lost Age");
     if (!failures) std::puts("save_merge: all passed");

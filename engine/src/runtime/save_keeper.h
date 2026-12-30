@@ -19,6 +19,8 @@ struct SaveImage {
 // True when a file has all its parts but they do not look like one save's.
 // `settled`: nothing has moved for a while, so such a file is taken as it is.
 using MergeSaves = bool (*)(SaveImage& disk, SaveImage& seen, const SaveImage& now, bool settled);
+// Whether there is any file in it, be it a damaged one.
+using HoldsSaves = bool (*)(const SaveImage& files);
 
 class SaveKeeper {
 public:
@@ -28,15 +30,27 @@ public:
     };
 
     // merge nullptr: the files get the game's view as it is.
-    SaveKeeper(SaveImage files, MergeSaves merge)
-        : merge_(merge), disk_(files), seen_(std::move(files)) {}
+    SaveKeeper(SaveImage files, MergeSaves merge, HoldsSaves holds)
+        : merge_(merge), holds_(holds), disk_(files), seen_(std::move(files)) {}
 
     // regular: called again about a second of play after the last such call,
     // so that a save memory that has not moved since is at rest.
     Step next(SaveImage now, bool regular) {
         if (!merge_) return {now, now, false};
-        Step step{disk_, seen_, false};
-        step.waiting = merge_(step.disk, step.seen, now, regular && last_ == now);
+        const bool settled = regular && last_ == now;
+        const auto merged = [&] {
+            Step s{disk_, seen_, false};
+            s.waiting = merge_(s.disk, s.seen, now, settled);
+            return s;
+        };
+        Step step = merged();
+        // The first file saved or erased since a savestate, and the disk has
+        // none that is newer: the savestate's others go along, or they would
+        // be lost with the game. Kept in seen_, in case a write fails.
+        if (step.seen != seen_ && seen_ != disk_ && !holds_(disk_)) {
+            seen_ = disk_;
+            step = merged();
+        }
         if (!step.waiting) last_.reset();
         else if (regular) last_ = std::move(now);
         return step;
@@ -58,6 +72,7 @@ public:
 
 private:
     MergeSaves merge_;
+    HoldsSaves holds_;
     SaveImage disk_, seen_;
     std::optional<SaveImage> last_;
 };

@@ -174,6 +174,7 @@ int branch(std::uint32_t pc, std::uint32_t original, std::uint32_t* out_decision
 
 void tla_install_save_files(gbarecomp::RunOptions& options) {
     options.merge_saves = sf::merge_saves<sf::kLostAgeRecords>;
+    options.holds_saves = sf::holds_saves<sf::kLostAgeRecords>;
     // Japan's file box is another routine, and the Chinese patch draws its own
     // slots: those ROMs keep the game's three files, without an extension.
     if (tla_rom::wide_text()) return;
