@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "game_report.h"
 #include "gs_text_encode.h"
 #include "host_config_ui.h"
 #include "random_weapons.h"
@@ -86,7 +87,26 @@ struct State {
 };
 inline State state;
 
-inline void install(const Game& g) { state.game = &g; }
+// What a button of the page leaves for the next game frame, by name: for the
+// debug server, which has no page to click.
+inline bool request(const std::string& op, unsigned hero, unsigned value) {
+    static const std::pair<const char*, Op> ops[] = {
+        {"coins", Op::Coins}, {"level", Op::Level}, {"give", Op::Give}, {"remove", Op::Remove},
+        {"give_djinni", Op::GiveDjinni}, {"take_djinni", Op::TakeDjinni}};
+    for (const auto& [name, code] : ops) {
+        if (op != name) continue;
+        if (code != Op::Coins && (!state.game || hero >= static_cast<unsigned>(state.game->items->heroes))) return false;
+        std::lock_guard<std::mutex> hold(state.lock);
+        state.requests.push_back({code, hero, value});
+        return true;
+    }
+    return false;
+}
+
+inline void install(const Game& g) {
+    state.game = &g;
+    gbarecomp::save_editor_request = request;
+}
 
 inline unsigned count_of(std::uint16_t word) { return (word >> 11) + 1u; }
 

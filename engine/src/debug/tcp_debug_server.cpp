@@ -1129,6 +1129,20 @@ void dispatch(const TcpDebugServer::Context& ctx, std::string_view req,
         out = "{\"ok\":true,\"sheet\":" + seed_sheet() + '}';
         return;
     }
+    // A button of the save editor, whose page is the window's.
+    if (contains("\"save_editor\"")) {
+        std::string op;
+        uint64_t hero = 0, value = 0;
+        extract_string(req, "\"op\"", op);
+        extract_uint(req, "\"hero\"", hero);
+        extract_uint(req, "\"value\"", value);
+        if (!save_editor_request || !save_editor_request(op, static_cast<unsigned>(hero), static_cast<unsigned>(value))) {
+            emit_error(out, "no such change");
+            return;
+        }
+        out = "{\"ok\":true}";
+        return;
+    }
     // A press of one of the game's own hotkeys (game_hotkeys.h), as the
     // window's keyboard and controller give it; acts with the next frame.
     if (contains("\"game_hotkey\"")) {

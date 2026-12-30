@@ -1710,6 +1710,101 @@ def infinite(view, mark, G):
     return wrong
 
 
+def save_editor(view, mark, G):
+    """The save editor's changes, its page left aside (`window: save editor` clicks it): coins, a level, an item and a Djinni change what
+    they name and nothing else; a Djinni given and taken away leaves no trace; what cannot be is refused. What was changed comes back
+    from the game's own save, both trackers agree with it, and the next fight can be won. A Challenge Mode game refuses it all."""
+    wrong, herb, most = [], 180, 999999
+    bag = lambda r: [w for w in struct.unpack_from("<15H", r, 0xD8) if w]                   # noqa: E731
+    djinn = lambda r: (struct.unpack_from("<4I", r, 0xF8), tuple(r[0x118:0x11C]))           # noqa: E731
+
+    def now(g):
+        return dict(coins=g.coins(), flags=g.read(g.FLAGS, 0x200), heroes=[g.read(g.UNITS + 332 * i, 332) for i in range(8)])
+
+    def change(g, op, hero, value, may=()):
+        """That hero's record before and after, once nothing but `may` and the hero has changed."""
+        a = now(g)
+        g.c(cmd="save_editor", op=op, hero=hero, value=value)
+        g.run(4)
+        b = now(g)
+        others = [i for i in range(8) if i != hero and a["heroes"][i] != b["heroes"][i]]
+        if others or any(a[k] != b[k] for k in ("coins", "flags") if k not in may):
+            wrong.append(f"{op} {value} for hero {hero} also changes {others or 'coins or flags'}")
+        return a["heroes"][hero], b["heroes"][hero]
+    with G(view, options=dict(DjinnTracker=1, TreasureTracker=1)) as g:
+        begin(g)
+        g.keys("ST .*60 B .*60")
+        for want, value in ((1234, 1234), (most, most + 5), (0, 0), (4321, 4321)):
+            a, b = change(g, "coins", 0, value, ("coins",))
+            if g.coins() != want or a != b:
+                wrong.append(f"coins set to {value} are {g.coins()}")
+        for me in g.members():
+            start = g.read(g.UNITS + 332 * me, 332)
+            a, b = change(g, "level", me, start[15] + 3)
+            if b[15] != a[15] + 3 or bag(a) != bag(b) or djinn(a) != djinn(b) or b[0x34:0x36] == a[0x34:0x36]:
+                wrong.append(f"hero {me}: level {a[15]} raised by 3 is {b[15]}, bag {bag(a)} and {bag(b)}")
+            for low in (start[15], b[15], 100):             # only up, and not above 99
+                a, b = change(g, "level", me, low)
+                if a != b:
+                    wrong.append(f"hero {me}: level {a[15]} set to {low} changes something")
+            count = lambda r: sum((w >> 11) + 1 for w in bag(r) if w & 511 == herb)         # noqa: E731
+            a, b = change(g, "give", me, herb)
+            if count(b) != count(a) + 1 or [w for w in bag(b) if w & 511 != herb] != [w for w in bag(a) if w & 511 != herb]:
+                wrong.append(f"hero {me}: a Herb given to {bag(a)} makes {bag(b)}")
+            slots = [w & 511 for w in struct.unpack_from("<15H", b, 0xD8)]
+            c, d = change(g, "remove", me, slots.index(herb))
+            if bag(d) != bag(a):
+                wrong.append(f"hero {me}: given a Herb and taken away, {bag(a)} is {bag(d)}")
+            worn = next((i for i, w in enumerate(struct.unpack_from("<15H", d, 0xD8)) if w >> 9 & 1), None)
+            if worn is not None and len(set(change(g, "remove", me, worn))) > 1:
+                wrong.append(f"hero {me}: something worn can be removed")
+            per, owned = {"tbs": 7, "tla": 18}[g.which], [struct.unpack_from("<4I", r, 0xF8) for r in now(g)["heroes"]]
+            for e in range(4):
+                free = next(i for i in range(per - 1, -1, -1) if not any(o[e] >> i & 1 for o in owned))
+                flags = g.read(g.FLAGS, 0x200)
+                a, b = change(g, "give_djinni", me, 32 * e + free, ("flags",))
+                if djinn(b)[0][e] != djinn(a)[0][e] | 1 << free or djinn(b)[1][e] != djinn(a)[1][e] + 1 or not g.flag(0x30 + 20 * e + free):
+                    wrong.append(f"hero {me}: Djinni {free} of element {e} given to {djinn(a)} makes {djinn(b)}")
+                wrong += [f"after a Djinni was given {w}" for w in trackers.agree(g)]
+                other = next(i for i in range(8) if i != me)
+                if len(set(change(g, "give_djinni", other, 32 * e + free))) > 1 or len(set(change(g, "take_djinni", other, 32 * e + free))) > 1:
+                    wrong.append(f"another hero gets or loses the Djinni that hero {me} holds")
+                b, c = change(g, "take_djinni", me, 32 * e + free, ("flags",))
+                if c != a or g.read(g.FLAGS, 0x200) != flags:
+                    wrong.append(f"hero {me}: Djinni {free} of element {e}, given and taken away, leaves its mark on bytes {[hex(i) for i in range(332) if a[i] != c[i]]}")
+                if e != 1:                                  # three stay
+                    change(g, "give_djinni", me, 32 * e + free, ("flags",))
+                    owned = [struct.unpack_from("<4I", r, 0xF8) for r in now(g)["heroes"]]
+        me = g.members()[0]
+        for _ in range(16):                                 # a full bag takes no more
+            change(g, "give", me, 1)
+        a, b = change(g, "give", me, 1)
+        if a != b or len(bag(b)) != 15:
+            wrong.append(f"a full bag of {len(bag(a))} takes one more: {len(bag(b))}")
+        kept = now(g)
+        with save_and_continue(g, view) as again:
+            back = now(again)
+            for i in again.members():
+                if back["heroes"][i][:0x12B] != kept["heroes"][i][:0x12B]:
+                    wrong.append(f"hero {i} comes back from the save with other bytes at {[hex(k) for k in range(0x12B) if back['heroes'][i][k] != kept['heroes'][i][k]]}")
+            if back["coins"] != kept["coins"]:
+                wrong.append(f"{kept['coins']} coins come back as {back['coins']}")
+            again.run(5)
+            wrong += [f"after loading {w}" for w in trackers.agree(again)]
+            meet(again)
+            fought(again, wrong, "after the changes")
+            wrong += again.complaints()
+    with G(view) as g:
+        begin(g, heroes=(0,))
+        before = now(g)
+        for op, value in (("coins", 777), ("level", 9), ("give", herb), ("give_djinni", 3)):
+            g.c(cmd="save_editor", op=op, hero=g.members()[0], value=value)
+        g.run(5)
+        if now(g) != before:
+            wrong.append("a Challenge Mode game lets the save editor change it")
+    return wrong
+
+
 def seed_sheet(view, mark, G):
     """The seed's spoiler sheet with Psynergy by class: no two entries have the same name, a class of the story that nobody of the run can have
     is left out, and what a hero knows is what the sheet has for them and for the class the game says they are in: the usual one, and
@@ -1943,5 +2038,5 @@ def cases(which):
              + ((challenge_finals,) if which == "tbs" else (custom_battle_alone, custom_battle_story_boss))] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
           lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar, tracker_lists, tracker_windows,
-                                                                  auto_psynergy, select_only, psynergy_ring, infinite, seed_sheet,
+                                                                  auto_psynergy, select_only, psynergy_ring, infinite, save_editor, seed_sheet,
                                                                   *((opening_fight,) if which == "tbs" else ()), drop_chance, encounter_rate, encounters, debug_rooms)]
