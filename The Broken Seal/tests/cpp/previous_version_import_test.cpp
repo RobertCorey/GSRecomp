@@ -120,6 +120,30 @@ void stopped(const fs::path& base) {
     }
 }
 
+// Files from a disc or a backup are often write-protected: their copies come over, keep their time, and can be written.
+void write_protected(const fs::path& base) {
+    const fs::path old = base / "protected", now = base / "from protected";
+    release(old);
+    release(now);
+    const auto all_write = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+    const char* const names[] = {"ROMs/one.gba", "Saves/The Broken Seal.sav", "games/The Broken Seal/game_options.ini"};
+    for (const char* name : names) {
+        write(old / name, std::string("old ") + name);
+        fs::permissions(old / name, all_write, fs::perm_options::remove);
+    }
+    const auto result = import(old, now);
+    check(result.copied == 3, "write-protected files: " + std::to_string(result.copied) + " of 3 copied");
+    for (const char* name : names) {
+        check((fs::status(old / name).permissions() & all_write) == fs::perms::none, std::string("protection taken off the old file: ") + name);
+        std::error_code ec;
+        const auto age = fs::last_write_time(now / name, ec) - fs::last_write_time(old / name);
+        check(!ec && age < std::chrono::seconds(2) && age > -std::chrono::seconds(2), std::string("another time: ") + name);
+        write(now / name, "newer");
+        check(files(now)[name] == "newer", std::string("the copy can't be written: ") + name);
+        fs::permissions(old / name, fs::perms::owner_write, fs::perm_options::add);  // or Windows can't clean up
+    }
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -128,6 +152,7 @@ int main(int, char**) {
         fs::create_directories(root);
         run(fs::canonical(root));
         stopped(fs::canonical(root));
+        write_protected(fs::canonical(root));
     } catch (const std::exception& e) { check(false, e.what()); }
     std::error_code ignored;
     fs::remove_all(root, ignored);

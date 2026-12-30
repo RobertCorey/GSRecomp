@@ -87,6 +87,7 @@ inline void copy_preserving_time(const fs::path& source, const fs::path& destina
     fs::path backup;
     try {
         fs::copy_file(source, temporary, fs::copy_options::none);
+        fs::permissions(temporary, fs::perms::owner_write, fs::perm_options::add);  // a copy of a write-protected file, which no save could replace
         fs::last_write_time(temporary, fs::last_write_time(source));
         if (!same_bytes(source, temporary)) throw std::runtime_error("Copy verification failed: " + text(temporary));
         if (path_present(destination)) {
