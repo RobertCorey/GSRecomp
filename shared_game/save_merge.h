@@ -97,6 +97,13 @@ inline void put_file(const RecordLayout& l, Bytes& to, const Bytes& now, int fil
     }
 }
 
+// Whether a record of files 1 to 3 is there, be it a damaged or a half one.
+inline bool holds_records(const RecordLayout& l, const Bytes& flash) {
+    for (std::size_t at = 0; at + l.bytes <= flash.size(); at += l.bytes)
+        if (present(&flash[at]) && flash[at + 7] < kRows * l.halves) return true;
+    return false;
+}
+
 // Files 1 to 3, in the cartridge's flash (save_keeper.h MergeSaves).
 inline bool merge_flash(const RecordLayout& l, Bytes& disk, Bytes& seen, const Bytes& now, bool settled) {
     if (disk.size() != now.size() || seen.size() != now.size()) return false;
@@ -106,8 +113,10 @@ inline bool merge_flash(const RecordLayout& l, Bytes& disk, Bytes& seen, const B
         return false;
     };
     // The disk holds no save that this could lose, and what the game has is
-    // none we know: better on disk as it is than dropped.
+    // none we know: better on disk as it is than dropped. The start of a first
+    // save looks the same, so records with a file's number have to be at rest.
     if (now != seen && !any_file(disk) && !any_file(now)) {
+        if (!settled && holds_records(l, now)) return true;
         disk = seen = now;
         return false;
     }
@@ -179,9 +188,8 @@ bool merge_saves(Image& disk, Image& seen, const Image& now, bool settled) {
 // damaged one counts, as something may still be got out of it.
 template <const RecordLayout& L, class Image>
 bool holds_saves(const Image& files) {
-    const Bytes &flash = files.cartridge, &more = files.extension;
-    for (std::size_t at = 0; at + L.bytes <= flash.size(); at += L.bytes)
-        if (present(&flash[at]) && flash[at + 7] < kRows * L.halves) return true;
+    if (holds_records(L, files.cartridge)) return true;
+    const Bytes& more = files.extension;
     for (std::size_t at = kHeaderBytes; at + L.bytes <= more.size(); at += L.bytes)
         if (present(&more[at])) return true;
     return false;

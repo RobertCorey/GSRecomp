@@ -382,6 +382,40 @@ void brought(const char* game) {
     write(keeper, {play.flash, state.extension});
     check(held(disk) == Texts{0, 0, 33, 0, 0} && std::equal(bad.extension.begin(), bad.extension.end(), disk.extension.begin()),
           game, "a disk with a damaged file took more than the file saved");
+    // The first save ever, looked at all along and left in the middle for the savestate.
+    disk = none;
+    SaveKeeper first(none, merge_saves<L>, holds_saves<L>);
+    Cartridge begun{L, random};
+    SaveImage half = none;
+    begun.meanwhile = [&] {
+        write(first, {begun.flash, none.extension});
+        check(!holds_saves<L>(disk), game, "the beginning of the first save went to the disk");
+    };
+    begun.write(0, 50, 500, false);
+    if (L.halves == 1) check(begun.flash != none.cartridge, game, "nothing was begun");
+    if (L.halves == 2) half.cartridge = begun.flash;
+    write(first, half);
+    first.state_loaded(state);
+    play.flash = old.flash;
+    play.save(2, 33, 303);
+    write(first, {play.flash, state.extension});
+    check(held(disk) == Texts{10, 11, 33, 14, 19}, game, "a first save left in the middle: the savestate's files are lost");
+
+    // Only a damaged file 1 on the disk, and a savestate without files.
+    Cartridge broken{L, random};
+    broken.save(0, 60, 600);
+    for (std::size_t at = 0; at + L.bytes <= broken.flash.size(); at += L.bytes)
+        if (present(&broken.flash[at])) broken.flash[at + 0x40] ^= 1;
+    disk = {broken.flash, none.extension};
+    SaveKeeper damaged(disk, merge_saves<L>, holds_saves<L>);
+    damaged.state_loaded(none);
+    Cartridge anew{L, random};
+    anew.meanwhile = [&] {
+        write(damaged, {anew.flash, none.extension});
+        check(disk.cartridge == broken.flash || text_of(L, disk.cartridge, 1) == 61, game, "a damaged file was wiped by a save under way");
+    };
+    anew.save(1, 61, 601);
+
     check(!holds_saves<L>(none) && holds_saves<L>(state), game, "files told wrongly");
 }
 

@@ -35,7 +35,8 @@ public:
 
     // regular: called again about a second of play after the last such call,
     // so that a save memory that has not moved since is at rest.
-    Step next(SaveImage now, bool regular) {
+    // unknown: the disk has files that were not there at the start.
+    Step next(SaveImage now, bool regular, bool unknown = false) {
         if (!merge_) return {now, now, false};
         const bool settled = regular && last_ == now;
         const auto merged = [&] {
@@ -47,7 +48,7 @@ public:
         // The first file saved or erased since a savestate, and the disk has
         // none that is newer: the savestate's others go along, or they would
         // be lost with the game. Kept in seen_, in case a write fails.
-        if (step.seen != seen_ && seen_ != disk_ && !holds_(disk_)) {
+        if (step.seen != seen_ && seen_ != disk_ && !unknown && !holds_(disk_)) {
             seen_ = disk_;
             step = merged();
         }

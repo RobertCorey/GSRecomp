@@ -1637,6 +1637,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         gba::FileWriteRef cartridge, extension; // null: that file is not part of it
         bool cartridge_again = false, extension_again = false;
         bool held_back = false;                 // a file was left out, see keep_found
+        bool found_later = false;               // the disk had files that were not there at the start
     } saving;
     // Not read at the start, and not written since: one found there later, on
     // a drive that was connected meanwhile, is a save this game knows nothing of.
@@ -1714,7 +1715,14 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         const bool alone = (extension || extension_read) && has_save && !std::filesystem::exists(args.save_path, ec) && !ec;
         bool cartridge = has_save && (bus.save().dirty() || saving.cartridge_again || alone);
         if (!cartridge && !extension) return true;
-        SaveKeeper::Step step = save_keeper.next(save_image(), how == Flush::Playing);
+        // A file found there later may hold newer saves than a savestate, also
+        // once it was copied and before the first save is whole.
+        const auto found = [&](const SaveFile& file) {
+            std::error_code e;
+            return file.absent && (std::filesystem::exists(file.path, e) || e);
+        };
+        if (found(cartridge_file) || found(extension_file)) saving.found_later = true;
+        SaveKeeper::Step step = save_keeper.next(save_image(), how == Flush::Playing, saving.found_later);
         // A savestate's files can go along with a save in the other file.
         if (opts.merge_saves) {
             if (has_save && save_keeper.cartridge_changed(step)) cartridge = saving.cartridge_again = true;

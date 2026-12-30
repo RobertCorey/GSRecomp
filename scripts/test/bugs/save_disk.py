@@ -11,6 +11,7 @@ import android
 import android_game
 import build
 import game
+from bugs.savestate_brings_files import save as save_at
 from bugs.savestate_keeps_files import files, save
 from game import Game, LostAge
 
@@ -83,14 +84,22 @@ def check(G, view, mark):
         save(g, 3)                                          # file 5, in the companion file
         second = first + [["run", 12000, 0]] + g.steps      # time to delete the folder in between
         folder = g.dir
+        more = g.dir + "/more.state"                        # with files 1, 2 and 5
+        g.store(more)
+        g.load(more)
+        more_start = g.run(1)["frame"]
+        g.steps = []
+        save_at(g, "U", "U")                                # into file 3
+        third = [["run", 12000, 0]] + g.steps
     once, n = alone.presses(first, start)
     later_once, _ = alone.presses([["run", 12000, 0]] + first, start)   # time to block the folder first
     twice, m = alone.presses(second, start)
+    into_3, _ = alone.presses(third, more_start)
     before = files(G, old)
     if list(before) != [1]:
         return [f"the save to begin with is not there: {before}"]
 
-    def begin(name, keys, frames, there=True, **more):
+    def begin(name, keys, frames, there=True, state=state, **more):
         saves = os.path.join(folder, name, "Saves")
         if there is not None:                               # else it is made already
             os.makedirs(saves if there else os.path.dirname(saves))
@@ -142,6 +151,22 @@ def check(G, view, mark):
             kept = [n for n in os.listdir(disk.folder) if n.startswith(name + ".found")]
             if len(kept) != 1 or not filecmp.cmp(os.path.join(disk.folder, kept[0]), old, shallow=False):
                 wrong.append(f"folder comes back: the {name} that was in it is not kept once: {kept}")
+
+        # The same with a savestate that has files of its own: they do not replace the companion file that came back.
+        path = os.path.join(folder, "older", "Saves", "game.sav")
+        os.makedirs(os.path.dirname(path))
+        disk = Disk(None, path)
+        for name in KEPT:
+            shutil.copy(old, os.path.join(disk.folder, name))
+        disk.block()
+        _, a = begin("older", into_3, REST, there=None, state=more)
+        a.until(lambda: "input_replay=" in a.text)
+        disk.unblock(a)
+        if not a.until(lambda: 3 in disk.files(G)):
+            wrong.append("folder comes back, savestate with files: the save does not come to the disk: " + a.text[-300:])
+        a.stop()
+        if not filecmp.cmp(path + "4-9", old, shallow=False):
+            wrong.append("folder comes back: the savestate's files replaced files 4 to 9 that nobody saved")
 
     # The one that came back cannot be read, so it is neither copied nor replaced. The companion file is written all the same.
     if build.ON != "android" and os.name != "nt" and os.geteuid():
