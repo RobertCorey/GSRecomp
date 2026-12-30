@@ -1088,6 +1088,11 @@ bool local_music_select(unsigned track) {
     return b && b->local_music.select(track);
 }
 
+bool local_music_plays_once() {
+    Backend* b = s_current_audio_backend;
+    return b && b->local_music.plays_once();
+}
+
 void local_music_playback(bool active, bool paused, float gain, bool restart) {
     Backend* b = s_current_audio_backend;
     if (b) b->local_music.playback(active, paused, gain, restart);
@@ -4568,6 +4573,7 @@ HostWindow::~HostWindow() = default;
 bool local_music_ready() { return false; }
 bool local_music_available() { return false; }
 bool local_music_select(unsigned) { return false; }
+bool local_music_plays_once() { return false; }
 void local_music_playback(bool, bool, float, bool) {}
 
 void set_screen_veil(bool, bool) {}

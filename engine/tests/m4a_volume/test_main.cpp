@@ -1,5 +1,6 @@
 // F1 > Audio's music, effects and speech volumes (local_music_m4a.h) on the
-// shared track layout, in the codegen tests' flat memory.
+// shared track layout, in the codegen tests' flat memory, and when a
+// recording pauses with the game's song.
 #include "local_music_m4a.h"
 #include "stubs.h"
 
@@ -11,6 +12,7 @@
 namespace {
 std::map<std::string, int> g_options;
 float g_recording_gain = -1.0f;
+bool g_recording_paused = false, g_plays_once = true;
 
 void expect(bool ok, const char* message) {
     if (!ok) {
@@ -26,7 +28,11 @@ int game_option_get(const char* key, int fallback) {
     return it == g_options.end() ? fallback : it->second;
 }
 bool local_music_select(unsigned track) { return track != 0; }
-void local_music_playback(bool, bool, float gain, bool) { g_recording_gain = gain; }
+bool local_music_plays_once() { return g_plays_once; }
+void local_music_playback(bool, bool paused, float gain, bool) {
+    g_recording_paused = paused;
+    g_recording_gain = gain;
+}
 }  // namespace gbarecomp
 
 int main() {
@@ -90,6 +96,32 @@ int main() {
     expect(g_recording_gain == 0.5f, "a recording ignored the music volume");
     expect(gain(4, 200) == 0, "a replaced song was still heard");
     expect(gain(0, 200) == 100 && gain(25, 200) == 40, "a recording muted other players");
+
+    // A song that ends by itself lets a play-once recording ring out; one that
+    // is stopped, faded out or loaded after its end does not.
+    const auto song = [&](std::uint32_t status, std::uint16_t fade = 0, bool loaded = false) {
+        bus_write_u32(kInfo + 4u, status);
+        bus_write_u16(kInfo + 0x24u, fade);
+        bus_write_u8(kTracks, (status & 0xFFFFu) != 0 ? 0x80 : 0);
+        music.update(loaded);
+        return !g_recording_paused;
+    };
+    constexpr std::uint32_t kPlaying = 0x7Fu, kEnded = 0x80000000u;
+    g_options["MusicVolume"] = 100;
+    bus_write_u8(kTracks + 0x13u, 32);
+    expect(song(kPlaying) && g_recording_gain == 0.5f, "a playing song's recording is silent");
+    expect(song(kEnded) && song(kEnded) && g_recording_gain == 0.5f,
+           "a recording was cut off, or grew loud, where its song ended");
+    expect(!song(kEnded, 0, true) && !song(kEnded), "a song loaded after its end was heard");
+    g_plays_once = false;
+    expect(song(kPlaying) && !song(kEnded), "a looping recording went on after its song");
+    g_plays_once = true;
+    expect(song(kPlaying) && !song(kEnded | kPlaying) && !song(kEnded),
+           "a recording went on after its song was stopped");
+    expect(song(kPlaying, 4) && !song(kEnded), "a recording came back after its song faded out");
+    expect(song(kPlaying) && song(kEnded), "the next song did not ring out");
+    music.header_write(player.header_store, player.info, songs[0].header, 4u);
+    expect(!song(kEnded), "a new song rang out before it played");
 
     std::puts("m4a volume tests passed");
     return 0;

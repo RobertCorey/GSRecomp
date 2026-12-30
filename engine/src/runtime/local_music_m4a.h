@@ -97,6 +97,7 @@ public:
         if (pc != player_.header_store || address != player_.info || width != 4u ||
             !enabled())
             return;
+        playing_ = ringing_ = false;
         // MPlayStart has not initialised the new tracks yet.
         player_state(header, 0, 1.0f, true);
     }
@@ -136,8 +137,9 @@ public:
         if (read_volumes() || restart) refresh_gains(all_tracks(), kAllTracks);
         const bool was_active = active_;
         if (enabled()) {
-            player_state(bus_read_u32(player_.info), bus_read_u32(player_.info + 4),
-                         volume_gain(), restart);
+            const std::uint32_t status = bus_read_u32(player_.info + 4);
+            if (!ring_out(status, restart)) gain_ = volume_gain();
+            player_state(bus_read_u32(player_.info), status, gain_, restart);
         } else if (active_) {
             active_ = false;
             local_music_playback(false, false, 0.0f, false);
@@ -228,18 +230,34 @@ private:
                    : 1.0f;
     }
 
+    // A song that ends by itself leaves the driver "paused" without a track.
+    // Its last notes still die away in the game, so a recording that plays
+    // once plays to its own end too, as loud as it was. A song that is faded
+    // out ends with the same status, but a fade ran the frame before; one
+    // that is stopped keeps its track bits.
+    bool ring_out(std::uint32_t status, bool restart) {
+        ringing_ = !restart && status == kPaused && (playing_ || ringing_);
+        playing_ = (status & kPaused) == 0 && (status & 0xFFFFu) != 0 &&
+                   bus_read_u16(player_.info + 0x24) == 0;
+        return ringing_;
+    }
+
     // status bit 31: paused. Volume follows the running song's driver.
     void player_state(std::uint32_t header, std::uint32_t status,
                       float gain, bool restart) {
         active_ = local_music_select(recording_for(header));
-        local_music_playback(active_, (status & 0x80000000u) != 0,
+        local_music_playback(active_, (status & kPaused) != 0 &&
+                                          !(ringing_ && local_music_plays_once()),
                              gain * static_cast<float>(music_percent_) / 100.0f, restart);
     }
 
     Player player_;
     const Recording* songs_;
     std::size_t song_count_;
+    static constexpr std::uint32_t kPaused = 0x80000000u;
     bool active_ = false;
+    bool playing_ = false, ringing_ = false;  // see ring_out
+    float gain_ = 1.0f;
     int music_percent_ = 100, effects_percent_ = 100, speech_percent_ = 100;
     std::uint32_t source_header_ = 0, selected_header_ = 0;
 };
