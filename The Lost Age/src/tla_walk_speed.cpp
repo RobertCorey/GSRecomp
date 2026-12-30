@@ -183,12 +183,17 @@ int climb_down_test(uint32_t pc, uint32_t original, uint32_t* out_value) {
 
 const uint32_t kDebugByteBranchPc = TLA_ROM(0x08027274u);  // beq: byte 0
 const uint32_t kDebugKeyBranchPc = TLA_ROM(0x08027282u);   // beq: L up
+// A cell's fourth byte: 0x20 a ledge, 0x40 a ladder, 0x80 a gap to jump, 2 something to push.
+const gsr::walk_through_walls::Field kField{0x0300006Cu, 0x03001150u, 0x184u, 0x1A4u,
+                                            [](uint8_t, uint8_t more) { return (more & 0xE2) != 0; }};
 
 int (*g_next_branch)(uint32_t, uint32_t, uint32_t*) = nullptr;
 
 int walk_through_walls_branch(uint32_t pc, uint32_t original,
                               uint32_t* out_decision) {
-    if (pc == kDebugByteBranchPc || pc == kDebugKeyBranchPc)
+    if (pc == kDebugByteBranchPc)
+        return gsr::walk_through_walls::decide_first_branch(kField, original, out_decision);
+    if (pc == kDebugKeyBranchPc)
         return gsr::walk_through_walls::decide_branch(original, out_decision);
     return g_next_branch ? g_next_branch(pc, original, out_decision) : 0;
 }

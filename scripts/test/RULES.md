@@ -137,14 +137,14 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Shown by: `game: option autosave`, `tla game: autosave row *`
 
 ### Battle speed
-- Label: beta
+- Label: stable
 - Rule: With the same choices a fight at 2x or 4x goes the same way, blow by blow, only faster.
 - Shown by: `game: option battle speed`
 
 ### Walking speed and encounters
-- Label: beta
+- Label: stable
 - Rule: Walking faster leads to the same places and through no wall. Fewer fights are the same fights.
-- Shown by: `nothing yet`, `game: option walking speed`, `game: option encounter rate`, `game: option encounters`
+- Shown by: `game: option walking speed`, `game: option encounter rate`, `game: option encounters`, `game: option same fights`
 
 ### Better Psynergy
 - Label: beta
@@ -164,10 +164,10 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Shown by: `nothing yet`, `game: option rewards`, `game: option infinite`, `tbs game: option opening fight`, `game: option drop chance`, `game: option debug rooms`, `window: save editor`
 
 ### Walk through walls
-- Label: beta
+- Label: stable
 - Rule: With the cheat on, the hero passes walls, cliffs and people; doors, exits and events work as before. Off, and in Challenge Mode,
   he is stopped where the original stops him.
-- Shown by: `nothing yet`, `game: option walk through walls`
+- Shown by: `game: option walk through walls`, `game: option through people not doors`
 
 ### Custom Battle
 - Label: stable

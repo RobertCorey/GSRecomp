@@ -18,10 +18,8 @@ namespace gsr::walk_through_walls {
 const std::uint32_t kDebugByteBranchPc = gs::rom(0x0800ED22u);  // beq: byte 0
 const std::uint32_t kDebugKeyBranchPc = gs::rom(0x0800ED34u);   // beq: L up
 
-// Not constexpr: the addresses are runtime constants (gs::rom), which Clang
-// rejects in a constexpr function.
-inline bool is_branch(std::uint32_t pc) {
-    return pc == kDebugByteBranchPc || pc == kDebugKeyBranchPc;
-}
+// Kinds of cell: 252 a ledge, 253 a ladder, 254 a gap to jump.
+inline const Field kField{gs::ram(0x03001EBCu), gs::ram(0x03001AE8u), 0x19Cu, 0x1B8u,
+                          [](std::uint8_t kind, std::uint8_t) { return kind >= 252 && kind <= 254; }};
 
 }  // namespace gsr::walk_through_walls

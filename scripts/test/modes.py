@@ -1888,6 +1888,123 @@ def encounter_rate(view, mark, G):
     return [f"the hero ends elsewhere: {ends}"] if len(set(ends)) > 1 else []
 
 
+def through_people_not_doors(view, mark, G):
+    """The cheat Walk through walls: he walks straight through a person who otherwise makes him step aside or stop. A house door, a talk and a ladder
+    up and down go as without the cheat, frame for frame. Behind a door that has answered once the wall is clear."""
+    tbs = G.which == "tbs"
+    door, ladder, top = ((5, 1), (24, 648, 0, 424), 64) if tbs else ((44, 1), (17, 472, 0, 232), 32)
+
+    def tour(cheat):
+        with G(view, options={"WalkThroughWalls": cheat}) as g:
+            begin(g)
+            g.keys("ST .*60 B .*60")
+            stand(g, *TALKS[g.which])
+            g.tap("A", 60)
+            talk = g.mode(), g.hero()
+            g.keys("B .*60 B .*60 B .*60 B .*60")
+            g.warp(*door)
+            g.run(250)
+            through = []                                    # in at the door and out again
+            for k, frames in (("U", 170 if tbs else 100), ("D", 240)):
+                for _ in range(frames // 5):
+                    g.run(5, k)
+                    through.append((g.room(), g.hero()))
+                    if k == "D" and g.room() == door[0] and g.hero():
+                        break
+                if k == "U":                                # inside: somebody in his way
+                    inside = through[-1][0]
+                    g.until(lambda: g.mode() == "free", 300)
+                    g.run(10)
+                    x, y, height = g.hero()[:3]
+                    field = g.u32(g.FIELD)
+                    people = [a for a in (g.u32(field + 0x14 + 4 * n) for n in range(8, 40)) if a and g.u32(a + 8)]
+                    back = g.dir + "/inside.st"
+                    g.store(back)
+                    near = []
+                    for _ in range(70):
+                        if people:
+                            g.poke([(people[0] + 8, struct.pack("<3i", x << 16, height << 16, (y + 24) << 16))])
+                        g.run(1, "D")
+                        near.append(abs(g.hero()[0] - x) + abs(g.hero()[1] - y - 24) if g.hero() else 99)
+                    g.load(back)
+            climbs = []
+            stand(g, *ladder)
+            for k in "UD":
+                rail = []
+                for _ in range(60):
+                    g.run(3, k)
+                    rail.append(g.hero()[1:3])
+                    if rail[-1][1] == (top if k == "U" else 0):
+                        break
+                climbs.append(rail)
+                g.run(2, k)
+            return inside, through, min(near), len(people), talk, climbs, g.complaints()
+    off, on = tour(0), tour(1)
+    wrong = off[-1] + on[-1]
+    if off[0] == door[0] or not off[3] or off[4][0] != "busy" or [r[-1][1] for r in off[5]] != [top, 0]:
+        return wrong + [f"this shows nothing: door to room {off[0]}, {off[3]} people, talk {off[4]}, ladder {[r[-1] for r in off[5]]}"]
+    for what, a, b in (("the door leads to room", off[0], on[0]), ("the way out ends in", off[1][-1][0], on[1][-1][0]), ("a talk", off[4], on[4]),
+                       ("the ladder's heights", *([[h for _, h in r] for r in t[5]] for t in (off, on)))):
+        if a != b:
+            wrong.append(f"{what} {a}, with the cheat {b}")
+    if not on[2] <= 3 < off[2]:
+        wrong.append(f"a person in his way: {off[2]} dots off is the nearest he gets, with the cheat {on[2]}")
+    return wrong
+
+
+SEED = {"tbs": 0x03001CB4, "tla": 0x030011BC}               # the game's random numbers
+
+
+def same_fights(view, mark, G):
+    """The setting for fights on the way changes when one comes, not which: where the game's own count is full, the next step brings the same
+    enemies in the same order at every rate, at Off none. Eight times, each with other random numbers. At Half every other step
+    counts, so that the fight comes with this step or the next."""
+    way = "L" if G.which == "tbs" else "U"
+
+    def tries(rate):
+        out = []
+        with G(view, options=dict(EncounterRate=rate)) as g:
+            g.load(start)
+            for n in range(8):
+                for again in range(2):
+                    if again:                               # one step for nothing, so that Half counts the next one
+                        g.load(start)
+                        g.poke([(COUNTER[G.which], bytes(4))])
+                        g.run({"tbs": 3, "tla": 37}[G.which], way)
+                    g.load(start)
+                    g.run(1)
+                    g.poke([(COUNTER[G.which], struct.pack("<I", 0x0FFFFFFF)), (SEED[G.which], struct.pack("<I", 12345 + 0x3C6EF35F * n & 0xFFFFFFFF))])
+                    came = 0
+                    while came < 240 and not g.battle():
+                        g.run(1, way)
+                        came += 1
+                    if g.battle():
+                        g.until(g.foes, 600)
+                        g.run(300)
+                        at = g.u32(g.FOES)
+                        out.append((came, tuple(g.read(at + 332 * i, 0x3A) for i in range(5) if g.u32(at + 332 * i + 0x34) & 0xFFFF)))
+                    else:
+                        out.append((0, ()))
+            return out, g.complaints()
+    with G(view) as first:
+        begin(first)
+        first.keys("ST .*60 B .*60")
+        start = first.dir + "/start.st"
+        first.store(start)
+        (usual, wrong), (half, a), (off, b), (double, c) = map(tries, range(4))
+    wrong += a + b + c
+    if any(not foes for _, foes in usual) or len({foes for _, foes in usual}) < 2:
+        return wrong + [f"this shows little: {len({foes for _, foes in usual})} different fights, the steps took {[came for came, _ in usual]}"]
+    if any(came for came, _ in off):
+        wrong.append(f"at Off a fight came after {[came for came, _ in off]} frames")
+    if double != usual:
+        wrong.append(f"at Double other fights: {[n // 2 for n in range(16) if double[n] != usual[n]]}, after {[d[0] for d in double]} frames, usually {[u[0] for u in usual]}")
+    for n in range(0, 16, 2):
+        if usual[n] not in half[n:n + 2] or not all(foes for _, foes in half[n:n + 2]):
+            wrong.append(f"at Half another fight, number {n // 2}: after {[h[0] for h in half[n:n + 2]]} frames, usually {usual[n][0]}")
+    return wrong
+
+
 def debug_rooms(view, mark, G):
     """The cheat Debug rooms in Retreat: below the towns the list has the games' leftover test rooms; going there costs nothing, and Retreat
     there leads back to the very spot. Switched off, they are not in the list."""
@@ -1942,6 +2059,6 @@ def cases(which):
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded, custom_battle_giant, modes_and_seamless)
              + ((challenge_finals,) if which == "tbs" else (custom_battle_alone, custom_battle_story_boss))] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
-          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar, tracker_lists, tracker_windows,
+          lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, through_people_not_doors, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar, tracker_lists, tracker_windows,
                                                                   auto_psynergy, select_only, psynergy_ring, infinite, seed_sheet,
-                                                                  *((opening_fight,) if which == "tbs" else ()), drop_chance, encounter_rate, encounters, debug_rooms)]
+                                                                  *((opening_fight,) if which == "tbs" else ()), drop_chance, encounter_rate, encounters, same_fights, debug_rooms)]

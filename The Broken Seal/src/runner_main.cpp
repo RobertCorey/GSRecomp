@@ -6209,7 +6209,9 @@ int golden_sun_conditional_branch(std::uint32_t pc, std::uint32_t original,
     }
     if (const int r = gsr::save_files::tbs::branch(pc, original, out_decision); r >= 0)
         return r;
-    if (gsr::walk_through_walls::is_branch(pc))
+    if (pc == gsr::walk_through_walls::kDebugByteBranchPc)
+        return gsr::walk_through_walls::decide_first_branch(gsr::walk_through_walls::kField, original, out_decision);
+    if (pc == gsr::walk_through_walls::kDebugKeyBranchPc)
         return gsr::walk_through_walls::decide_branch(original, out_decision);
     skipped_spark_capture(pc, original);
     if (const int r = golden_sun_camera_clamp_branch(pc, original,
