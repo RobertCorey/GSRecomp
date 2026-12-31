@@ -121,6 +121,11 @@ int main() {
            "a recording went on after its song was stopped");
     expect(song(kPlaying, 4) && !song(kEnded), "a recording came back after its song faded out");
     expect(song(kPlaying) && song(kEnded), "the next song did not ring out");
+    expect(song(kPlaying), "a playing song's recording is silent");
+    g_options["MusicMod"] = 0;
+    song(kEnded);
+    g_options["MusicMod"] = 1;
+    expect(!song(kEnded), "a song that ended while recordings were off was heard");
     music.header_write(player.header_store, player.info, songs[0].header, 4u);
     expect(!song(kEnded), "a new song rang out before it played");
 

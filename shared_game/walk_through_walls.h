@@ -80,8 +80,8 @@ inline bool pushes(const Field& f) {
     for (std::uint32_t row = triggers, n = 0; triggers && kind && n < 256; ++n, row += 12) {
         const std::uint32_t flags = bus->read32(row);
         if (flags == 0xFFFFFFFFu) break;
-        // Kind 2, a step; 0x200, only when pushing; 0x800, after 3 frames.
-        if ((flags & 0x20Fu) == 0x202u && bus->read8(row + 4u) == kind)
+        // Kind 1, an exit, or 2, a step; 0x200, only when pushing; 0x800, after 3 frames.
+        if ((flags & 0x200u) && ((flags & 0xFu) == 1u || (flags & 0xFu) == 2u) && bus->read8(row + 4u) == kind)
             limit = flags & 0x800u ? 2 : 12;
     }
     if (!limit) {

@@ -2112,6 +2112,16 @@ def through_people_not_doors(view, mark, G):
                         break
                 climbs.append(rail)
                 g.run(2, k)
+            streets = []
+            for entrance in () if tbs else range(2, 10):    # Contigo's doors are exits, not steps
+                g.warp(236, entrance)
+                g.run(250)
+                for _ in range(24):
+                    g.run(5, "U")
+                    if g.room() != 236:
+                        break
+                g.run(60)
+                streets.append(g.room())
             stand(g, *ladder)
             g.run(60, "L")
             aside = ladder[1] - g.hero()[0]
@@ -2122,15 +2132,16 @@ def through_people_not_doors(view, mark, G):
                 for _ in range(40):
                     g.run(3, "R")
                     crossed.append(g.hero())
-            return inside, through, min(near), len(people), talk, climbs, again, aside, crossed, g.complaints()
+            return inside, through, min(near), len(people), talk, climbs, again, aside, crossed, streets, g.complaints()
     off, on = tour(0), tour(1)
     wrong = off[-1] + on[-1]
     if off[0] == door[0] or not off[3] or off[4][0] != "busy" or [r[-1][1] for r in off[5]] != [top, 0] or off[7] > 24 or \
-            ropes and len({h for h in off[8]}) < 40:
+            ropes and (len({h for h in off[8]}) < 40 or 236 in off[9]):
         return wrong + [f"this shows nothing: door to room {off[0]}, {off[3]} people, talk {off[4]}, ladder {[r[-1] for r in off[5]]}, "
-                        f"{off[7]} dots aside of it, ropes {off[8][::8]}"]
+                        f"{off[7]} dots aside of it, ropes {off[8][::8]}, doors {off[9]}"]
     for what, a, b in (("the door leads to room", off[0], on[0]), ("the way out ends in", off[1][-1][0], on[1][-1][0]), ("a talk", off[4], on[4]),
                        ("the door after loading leads to room", off[6], on[6]), ("the ropes", off[8][::4], on[8][::4]),
+                       ("Contigo's doors lead to rooms", off[9], on[9]),
                        ("the ladder's heights", *([[h for _, h in r] for r in t[5]] for t in (off, on)))):
         if a != b:
             wrong.append(f"{what} {a}, with the cheat {b}")

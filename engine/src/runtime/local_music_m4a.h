@@ -140,7 +140,7 @@ public:
             const std::uint32_t status = bus_read_u32(player_.info + 4);
             if (!ring_out(status, restart)) gain_ = volume_gain();
             player_state(bus_read_u32(player_.info), status, gain_, restart);
-        } else if (active_) {
+        } else if (playing_ = ringing_ = false; active_) {
             active_ = false;
             local_music_playback(false, false, 0.0f, false);
         }
