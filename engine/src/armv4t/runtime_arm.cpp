@@ -1400,6 +1400,15 @@ extern "C" void runtime_set_party_layout(uint32_t base, uint32_t stride,
     g_party_slots = slots;
 }
 
+// Each party record also holds HP and PP as a share of the maximum, 0x4000 for
+// full, 0x20 and 0x1E bytes before the maxima. Both games' stat rebuild (after
+// a change of equipment, Djinn or level) fills up HP *and* PP when either
+// share no longer fits its value, so a filled value needs a full share.
+static void fill_party_gauge(uint32_t addr) {
+    constexpr uint16_t kFullGauge = 0x4000u;
+    if (bus_read_u16_slow(addr) != kFullGauge) bus_write_u16_slow(addr, kFullGauge);
+}
+
 extern "C" void runtime_apply_infinite_hp_pp(void) {
     const unsigned cheats = g_infinite_cheats.load(std::memory_order_relaxed);
     if (!cheats) return;
@@ -1414,6 +1423,7 @@ extern "C" void runtime_apply_infinite_hp_pp(void) {
                     note_party_stat_write(0, base + 4u, max_hp, 2, PartyWriteSource::InfiniteHp);
                     bus_write_u16_slow(base + 4u, max_hp);
                 }
+                fill_party_gauge(base - 0x20u);
             }
         }
         if (cheats & kInfinitePp) {
@@ -1424,6 +1434,7 @@ extern "C" void runtime_apply_infinite_hp_pp(void) {
                     note_party_stat_write(0, base + 6u, max_pp, 2, PartyWriteSource::InfinitePp);
                     bus_write_u16_slow(base + 6u, max_pp);
                 }
+                fill_party_gauge(base - 0x1Eu);
             }
         }
     }

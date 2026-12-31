@@ -1659,15 +1659,16 @@ def psynergy_ring(view, mark, G):
 
 
 def infinite(view, mark, G):
-    """The cheats Infinite HP and Infinite PP: each fills up its own of the two and leaves the other, in the field and in a fight, for the
-    heroes and not for the enemies; switched off, what is lost stays lost. A Challenge Mode game has neither."""
+    """The cheats Infinite HP and Infinite PP: each fills up its own of the two and leaves the other, in the field, when the game
+    works out the stats anew and in a fight, for the heroes and not for the enemies; switched off, what is lost stays lost. A Challenge Mode game has neither."""
     wrong = []
     for solo in (False, True):
         with G(view) as g:
             begin(g, heroes=(0,) if solo else ())
             who, start = g.members(), g.dir + "/start.st"
             low = [(g.UNITS + 332 * i + 0x38, struct.pack("<2h", 5, 1)) for i in who]
-            g.poke(low)
+            low += [(g.UNITS + 332 * i + 0x14, struct.pack("<2h", 5 * 0x4000 // u["hpmax"], 0x4000 // u["ppmax"])) for i, u in zip(who, g.party())]
+            g.poke(low)                                     # the values, and the shares of the maximum that go with them
             g.run(5)
             g.store(start)
 
@@ -1681,6 +1682,16 @@ def infinite(view, mark, G):
                     want = [(bool(hp) and not solo, bool(pp) and not solo)] * len(who)
                     if look() != want:
                         wrong.append(f"solo {solo}, HP {hp}, PP {pp}: (full HP, full PP) are {look()}, not {want}")
+                    if solo:
+                        continue
+                    for i in who:                           # the game works out the stats anew: a Djinni comes and goes
+                        for op in ("give_djinni", "take_djinni"):
+                            g.c(cmd="save_editor", op=op, hero=i, value=3 * 32 + {"tbs": 6, "tla": 17}[g.which])
+                            g.run(3)
+                            if bool(g.u32(g.UNITS + 332 * i + 0x104)) != (op == "give_djinni"):
+                                wrong.append(f"hero {i}: {op} leaves the Djinn at {g.u32(g.UNITS + 332 * i + 0x104):#x}")
+                    if look() != want:
+                        wrong.append(f"HP {hp}, PP {pp}, after the stats are worked out anew: (full HP, full PP) are {look()}, not {want}")
             g.c(cmd="infinite", hp=0, pp=0)
             g.poke(low)
             g.run(30)
