@@ -1043,6 +1043,7 @@ void spare_for_lesson() {
     }
     if (ch::spared == static_cast<int>(kFelix)) return;
     ch::spared = static_cast<int>(kFelix);
+    g_lesson_ended = false;
     const std::uint32_t r = ch::record(kFelix);
     b->write16(r + kHp, b->read16(r + kMaxHp));
     b->write16(r + kHpShare, 0x4000u);
@@ -1231,6 +1232,7 @@ void tla_new_game_reset() {
     g_imported_run_set = false;
     g_names = Names::Unasked;
     g_lesson_ended = false;
+    ch::spared = -1;  // a state loaded from before the lesson: it has not ended, it has not begun
     rw::reset();
     gsr::name_scroll::reset();
 }

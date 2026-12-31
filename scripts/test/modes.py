@@ -280,14 +280,20 @@ def challenge_lesson(view, mark, G):
                    + [(g.UNITS + 332 * pick + o, struct.pack("<H", 900)) for o in (0x10, 0x34, 0x38)])
             g.warp(10, 1)
             g.run(200)
-            g.warp(2, 2)
-            for _ in range(200):
-                if g.battle():
-                    break
-                g.tap("A", 40)
-            else:
-                g.shot("challenge-lesson")
-                return ["Echo does not come"]
+            g.store(g.dir + "/before.st")
+            for again in True, False:                       # a state from before the lesson, loaded in it, begins it anew
+                g.warp(2, 2)
+                for _ in range(200):
+                    if g.battle():
+                        break
+                    g.tap("A", 40)
+                else:
+                    g.shot("challenge-lesson")
+                    return ["Echo does not come"]
+                if again:
+                    g.run(200)
+                    g.load(g.dir + "/before.st")
+                    g.run(30)
             g.run(200)
             if not g.unit(4)["hp"]:
                 wrong.append(f"{rows}: Felix does not stand in the lesson")
@@ -303,6 +309,8 @@ def challenge_lesson(view, mark, G):
             up = [i for i in everybody(g) if g.unit(i)["hp"]]
             if 4 in up or pick not in up:
                 wrong.append(f"{rows}: after the lesson heroes {up} stand")
+            if not held(g, 4):
+                wrong.append(f"{rows}: Echo was taken from Felix in the lesson already")
             meet(g)
             g.fight()
             if not held(g, pick) or held(g, 4):
