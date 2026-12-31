@@ -28,6 +28,23 @@ the scoreboard cannot drift apart.
 **Beta** features work as far as we know and are marked so. Their boxes are scored apart, and only those that were tested. A beta feature
 still may never damage a save or change a game that does not use it.
 
+## A check that cannot run on a system
+
+A label does not have to wait for a check that **cannot** run on a system at all, when it has passed on every system where it can and the
+list below names the gap. A check that could run there and was not run is missing, and the label waits. A check that failed there is
+no gap. The scoreboard makes no difference: such a box stays untested, so that everybody sees what nobody has tried.
+
+| Checks | Run on | Why not elsewhere | Features with this gap |
+|---|---|---|---|
+| `window` | Mac | they press keys and read windows through macOS | Saves (`slow disk`), Window and controls, Starting and quitting, Cheats and save editor, Music mods |
+| `game: option tracker windows` | Mac, Linux | Windows: the tests have no OpenGL there, so no window opens. Android has no such windows, but a page of the phone | Trackers and HP bars |
+| `game: folder as rom *` | Mac, Linux, Android | Windows: there the game looks for another ROM by itself, so nothing is refused | Starting and quitting |
+| `engine: previous_version_import` | Mac, Linux, Windows | Android keeps no older release's folder, and does not offer it | Import from an older version |
+| `full` | one system is enough | its recordings hold the game's memory and are hours of play | Main story, Saves, Savestates, Trackers and HP bars |
+
+Nothing can fill these on any system today, so they show nothing either way: `tla full: playon` (no recordings of The Lost Age) and
+`tbs game: seamless ending` (skipped without a recorded ending).
+
 ## Changing a rule or a check
 
 The score may not rise by asking for less. `run.py board --keep` writes down the boxes that pass, the checks that show them and the test
