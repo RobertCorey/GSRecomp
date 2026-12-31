@@ -130,6 +130,9 @@ version changed; updating can make the launcher prepare your game code again.
   beacon stops short of the top of the wider view.
 - TLA: walking can occasionally stutter; we haven't reproduced it yet.
 - TBS: Kolima's pond scenery doesn't follow the water as it drains.
+- Challenge Mode: a save or savestate made after the Djinn lesson and before
+  the next fight, once loaded, leaves the lesson's Djinni with the hero who
+  was left out. The Djinn menu can give it to somebody else.
 - Performance is still being worked on for both games, including Turbo speed
   in TLA.
 
