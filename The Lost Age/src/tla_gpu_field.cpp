@@ -54,6 +54,7 @@
 #include "temporal_blend.h"
 #include "tla.h"
 #include "../../shared_game/quality_of_life.h"
+#include "../../shared_game/walk_through_walls.h"
 #include "../../shared_game/world_margin_live.h"
 #include "../../shared_game/room_behind_menu.h"
 #include "../../shared_game/gpu_field_context.h"
@@ -1012,6 +1013,7 @@ void tla_install_gpu_field() {
     gbarecomp::debug::set_host_section({save_room_behind_menu, load_room_behind_menu});
     gbarecomp::set_savestate_load_hook([] {
         gsr::unpacker_guard_forget();
+        gsr::walk_through_walls::reset();
         g_readback.invalidate();
         tla_rewind_reset();
         take_loaded_room();

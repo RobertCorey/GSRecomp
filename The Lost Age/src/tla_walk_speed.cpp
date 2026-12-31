@@ -49,6 +49,7 @@
 #include "tla_rom_version.h"
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 
 #include "host_config_ui.h"
 #include "gba_bus.h"
@@ -183,9 +184,26 @@ int climb_down_test(uint32_t pc, uint32_t original, uint32_t* out_value) {
 
 const uint32_t kDebugByteBranchPc = TLA_ROM(0x08027274u);  // beq: byte 0
 const uint32_t kDebugKeyBranchPc = TLA_ROM(0x08027282u);   // beq: L up
-// A cell's fourth byte: 0x20 a ledge, 0x40 a ladder, 0x80 a gap to jump, 2 something to push.
-const gsr::walk_through_walls::Field kField{0x0300006Cu, 0x03001150u, 0x184u, 0x1A4u,
-                                            [](uint8_t, uint8_t more) { return (more & 0xE2) != 0; }};
+
+bool push_waits(gba::GbaBus* bus, uint32_t work, uint8_t kind, uint8_t more);
+const gsr::walk_through_walls::Field kField{0x0300006Cu, 0x03001150u, 0x184u, 0x1A4u, push_waits};
+
+// A cell's fourth byte: 0x20 a ledge, 0x40 a ladder, 0x80 a gap to jump, 2 something to push. And the posts of a rope
+// or tightrope, each with eight slots that begin with the numbers of both posts.
+bool push_waits(gba::GbaBus* bus, uint32_t work, uint8_t, uint8_t more) {
+    if (more & 0xE2) return true;
+    const uint32_t hero = bus->read32(work + 0x14u + 4u * (bus->read32(0x02000454u) & 7u));
+    if (!hero) return false;
+    for (const auto [ropes, size] : {std::pair{0x0300009Cu, 32u}, std::pair{0x030000A0u, 28u}}) {
+        const uint32_t slots = bus->read32(ropes);
+        for (uint32_t i = 0; slots && i < 16; ++i) {
+            const uint16_t post = bus->read16(slots + 12u + i / 2 * size + i % 2 * 2);
+            const uint32_t actor = post >= 8 && post < 64 ? bus->read32(work + 0x14u + 4u * post) : 0;
+            if (actor && gsr::walk_through_walls::ahead(bus, kField, hero, actor, 31)) return true;
+        }
+    }
+    return false;
+}
 
 int (*g_next_branch)(uint32_t, uint32_t, uint32_t*) = nullptr;
 

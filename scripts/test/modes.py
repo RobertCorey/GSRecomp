@@ -1889,10 +1889,12 @@ def encounter_rate(view, mark, G):
 
 
 def through_people_not_doors(view, mark, G):
-    """The cheat Walk through walls: he walks straight through a person who otherwise makes him step aside or stop. A house door, a talk and a ladder
-    up and down go as without the cheat, frame for frame. Behind a door that has answered once the wall is clear."""
+    """The cheat Walk through walls: he walks straight through a person who otherwise makes him step aside or stop. A house door, a talk, a ladder
+    up and down and in The Lost Age a rope and a tightrope go as without the cheat. Sideways from a ladder the wall gives way after a push, and
+    a door that has answered does so again after a savestate from before it."""
     tbs = G.which == "tbs"
     door, ladder, top = ((5, 1), (24, 648, 0, 424), 64) if tbs else ((44, 1), (17, 472, 0, 232), 32)
+    ropes = () if tbs else ((103, 200, 96, 232), (54, 184, 32, 184))
 
     def tour(cheat):
         with G(view, options={"WalkThroughWalls": cheat}) as g:
@@ -1904,6 +1906,17 @@ def through_people_not_doors(view, mark, G):
             g.keys("B .*60 B .*60 B .*60 B .*60")
             g.warp(*door)
             g.run(250)
+            before = g.dir + "/door.st"
+            g.store(before)
+            again = 0
+            for _ in range(200):                            # until it answers, back, and once more
+                g.run(1, "U")
+                if g.mode() == "busy":
+                    g.load(before)
+                    g.run(170 if tbs else 100, "U")
+                    again = g.room()
+                    break
+            g.load(before)
             through = []                                    # in at the door and out again
             for k, frames in (("U", 170 if tbs else 100), ("D", 240)):
                 for _ in range(frames // 5):
@@ -1938,15 +1951,32 @@ def through_people_not_doors(view, mark, G):
                         break
                 climbs.append(rail)
                 g.run(2, k)
-            return inside, through, min(near), len(people), talk, climbs, g.complaints()
+            stand(g, *ladder)
+            g.run(60, "L")
+            aside = ladder[1] - g.hero()[0]
+            crossed = []
+            for spot in ropes:
+                stand(g, *spot)
+                g.run(20)
+                for _ in range(40):
+                    g.run(3, "R")
+                    crossed.append(g.hero())
+            return inside, through, min(near), len(people), talk, climbs, again, aside, crossed, g.complaints()
     off, on = tour(0), tour(1)
     wrong = off[-1] + on[-1]
-    if off[0] == door[0] or not off[3] or off[4][0] != "busy" or [r[-1][1] for r in off[5]] != [top, 0]:
-        return wrong + [f"this shows nothing: door to room {off[0]}, {off[3]} people, talk {off[4]}, ladder {[r[-1] for r in off[5]]}"]
+    if off[0] == door[0] or not off[3] or off[4][0] != "busy" or [r[-1][1] for r in off[5]] != [top, 0] or off[7] > 24 or \
+            ropes and len({h for h in off[8]}) < 40:
+        return wrong + [f"this shows nothing: door to room {off[0]}, {off[3]} people, talk {off[4]}, ladder {[r[-1] for r in off[5]]}, "
+                        f"{off[7]} dots aside of it, ropes {off[8][::8]}"]
     for what, a, b in (("the door leads to room", off[0], on[0]), ("the way out ends in", off[1][-1][0], on[1][-1][0]), ("a talk", off[4], on[4]),
+                       ("the door after loading leads to room", off[6], on[6]), ("the ropes", off[8][::4], on[8][::4]),
                        ("the ladder's heights", *([[h for _, h in r] for r in t[5]] for t in (off, on)))):
         if a != b:
             wrong.append(f"{what} {a}, with the cheat {b}")
+    if on[6] != on[0]:
+        wrong.append(f"the door, after a savestate from before it was loaded: room {on[6]}, not {on[0]}")
+    if on[7] < 40:
+        wrong.append(f"sideways from the ladder he comes {on[7]} dots far with the cheat, {off[7]} without")
     if not on[2] <= 3 < off[2]:
         wrong.append(f"a person in his way: {off[2]} dots off is the nearest he gets, with the cheat {on[2]}")
     return wrong

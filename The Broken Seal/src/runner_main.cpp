@@ -6447,6 +6447,7 @@ int main(int argc, char** argv) {
     // gbarecomp keeps one savestate-load hook.
     gbarecomp::set_savestate_load_hook([] {
         gsr::unpacker_guard_forget();
+        gsr::walk_through_walls::reset();
         gsr::retreat_travel::reset();
         gsr::qol::reset();
         gsr::radial_psynergy::reset();

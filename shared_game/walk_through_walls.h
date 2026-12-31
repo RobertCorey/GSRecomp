@@ -22,47 +22,78 @@ inline int decide_branch(std::uint32_t original, std::uint32_t* out_decision) {
     return original != 0u;
 }
 
-// Where a game keeps what is asked below, and which cells it answers to a push
-// against them besides those with a push trigger.
+// Where a game keeps what is asked below.
 struct Field {
     std::uint32_t work;          // pointer to the field's own data (0: none)
     std::uint32_t keys;          // the keys held
     std::uint32_t blocked;       // in it: frames he has pushed, s16
     std::uint32_t cell;          // in it: pointer to the cell he stands on
-    bool (*push_cell)(std::uint8_t kind, std::uint8_t more);
+    // Whether something waits for a push besides the triggers that say so:
+    // by the third and fourth byte of the cell, or before him.
+    bool (*waits)(gba::GbaBus* bus, std::uint32_t work, std::uint8_t kind, std::uint8_t more);
 };
 
+struct Pushing {
+    std::uint32_t cell = 0, triggers = 0, keys = 0;
+    int last = 0;
+    bool answered = false, gave_up = false;
+    unsigned long long frame = 0;
+};
+inline Pushing g_pushing;
+
+// A loaded savestate begins afresh.
+inline void reset() { g_pushing = {}; }
+
+// Whether an actor is up to `reach` pixels from him, on the side of the keys held.
+inline bool ahead(gba::GbaBus* bus, const Field& f, std::uint32_t hero, std::uint32_t actor, int reach) {
+    const auto at = [bus](std::uint32_t a) { return static_cast<std::int32_t>(bus->read32(a)) >> 16; };
+    const int x = at(actor + 8u) - at(hero + 8u), up = at(actor + 12u) - at(hero + 12u), z = at(actor + 16u) - at(hero + 16u);
+    if (x < -reach || x > reach || z < -reach || z > reach || up < -16 || up > 16) return false;
+    const std::uint32_t keys = bus->read16(f.keys);
+    return (keys & 0x10u && x > 0) || (keys & 0x20u && x < 0) || (keys & 0x40u && z < 0) || (keys & 0x80u && z > 0);
+}
+
 // Doors, ladders, ledges and some events wait until he has pushed against
-// something for up to 13 frames, which he never does on the debug path. So on
-// a cell that has one, the first push in a direction goes the game's own way.
-// Once the game has answered it, or 20 frames later, that way is clear too.
+// something for up to 13 frames, which he never does on the debug path. So
+// where one waits, the first push in a direction goes the game's own way. Once
+// the game has answered it, that way is clear too; after 20 frames without an
+// answer it is clear until the keys are let go.
 inline bool pushes(const Field& f) {
-    static std::uint32_t s_cell = 0, s_triggers = 0, s_way = 0;
-    static int s_limit = 0, s_last = 0;  // limit 0: nothing waits here
     auto* bus = gbarecomp::active_bus();
     const std::uint32_t work = bus ? bus->read32(f.work) : 0;
-    if (!work) return false;
-    const std::uint32_t cell = bus->read32(work + f.cell), triggers = bus->read32(work + 0x10u);
-    const std::uint32_t way = bus->read16(f.keys) & 0xF0u;
-    if (cell != s_cell || triggers != s_triggers || way != s_way) {
-        s_cell = cell, s_triggers = triggers, s_way = way;
-        s_limit = s_last = 0;
-        if (!cell) return false;
-        const std::uint8_t kind = bus->read8(cell + 2u);
-        if (f.push_cell(kind, bus->read8(cell + 3u))) s_limit = 12;
-        for (std::uint32_t row = triggers, n = 0; triggers && kind && n < 256; ++n, row += 12) {
-            const std::uint32_t flags = bus->read32(row);
-            if (flags == 0xFFFFFFFFu) break;
-            // Kind 2, a step; 0x200, only when pushing; 0x800, after 3 frames.
-            if ((flags & 0x20Fu) == 0x202u && bus->read8(row + 4u) == kind)
-                s_limit = flags & 0x800u ? 2 : 12;
-        }
+    const std::uint32_t cell = work ? bus->read32(work + f.cell) : 0;
+    if (!cell) return false;
+    Pushing& p = g_pushing;
+    const std::uint32_t triggers = bus->read32(work + 0x10u), keys = bus->read16(f.keys) & 0xF0u;
+    const auto frame = runtime_current_frame();
+    if (cell != p.cell || triggers != p.triggers || keys != p.keys) {
+        p = {};
+        p.cell = cell, p.triggers = triggers, p.keys = keys;
+    } else if (frame > p.frame + 4) {
+        p.gave_up = false;
     }
-    if (!s_limit) return false;
+    p.frame = frame;
+    if (p.answered || p.gave_up) return false;
+
+    const std::uint8_t kind = bus->read8(cell + 2u);
+    int limit = f.waits(bus, work, kind, bus->read8(cell + 3u)) ? 12 : 0;
+    for (std::uint32_t row = triggers, n = 0; triggers && kind && n < 256; ++n, row += 12) {
+        const std::uint32_t flags = bus->read32(row);
+        if (flags == 0xFFFFFFFFu) break;
+        // Kind 2, a step; 0x200, only when pushing; 0x800, after 3 frames.
+        if ((flags & 0x20Fu) == 0x202u && bus->read8(row + 4u) == kind)
+            limit = flags & 0x800u ? 2 : 12;
+    }
+    if (!limit) {
+        p.last = 0;
+        return false;
+    }
     const int blocked = static_cast<std::int16_t>(bus->read16(work + f.blocked));
-    if (blocked > 20 || (blocked < s_last && s_last > s_limit)) return s_limit = 0;
-    s_last = blocked;
-    return true;
+    p.gave_up = blocked > 20;
+    // It answers on the frame after the last one seen here, and counts anew.
+    p.answered = p.last >= limit && blocked < p.last;
+    p.last = blocked;
+    return !p.answered && !p.gave_up;
 }
 
 // The first of the two branches, the debug byte's.

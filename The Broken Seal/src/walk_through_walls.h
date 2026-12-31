@@ -18,8 +18,16 @@ namespace gsr::walk_through_walls {
 const std::uint32_t kDebugByteBranchPc = gs::rom(0x0800ED22u);  // beq: byte 0
 const std::uint32_t kDebugKeyBranchPc = gs::rom(0x0800ED34u);   // beq: L up
 
-// Kinds of cell: 252 a ledge, 253 a ladder, 254 a gap to jump.
-inline const Field kField{gs::ram(0x03001EBCu), gs::ram(0x03001AE8u), 0x19Cu, 0x1B8u,
-                          [](std::uint8_t kind, std::uint8_t) { return kind >= 252 && kind <= 254; }};
+bool waits(gba::GbaBus* bus, std::uint32_t work, std::uint8_t kind, std::uint8_t more);
+inline const Field kField{gs::ram(0x03001EBCu), gs::ram(0x03001AE8u), 0x19Cu, 0x1B8u, waits};
+
+// Kinds of cell: 252 a ledge, 253 a ladder, 254 a gap to jump. In the log
+// rooms (21) Ivan, actor 2, runs on when he is pushed.
+inline bool waits(gba::GbaBus* bus, std::uint32_t work, std::uint8_t kind, std::uint8_t) {
+    if (kind >= 252 && kind <= 254) return true;
+    if (bus->read16(0x02000400u) != 21) return false;
+    const std::uint32_t hero = bus->read32(work + 0x14u), ivan = bus->read32(work + 0x1Cu);
+    return hero && ivan && ahead(bus, kField, hero, ivan, 20);
+}
 
 }  // namespace gsr::walk_through_walls
