@@ -6456,6 +6456,7 @@ int main(int argc, char** argv) {
         gsr::custom_battle::tbs::reset();
         gsr::random_weapons::tbs::reset();
         gsr::name_scroll::reset();
+        gsr_runner::challenge_forget_lesson();
         take_held_question(g_loaded_question);
         gsr::intro_music::choices.on_load();
         gsr::intro_music::music.update(true);

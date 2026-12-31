@@ -193,7 +193,7 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 ### Challenge Mode
 - Label: beta
 - Rule: Only the chosen heroes fight. The choice survives saving.
-- Shown by: `nothing yet`, `game: beta challenge`, `game: beta challenge defeat`, `game: beta challenge revive`, `tbs game: beta challenge finals`, `tla game: beta challenge lesson`, `tla game: beta challenge full bag`, `game: challenge pick again *`
+- Shown by: `nothing yet`, `game: beta challenge`, `game: beta challenge defeat`, `game: beta challenge revive`, `tbs game: beta challenge finals`, `tbs game: beta challenge lesson loaded`, `tla game: beta challenge lesson`, `tla game: beta challenge full bag`, `game: challenge pick again *`
 
 ### Music mods
 - Label: beta

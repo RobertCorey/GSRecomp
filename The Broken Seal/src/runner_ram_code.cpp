@@ -1811,6 +1811,13 @@ void challenge_spare_for_lesson() {
     bus_write_u16(record + 0x38u, bus_read_u16(record + 0x34u));
     bus_write_u16(record + 0x14u, 0x4000u);
 }
+
+// Else a state from after the lesson, loaded in it, looked like its end, and
+// Djinn the player gave Isaac since were taken from him.
+void challenge_forget_lesson() {
+    gsr::challenge::spared = -1;
+    g_challenge_lesson_ended = false;
+}
 }  // namespace gsr_runner
 namespace {
 

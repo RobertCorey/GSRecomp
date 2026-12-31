@@ -264,6 +264,29 @@ def challenge_defeat(view, mark, G):
     return wrong
 
 
+def challenge_lesson_loaded(view, mark, G):
+    """The Broken Seal: Isaac, left out, has a Djinni that the player gave him after Flint's lesson. That state, loaded while a lesson goes on,
+    does not count as the lesson's end, which would give it to the first who was chosen at the next fight."""
+    lesson = 0x16E
+    with G(view) as g:
+        begin(g, heroes=(1,))
+        pick = WHO[G.which][1]
+        g.poke([(g.UNITS + 332 * i + o, bytes([i == 0]) + bytes(n)) for i in (0, pick) for o, n in ((0xF8, 3), (0x118, 0))]
+               + [(g.UNITS + 332 * pick + o, struct.pack("<H", 900)) for o in (0x10, 0x34, 0x38)])
+        g.store(g.dir + "/after.st")
+        at, bit = g.FLAGS + (lesson >> 3), 1 << (lesson & 7)
+        g.poke([(at, (0xFF & ~bit, bit))])
+        g.run(30)
+        if not g.unit(0)["hp"]:
+            return ["Isaac does not stand in the lesson"]
+        g.load(g.dir + "/after.st")
+        g.run(30)
+        meet(g)
+        g.fight()
+        who = [i for i in (0, pick) if g.unit(i)["held"][0] & 1]
+        return ([] if who == [0] else [f"the Djinni is with {who}, not [0]"]) + g.complaints()
+
+
 def challenge_lesson(view, mark, G):
     """The Lost Age, outside the first town: Echo joins and explains the Djinn in a fight in which nobody hits before Felix, who has him, has let
     him loose and called him. Felix does that also when he was left out of the challenge, alone or beside four others, and goes down again;
@@ -2292,7 +2315,7 @@ def cases(which):
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded, custom_battle_giant, modes_and_seamless)
-             + ((challenge_finals,) if which == "tbs" else (challenge_lesson, challenge_full_bag, custom_battle_alone, custom_battle_story_boss))] + \
+             + ((challenge_finals, challenge_lesson_loaded) if which == "tbs" else (challenge_lesson, challenge_full_bag, custom_battle_alone, custom_battle_story_boss))] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
           lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, through_people_not_doors, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar, tracker_lists, tracker_windows,
                                                                   auto_psynergy, select_only, psynergy_ring, infinite, save_editor, seed_sheet,

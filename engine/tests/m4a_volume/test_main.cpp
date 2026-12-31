@@ -126,6 +126,7 @@ int main() {
     song(kEnded);
     g_options["MusicMod"] = 1;
     expect(!song(kEnded), "a song that ended while recordings were off was heard");
+    expect(song(kPlaying) && song(kEnded), "a song after that did not ring out");
     music.header_write(player.header_store, player.info, songs[0].header, 4u);
     expect(!song(kEnded), "a new song rang out before it played");
 

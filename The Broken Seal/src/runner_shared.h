@@ -460,6 +460,7 @@ void init_ram_code_page_masks();
 void set_revision_identities(const std::vector<std::uint8_t>& rom);
 bool golden_sun_func1dc8_writer_pc(std::uint32_t pc, gsr::Func1dc8WriterRoute route);
 void challenge_spare_for_lesson();
+void challenge_forget_lesson();  // a loaded savestate has a lesson of its own, or none
 void golden_sun_function_entry_observer(std::uint32_t entry_pc);
 void verified_ram_dispatch_return_hook(std::uint32_t return_pc, std::uint32_t call_stack_depth);
 void verified_ram_dispatch_outer_boundary();
