@@ -208,10 +208,10 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Shown by: `nothing yet`, `game: option second screen`, `game: option second screen menu`
 
 ### Import from an older version
-- Label: beta
+- Label: stable
 - Rule: The player's files come over from the folder of an older release. What is here already is never replaced, a save stays together
   with its savestates, and the old folder stays as it was. Not offered on a Mac or on Android, where the files are kept outside the program.
-- Shown by: `nothing yet`, `engine: previous_version_import`
+- Shown by: `engine: previous_version_import`
 
 ### Other languages and romhacks
 - Label: beta
