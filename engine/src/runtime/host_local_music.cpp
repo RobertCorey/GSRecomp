@@ -4,6 +4,7 @@
 
 #include "host_local_music.h"
 #include "host_window.h"
+#include "loop_seam.h"
 
 #if defined(GBARECOMP_HAVE_SDL2)
 
@@ -167,10 +168,21 @@ public:
             close();
             return false;
         }
+        if (loops_) {
+            std::vector<int16_t> tail(channels_ * LoopSeam::frames(
+                rate_, loop_from_, loop_to_, frames_));
+            std::size_t got = 0;
+            if (!tail.empty() && seek(loop_from_))
+                got = read_file(tail.data(), tail.size() / channels_);
+            tail.resize(got * channels_);
+            seam_.set(std::move(tail), channels_);
+            if (!seek(0)) { close(); return false; }
+        }
         return true;
     }
 
     void close() {
+        seam_.clear();
         if (flac_) drflac_close(flac_);
         if (rw_) SDL_RWclose(rw_);
         flac_ = nullptr;
@@ -183,12 +195,14 @@ public:
             const std::uint64_t limit = loops_ ? loop_from_ : frames_;
             if (position_ >= limit) {
                 if (!loops_ || !seek(loop_to_)) break;
+                seam_.jumped();
                 continue;
             }
             const std::size_t want = static_cast<std::size_t>(
                 std::min<std::uint64_t>(frames - done, limit - position_));
             const std::size_t got = read_file(out + done * channels_, want);
             if (got == 0) break;
+            seam_.apply(out + done * channels_, got);
             position_ += got;
             done += got;
         }
@@ -225,6 +239,7 @@ private:
     std::uint64_t position_ = 0;
     std::uint64_t loop_from_ = 0;
     std::uint64_t loop_to_ = 0;
+    LoopSeam seam_;
     bool loops_ = false;
 };
 

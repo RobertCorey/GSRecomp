@@ -1,7 +1,8 @@
 // F1 > Audio's music, effects and speech volumes (local_music_m4a.h) on the
 // shared track layout, in the codegen tests' flat memory, and when a
-// recording pauses with the game's song.
+// recording pauses with the game's song. Also the jump of a looping recording.
 #include "local_music_m4a.h"
+#include "loop_seam.h"
 #include "stubs.h"
 
 #include <cstdio>
@@ -122,6 +123,31 @@ int main() {
     expect(song(kPlaying) && song(kEnded), "the next song did not ring out");
     music.header_write(player.header_store, player.info, songs[0].header, 4u);
     expect(!song(kEnded), "a new song rang out before it played");
+
+    // A loop from 8000 back to 0: the wave stands at 8000 before the jump and at 0 after it.
+    using gbarecomp::LoopSeam;
+    expect(LoopSeam::frames(48000, 9000, 1000, 100000) == 480 &&
+           LoopSeam::frames(48000, 9000, 8900, 100000) == 100 &&
+           LoopSeam::frames(48000, 9000, 1000, 9007) == 7 &&
+           LoopSeam::frames(48000, 9000, 1000, 9000) == 0, "the blend is longer than the loop or the file");
+    LoopSeam seam;
+    std::vector<std::int16_t> first(2 * 500, 100), pass(2 * 500, 0);
+    seam.set(std::vector<std::int16_t>(2 * 480, 8000), 2);
+    seam.apply(first.data(), 500);
+    expect(first == std::vector<std::int16_t>(2 * 500, 100), "the first pass was changed");
+    seam.jumped();
+    for (std::size_t at = 0; at < 500; at += 50) seam.apply(pass.data() + 2 * at, 50);
+    int before = 8000;
+    for (std::size_t i = 0; i < 500; ++i) {
+        expect(pass[2 * i] == pass[2 * i + 1] && before - pass[2 * i] >= 0 && before - pass[2 * i] <= 18,
+               "the jump of a recording ticks");
+        before = pass[2 * i];
+    }
+    expect(pass[2 * 479] > 0 && pass[2 * 480] == 0, "the blend has the wrong length");
+    seam.clear();
+    seam.jumped();
+    seam.apply(first.data(), 500);
+    expect(first[0] == 100, "a recording without a rest after its loop was changed");
 
     std::puts("m4a volume tests passed");
     return 0;

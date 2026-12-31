@@ -254,7 +254,9 @@ still apply to the recording, and sound effects are untouched. The first
 quarter second of every recording is ready in memory from startup, and the
 rest streams from disk (FLAC decoding by
 [dr_flac](https://github.com/mackron/dr_libs)). The loop jump happens before
-the audio is converted to the output rate, so it is seamless.
+the audio is converted to the output rate. What the recording holds after the
+jump fades out over the first hundredth of a second after it, so that the
+jump doesn't tick.
 
 **Code:** `engine/src/runtime/host_local_music.cpp` (files, loops,
 streaming), `engine/src/runtime/local_music_m4a.h` (taking over a song from
