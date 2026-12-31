@@ -243,7 +243,11 @@ void server_loop(unsigned short port) {
     sock_t ls = socket(AF_INET, SOCK_STREAM, 0);
     if (ls == (sock_t)-1) return;
     int yes = 1;
+#ifdef _WIN32
+    setsockopt(ls, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&yes, sizeof yes);  // else two may share the port
+#else
     setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, (const char*)&yes, sizeof yes);
+#endif
     sockaddr_in a; std::memset(&a, 0, sizeof a);
     a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = htons(port);
     if (bind(ls, (sockaddr*)&a, sizeof a) != 0) return;

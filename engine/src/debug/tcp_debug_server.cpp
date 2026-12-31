@@ -1197,7 +1197,13 @@ bool TcpDebugServer::run(int port, const Context& ctx) {
         return false;
     }
     int yes = 1;
-    ::setsockopt(srv, SOL_SOCKET, SO_REUSEADDR,
+#ifdef _WIN32
+    // There SO_REUSEADDR lets two programs listen on one port, and either gets the other's commands.
+    constexpr int kPortOption = SO_EXCLUSIVEADDRUSE;
+#else
+    constexpr int kPortOption = SO_REUSEADDR;
+#endif
+    ::setsockopt(srv, SOL_SOCKET, kPortOption,
                  reinterpret_cast<const char*>(&yes), sizeof(yes));
 
     sockaddr_in a{};
