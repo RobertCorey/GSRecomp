@@ -632,9 +632,10 @@ std::uint16_t keys(std::uint16_t value) {
 }
 
 // --- after Begin -----------------------------------------------------------------
-std::uint32_t call(std::uint32_t fn, std::uint32_t a0, std::uint32_t a1 = 0) {
+std::uint32_t call(std::uint32_t fn, std::uint32_t a0, std::uint32_t a1 = 0, std::uint32_t a2 = 0,
+                   std::uint32_t a3 = 0) {
     std::uint32_t result = 0;
-    gbarecomp::guest_call(fn | 1u, a0, a1, 0, 0, &result);
+    gbarecomp::guest_call(fn | 1u, a0, a1, a2, a3, &result);
     return result;
 }
 
@@ -1025,6 +1026,47 @@ void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h) {
 const std::uint32_t kGrantHandover = TLA_ROM(0x080B0B78u);
 const std::uint32_t kGrantHandoverReturn = TLA_ROM(0x080B0B54u);
 
+// Echo explains the Djinn in a fight that ends only after Felix, who has him, has let him loose, set him and called him: until then the
+// Wild Wolf dodges every blow. In a challenge without Felix that fight never ended. While story flag 0x16E is set (the same one as The
+// Broken Seal's lesson: set before that fight, clear after it) Felix is spared. Afterwards he goes down again and, at the next fight,
+// his Djinn go to the first pick, once, as in The Broken Seal: the player may give him some later, and they stay with him.
+constexpr std::uint32_t kLessonFlag = 0x16Eu;
+bool g_lesson_ended = false;
+
+void spare_for_lesson() {
+    gba::GbaBus* b = bus();
+    if (!b) return;
+    if (!ch::excluded(kFelix) || !story_flag(*b, kLessonFlag) || !ch::joined(*b, kFelix)) {
+        if (ch::spared == static_cast<int>(kFelix)) g_lesson_ended = true;
+        ch::spared = -1;
+        return;
+    }
+    if (ch::spared == static_cast<int>(kFelix)) return;
+    ch::spared = static_cast<int>(kFelix);
+    const std::uint32_t r = ch::record(kFelix);
+    b->write16(r + kHp, b->read16(r + kMaxHp));
+    b->write16(r + kHpShare, 0x4000u);
+}
+
+void lesson_djinn_to_leader() {
+    if (!g_lesson_ended) return;
+    g_lesson_ended = false;
+    gba::GbaBus* b = bus();
+    const ch::Config c = ch::current();
+    if (!b || c.size == 0 || !ch::excluded(kFelix)) return;
+    bool moved = false;
+    for (std::uint32_t element = 0; element < 4u; ++element)
+        for (std::uint32_t index = 0; index < 20u; ++index)
+            if (b->read32(ch::record(kFelix) + 0xF8u + element * 4u) >> index & 1u) {
+                // The Djinn menu's own move (from, element, index, to).
+                call(TLA_ROM(0x080B0E40u), kFelix, element, index, c.picks[0]);
+                moved = true;
+            }
+    if (!moved) return;
+    call(TLA_ROM(0x080AD3F8u), kFelix);
+    call(TLA_ROM(0x080AD3F8u), c.picks[0]);
+}
+
 }  // namespace
 
 void tla_install_new_game(gbarecomp::RunOptions& options) {
@@ -1077,6 +1119,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());
         gsr::name_scroll::frame(scroll_game());
+        spare_for_lesson();
         ch::frame();
         gsr::treasure::tla::frame(rp::current(rp_game()), rw_game());
         gsr::run_sheet::frame();
@@ -1112,7 +1155,9 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         return true;
     } else if (pc == TLA_ROM(0x0811A188u)) {
         // Battle lists the living (HP > 0) for commands and turns.
+        spare_for_lesson();
         ch::keep_down();
+        lesson_djinn_to_leader();
     } else if (pc == TLA_ROM(0x080B075Cu)) {
         // Battle: (?, character, ?, effect kind); 0 = no effect on them.
         if (ch::revive_kind(g_cpu.R[3]) && ch::excluded(g_cpu.R[1])) {
@@ -1185,6 +1230,7 @@ void tla_new_game_reset() {
     g_skip_opening_pending = false;
     g_imported_run_set = false;
     g_names = Names::Unasked;
+    g_lesson_ended = false;
     rw::reset();
     gsr::name_scroll::reset();
 }

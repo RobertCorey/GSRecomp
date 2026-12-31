@@ -264,6 +264,53 @@ def challenge_defeat(view, mark, G):
     return wrong
 
 
+def challenge_lesson(view, mark, G):
+    """The Lost Age, outside the first town: Echo joins and explains the Djinn in a fight in which nobody hits before Felix, who has him, has let
+    him loose and called him. Felix does that also when he was left out of the challenge, alone or beside four others, and goes down again;
+    in the next fight Echo goes to the first who was chosen."""
+    echo, wrong = 7, []
+    held = lambda g, i: g.unit(i)["held"][0] >> echo & 1
+    for rows in (1,), (1, 3, 4, 7):
+        with G(view) as g:
+            begin(g, heroes=rows)
+            pick, there = WHO[G.which][rows[0]], everybody(g)
+            # Skipping the opening skips this too, and gives them Echo. So they give him back, and come out of the town once more.
+            g.poke([(g.FLAGS + (0x30 + echo >> 3), (0xFF & ~(1 << (0x30 + echo & 7)), 0))]
+                   + [(g.UNITS + 332 * i + o, bytes(n)) for i in there for o, n in ((0xF8, 4), (0x108, 4), (0x118, 1), (0x11C, 1))]
+                   + [(g.UNITS + 332 * pick + o, struct.pack("<H", 900)) for o in (0x10, 0x34, 0x38)])
+            g.warp(10, 1)
+            g.run(200)
+            g.warp(2, 2)
+            for _ in range(200):
+                if g.battle():
+                    break
+                g.tap("A", 40)
+            else:
+                g.shot("challenge-lesson")
+                return ["Echo does not come"]
+            g.run(200)
+            if not g.unit(4)["hp"]:
+                wrong.append(f"{rows}: Felix does not stand in the lesson")
+            mark("lesson", g)
+            if g.fight(40000) is None:
+                g.shot("challenge-lesson")
+                return wrong + [f"{rows}: the lesson does not end; Felix has {g.unit(4)['hp']} HP, Echo {held(g, 4)}"]
+            for _ in range(200):                            # what Echo has to say after it; No begins it anew
+                if g.mode() == "free":
+                    break
+                g.tap("A", 40)
+            g.run(120)
+            up = [i for i in everybody(g) if g.unit(i)["hp"]]
+            if 4 in up or pick not in up:
+                wrong.append(f"{rows}: after the lesson heroes {up} stand")
+            meet(g)
+            g.fight()
+            if not held(g, pick) or held(g, 4):
+                wrong.append(f"{rows}: after the next fight Echo is with {[i for i in everybody(g) if held(g, i)]}, not {[pick]}")
+            wrong += g.complaints()
+    return wrong
+
+
 def challenge_revive(view, mark, G):
     """Water of Life and the Sanctum bring back a chosen hero, not one who was left out, and take nothing for trying: no item, no coins."""
     wrong = []
@@ -2193,7 +2240,7 @@ def cases(which):
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded, custom_battle_giant, modes_and_seamless)
-             + ((challenge_finals,) if which == "tbs" else (custom_battle_alone, custom_battle_story_boss))] + \
+             + ((challenge_finals,) if which == "tbs" else (challenge_lesson, custom_battle_alone, custom_battle_story_boss))] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
           lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, through_people_not_doors, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar, tracker_lists, tracker_windows,
                                                                   auto_psynergy, select_only, psynergy_ring, infinite, save_editor, seed_sheet,

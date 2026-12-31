@@ -199,8 +199,8 @@ inline void wake_picks(std::uint32_t max_hp_offset, std::uint32_t max_pp_offset,
     }
 }
 
-// A left-out hero the story needs alive for now (TBS: Isaac in the Djinn
-// lesson); -1 none. Set by the game each frame before frame().
+// A left-out hero the story needs alive for now (the Djinn lesson: Isaac in
+// TBS, Felix in TLA); -1 none. Set by the game each frame before frame().
 inline int spared = -1;
 
 // A revival the game gives a left-out hero while every pick is down, out of
@@ -294,7 +294,10 @@ inline void join_picks(gba::GbaBus& b, const Config& c) {
     if (b.read8(game->order) != c.picks[0]) place(c.picks[0], 0);
     if (!game->picks_lead) return;
     for (int i = 1; i < c.size && i < count; ++i)
-        if (b.read8(game->order + i) != c.picks[i]) place(c.picks[i], i);
+        if (b.read8(game->order + i) != c.picks[i] && !(spared >= 0 && i >= 3)) place(c.picks[i], i);
+    // A spared hero (below) has to fight, also beside four picks: he is the fourth as long as he is spared.
+    if (spared >= 0 && c.size >= 4 && count > 4 && b.read8(game->order + 3) != spared)
+        place(static_cast<std::uint8_t>(spared), 3);
 }
 
 // Once a game frame. Every left-out member who is in the party stays down,
