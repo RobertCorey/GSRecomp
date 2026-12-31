@@ -30,20 +30,26 @@ still may never damage a save or change a game that does not use it.
 
 ## A check that cannot run on a system
 
-A label does not have to wait for a check that **cannot** run on a system at all, when it has passed on every system where it can and the
-list below names the gap. A check that could run there and was not run is missing, and the label waits. A check that failed there is
-no gap. The scoreboard makes no difference: such a box stays untested, so that everybody sees what nobody has tried.
+A label waits for every check that could be run on a system and was not, and for every check that failed. It does not wait for one that
+**cannot** run there, when the check has passed on at least one system, on every system where it can run, and the list below names the
+gap. "It takes long" or "I have no recording" is no such reason. The scoreboard makes no difference: these boxes stay untested, so that
+everybody sees what nobody has tried.
 
-| Checks | Run on | Why not elsewhere | Features with this gap |
+| Check | Runs on | Why not elsewhere | Features with this gap |
 |---|---|---|---|
-| `window` | Mac | they press keys and read windows through macOS | Saves (`slow disk`), Window and controls, Starting and quitting, Cheats and save editor, Music mods |
-| `game: option tracker windows` | Mac, Linux | Windows: the tests have no OpenGL there, so no window opens. Android has no such windows, but a page of the phone | Trackers and HP bars |
-| `game: folder as rom *` | Mac, Linux, Android | Windows: there the game looks for another ROM by itself, so nothing is refused | Starting and quitting |
-| `engine: previous_version_import` | Mac, Linux, Windows | Android keeps no older release's folder, and does not offer it | Import from an older version |
-| `full` | one system is enough | its recordings hold the game's memory and are hours of play | Main story, Saves, Savestates, Trackers and HP bars |
+| `window: *` | Mac | they press keys and read windows through macOS | Saves (`slow disk`), Window and controls, Starting and quitting, Cheats and save editor, Music mods |
+| `engine: choose_rom` | Mac | it answers the Mac's own file window | Starting and quitting |
+| `engine: the launcher builds` | Mac, Linux, Windows | Android has an app instead, which `android app` tests | Starting and quitting |
+| `game: folder as rom *` | Mac, Linux, Android | in Windows the game looks for another ROM by itself, so nothing is refused; `damaged rom` leaves out the empty file there for the same reason | Starting and quitting |
+| `engine: previous_version_import` | Mac, Linux, Windows | Android has no folder of an older release, and does not offer it | Import from an older version |
+| `game: option tracker windows` | Mac, Linux | in Windows the tests play without a display, and SDL then has no OpenGL; on a PC with a display nobody has tried. On Android they are a page of the phone, not windows | Trackers and HP bars |
+| `fuzz: random play, memory checked` | Mac, Linux | the build that checks memory is not made for Android, and the compiler used for Windows cannot make it | No crash or freeze |
 
-Nothing can fill these on any system today, so they show nothing either way: `tla full: playon` (no recordings of The Lost Age) and
-`tbs game: seamless ending` (skipped without a recorded ending).
+One exception is not about what can run: **`full` counts from one system**. It is hours of recorded play that checks the story, not the
+system, and `same: game` compares the systems. Main story, Saves, Savestates, Trackers and HP bars rest on it.
+
+Missing, and not excused by the list, though the features are stable: `tla full: playon` (nobody has recorded The Lost Age) and
+`tbs game: seamless ending` (it needs a recorded ending, `GSR_TEST_ENDING`).
 
 ## Changing a rule or a check
 

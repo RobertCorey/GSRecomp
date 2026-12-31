@@ -134,6 +134,8 @@ if not MAC:                                                 # GCC's checks of gl
 
 def safe(which, rom):
     """The game's program with AddressSanitizer and UBSan, in a build folder of its own beside the ordinary one."""
+    if ON:                                                  # it would build and play this computer's, and report the phone
+        raise Unable("the build that checks memory is not made for Android: leave out --safe")
     game(which, rom)
     name, source, out = ("GSR", GAME, OUT) if which == "tbs" else ("TLA", LOST_AGE, os.path.join(LOST_AGE, "build", "tests"))
     folder, plain = os.path.join(out, "safe"), os.path.join(out, "game")

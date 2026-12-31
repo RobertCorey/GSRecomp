@@ -250,8 +250,13 @@ void server_loop(unsigned short port) {
 #endif
     sockaddr_in a; std::memset(&a, 0, sizeof a);
     a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = htons(port);
-    if (bind(ls, (sockaddr*)&a, sizeof a) != 0) return;
+    if (bind(ls, (sockaddr*)&a, sizeof a) != 0) {
+        std::fprintf(stderr, "cosim: port %u is taken\n", (unsigned)port);
+        return;
+    }
     listen(ls, 4);
+    std::fprintf(stdout, "cosim: first-divergence oracle listening on 127.0.0.1:%u "
+                         "(stride %llu)\n", (unsigned)port, (unsigned long long)g_stride);
     for (;;) {
         sock_t c = accept(ls, nullptr, nullptr);
         if (c == (sock_t)-1) { COSIM_SLEEP(5); continue; }
@@ -320,8 +325,6 @@ void cosim_init(void) {
 #else
     pthread_t t; pthread_create(&t, nullptr, server_thread, (void*)(uintptr_t)port);
 #endif
-    std::fprintf(stdout, "cosim: first-divergence oracle listening on 127.0.0.1:%u "
-                         "(stride %llu)\n", port, (unsigned long long)g_stride);
 }
 
 #endif  // GBA_COSIM
