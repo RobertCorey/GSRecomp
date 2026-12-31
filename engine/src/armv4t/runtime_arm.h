@@ -1056,7 +1056,8 @@ int  runtime_get_infinite_hp(void);
 int  runtime_get_infinite_pp(void);
 void runtime_apply_infinite_hp_pp(void);
 // The party records the cheats fill: max HP, max PP, HP, PP as halfwords at
-// base + slot * stride + 0, 2, 4, 6. Set once at startup, before the run.
+// base + slot * stride + 0, 2, 4, 6, and the shares of HP and PP (0x4000 is
+// full) at -0x20 and -0x1E. Set once at startup, before the run.
 void runtime_set_party_layout(uint32_t base, uint32_t stride, unsigned slots);
 
 // Generic live enable bit for an optional game-owned memory-write transform.

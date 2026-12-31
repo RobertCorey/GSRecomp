@@ -30,6 +30,8 @@ bool local_music_ready();
 // only when its opening and stream worker are ready; local_music_ready()
 // reports the current player.
 bool local_music_select(unsigned track);
+// True when loops.txt plays the selected recording a single time.
+bool local_music_plays_once();
 // True when GBARECOMP_MUSIC_DIR held at least one playable recording.
 bool local_music_available();
 // GBARECOMP_MUSIC_DIR may list several folders, first choice first,

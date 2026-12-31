@@ -783,6 +783,15 @@ bool LocalMusicPlayer::select(unsigned track) {
     return ready;
 }
 
+bool LocalMusicPlayer::plays_once() {
+    if (!audio_mtx_) return false;
+    SDL_LockMutex(audio_mtx_);
+    const auto found = music_bank_.tracks.find(music_bank_.current_track);
+    const bool once = found != music_bank_.tracks.end() && found->second.loop.once;
+    SDL_UnlockMutex(audio_mtx_);
+    return once;
+}
+
 void LocalMusicPlayer::playback(bool active, bool paused, float gain, bool restart) {
     if (!audio_mtx_) return;
     if (!std::isfinite(gain) || gain < 0.0f) gain = 0.0f;

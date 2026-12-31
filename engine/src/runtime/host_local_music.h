@@ -49,6 +49,8 @@ public:
     // Any recording found at startup (fixed after preload_directory).
     bool available() const { return !music_bank_.tracks.empty(); }
     bool select(unsigned track);
+    // The selected recording is one that loops.txt plays a single time.
+    bool plays_once();
     void playback(bool active, bool paused, float gain, bool restart);
     void set_host_gain(float gain);
     void set_turbo_muted(bool on);

@@ -669,11 +669,14 @@ bool run_infinite_cheat_cases() {
         codegen_test::bus_write_u32_direct(
             p + 4u, static_cast<uint32_t>(cur_hp) |
                (static_cast<uint32_t>(cur_pp) << 16));
+        codegen_test::bus_write_u32_direct(p - 0x20u, 0x08000CCDu);  // the shares of HP and PP
     }
 
     runtime_apply_infinite_hp_pp();
     if (bus_read_u16_slow(kBase + 4u) != 20u ||
-        bus_read_u16_slow(kBase + 6u) != 5u) {
+        bus_read_u16_slow(kBase + 6u) != 5u ||
+        bus_read_u16_slow(kBase - 0x20u) != 0x0CCDu ||
+        bus_read_u16_slow(kBase - 0x1Eu) != 0x0800u) {
         std::printf("FAIL infinite_cheats: default-off changed party\n");
         return false;
     }
@@ -681,7 +684,9 @@ bool run_infinite_cheat_cases() {
     runtime_set_infinite_hp(1);
     runtime_apply_infinite_hp_pp();
     if (bus_read_u16_slow(kBase + 4u) != 100u ||
-        bus_read_u16_slow(kBase + 6u) != 5u) {
+        bus_read_u16_slow(kBase + 6u) != 5u ||
+        bus_read_u16_slow(kBase - 0x20u) != 0x4000u ||
+        bus_read_u16_slow(kBase - 0x1Eu) != 0x0800u) {
         std::printf("FAIL infinite_cheats: HP/PP isolation\n");
         return false;
     }
@@ -693,6 +698,9 @@ bool run_infinite_cheat_cases() {
     codegen_test::bus_write_u32_direct(empty + 4u, 0x00090008u);
     runtime_apply_infinite_hp_pp();
     if (bus_read_u16_slow(kBase + 6u) != 40u ||
+        bus_read_u16_slow(kBase - 0x1Eu) != 0x4000u ||
+        bus_read_u16_slow(empty - 0x20u) != 0x4000u ||
+        bus_read_u16_slow(empty - 0x1Eu) != 0x0800u ||
         bus_read_u16_slow(empty + 4u) != 8u ||
         bus_read_u16_slow(empty + 6u) != 9u) {
         std::printf("FAIL infinite_cheats: PP/empty-slot handling\n");
