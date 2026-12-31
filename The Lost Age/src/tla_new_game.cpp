@@ -1068,6 +1068,29 @@ void lesson_djinn_to_leader() {
     call(TLA_ROM(0x080AD3F8u), c.picks[0]);
 }
 
+// The Mars Star in Mars Lighthouse goes to Felix by name (the room's code calls 0x080AED6C(4, 0xDE)) and is gone for good when his bag is
+// full, unless the empty bag it goes into was his. The original does that too, but there Felix comes first and gets that empty bag; left
+// out of the challenge he is behind the picks, so it is mostly theirs, and his own bag fills up with what they have no room for.
+// So what a room gives to a left-out hero with a full bag goes to the first in the party who has room.
+std::uint32_t hero_with_room(std::uint32_t id, std::uint32_t item) {
+    gba::GbaBus* b = bus();
+    if (!b || !ch::excluded(id)) return id;
+    const auto room = [&](std::uint32_t hero) {
+        for (std::uint32_t slot = 0; slot < 15u; ++slot) {
+            const std::uint32_t held = b->read16(ch::record(hero) + 0xD8u + slot * 2u);
+            if (held == 0 || (hero == id && ((held ^ item) & 0x1FFu) == 0)) return true;
+        }
+        return false;
+    };
+    if (room(id)) return id;
+    const std::uint32_t count = std::min(ch::joined_count(*b), 8);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::uint32_t hero = b->read8(0x02000458u + i);
+        if (hero < 8u && room(hero)) return hero;
+    }
+    return id;
+}
+
 }  // namespace
 
 void tla_install_new_game(gbarecomp::RunOptions& options) {
@@ -1115,6 +1138,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         std::uint32_t r0 = g_cpu.R[0];
         if (gsr::treasure::tla::on_entry(pc, lr, g_cpu.R[9], &r0)) g_cpu.R[0] = r0;
     }
+    if (pc == TLA_ROM(0x080AED6Cu) && lr >> 24 == 0x02u) g_cpu.R[0] = hero_with_room(g_cpu.R[0], g_cpu.R[1]);
     if (gsr::radial_psynergy::at_field_poll(pc)) repair_set_djinn_counts();
     if (pc == TLA_ROM(0x08013560u)) {
         hold_frame_entry();

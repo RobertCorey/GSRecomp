@@ -319,6 +319,39 @@ def challenge_lesson(view, mark, G):
     return wrong
 
 
+def challenge_full_bag(view, mark, G):
+    """The Lost Age, Mars Lighthouse after the dragons: the Mars Star goes to Felix by name. Left out of the challenge and with a full bag, he
+    has no room for it, and the story cannot go on without it: the first who has room gets it."""
+    star, empty_bag, items = 0xDE, 0xE0, 0xD8
+    with G(view) as g:
+        begin(g, heroes=(1,))
+        pick, there = WHO[G.which][1], everybody(g)
+        bag = lambda i: [n & 0x1FF for n in struct.unpack("<15H", g.read(g.UNITS + 332 * i + items, 30))]
+        flags = {}
+        for f in (0x6C2, 0x6C3, 0xA3B, 0xA4A, 0xA4B):       # the dragons are beaten, and two lie there with the star
+            flags[f >> 3] = flags.get(f >> 3, 0) | 1 << (f & 7)
+        g.poke([(g.FLAGS + at, bytes([g.read(g.FLAGS + at, 1)[0] | bits])) for at, bits in flags.items()]
+               + [(g.UNITS + 332 * 4 + items, struct.pack("<15H", *range(1, 16))),
+                  (g.UNITS + 332 * pick + items + 28, struct.pack("<H", empty_bag))])
+        g.warp(286, 20)
+        g.run(300)
+        if 4 not in there or empty_bag not in bag(pick):
+            return [f"not set up: {there}, {bag(pick)}"]
+        g.run(16, "R")
+        g.run(20, "U")
+        for _ in range(60):
+            g.tap("A", 40)
+            if empty_bag not in bag(pick):
+                break
+        g.run(120)
+        mark("the star", g)
+        who = [i for i in there if star in bag(i)]
+        g.shot("challenge-full-bag")
+        if empty_bag in bag(pick):
+            return ["nobody hands the star over"]
+        return ([] if who == [pick] else [f"the star is with {who}, not {[pick]}"]) + g.complaints()
+
+
 def challenge_revive(view, mark, G):
     """Water of Life and the Sanctum bring back a chosen hero, not one who was left out, and take nothing for trying: no item, no coins."""
     wrong = []
@@ -2259,7 +2292,7 @@ def cases(which):
     G = {"tbs": Game, "tla": LostAge}[which]
     return [(("lost age " if which == "tla" else "") + "beta " + f.__name__.replace("_", " "),
              lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (hard, hard_switched, randomizer, challenge, challenge_defeat, challenge_revive, custom_battle, custom_battle_crowded, custom_battle_giant, modes_and_seamless)
-             + ((challenge_finals,) if which == "tbs" else (challenge_lesson, custom_battle_alone, custom_battle_story_boss))] + \
+             + ((challenge_finals,) if which == "tbs" else (challenge_lesson, challenge_full_bag, custom_battle_alone, custom_battle_story_boss))] + \
         [(("lost age " if which == "tla" else "") + "option " + f.__name__.replace("_", " "),
           lambda view, mark, f=f: f(view, mark, G), "240x160") for f in (battle_speed, rewards, walking_speed, walk_through_walls, through_people_not_doors, music_choice, second_screen, second_screen_menu, better_psynergy, retreat_travel, autosave, enemy_hp_bar, tracker_lists, tracker_windows,
                                                                   auto_psynergy, select_only, psynergy_ring, infinite, save_editor, seed_sheet,
