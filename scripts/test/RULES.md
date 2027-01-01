@@ -70,8 +70,8 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
   a hero of The Lost Age whose numbers of set Djinn disagree with the Djinn that are set. Numbers that agree are never touched,
   and it happens only while the player walks about: not in a fight, a menu, a save or between two rooms.
   One fault of the original is put right on purpose: in Mars Lighthouse the Mars Star was lost, and with it the rest of the story, when
-  Felix had 15 things and another hero the empty Mythril Bag. The star goes to the first hero with room then, and only then; Felix
-  still gets it whenever the original gives it to him.
+  Felix had 15 things and the empty Mythril Bag, which is taken back first, was not one of them. The star goes to the first hero in the
+  party with room then, and only then; Felix still gets it whenever the original gives it to him.
 - Shown by: `tbs game: travel`, `tbs game: opening`, `tla game: places`, `game: fight`, `original: rooms * x190`, `original: people * x190`,
   `original: events * x190`, `original: menus * x190`, `original: battles * x370`, `tla original: ship * x64`,
   `tla original: recorded * x45`, `tbs full: playon: * x600`, `tbs full: bosses: * x70`, `tbs full: summons: * x48`,
