@@ -48,8 +48,8 @@ everybody sees what nobody has tried.
 One exception is not about what can run: **`full` counts from one system**. It is hours of recorded play that checks the story, not the
 system, and `same: game` compares the systems. Main story, Saves, Savestates, Trackers and HP bars rest on it.
 
-Missing, and not excused by the list, though the features are stable: `tla full: playon` (nobody has recorded The Lost Age) and
-`tbs game: seamless ending` (it needs a recorded ending, `GSR_TEST_ENDING`).
+Missing, and not excused by the list, though the feature is stable: `tla full: playon` (nobody has recorded The Lost Age).
+`tbs game: seamless ending` needs a recorded ending (`GSR_TEST_ENDING`). It is skipped without one, and a skip is no pass.
 
 ## Changing a rule or a check
 
