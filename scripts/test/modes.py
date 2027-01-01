@@ -320,7 +320,7 @@ def challenge_lesson(view, mark, G):
             g.run(200)
             if not g.unit(4)["hp"]:
                 wrong.append(f"{rows}: Felix does not stand in the lesson")
-            mark("lesson", g)
+            mark(f"lesson of {len(rows)}", g)
             if g.fight(40000) is None:
                 g.shot("challenge-lesson")
                 return wrong + [f"{rows}: the lesson does not end; Felix has {g.unit(4)['hp']} HP, Echo {held(g, 4)}"]

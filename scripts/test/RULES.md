@@ -171,15 +171,15 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Shown by: `game: option walking speed`, `game: option encounter rate`, `game: option encounters`, `game: option same fights`
 
 ### Better Psynergy
-- Label: beta
+- Label: stable
 - Rule: A shortcut does what choosing the Psynergy in the menu does, at the same cost.
-- Shown by: `nothing yet`, `game: option better psynergy`, `game: option auto psynergy`, `game: option select only`, `game: option psynergy ring`, `game: option retreat travel`,
+- Shown by: `game: option better psynergy`, `game: option auto psynergy`, `game: option select only`, `game: option psynergy ring`, `game: option retreat travel`,
   `game: reveal circle * x2`
 
 ### Trackers and HP bars
-- Label: beta
+- Label: stable
 - Rule: They only show: what they say agrees with the game's memory, and nothing in it changes.
-- Shown by: `nothing yet`, `game: option tracker lists`, `game: option tracker windows`, `engine: tracker_place`, `game: beta randomizer treasure * x4`, `game: beta randomizer gifts`,
+- Shown by: `game: option tracker lists`, `game: option tracker windows`, `engine: tracker_place`, `game: beta randomizer treasure * x4`, `game: beta randomizer gifts`,
   `game: beta randomizer djinn * x3`, `tbs full: saves: * x600`, `game: option enemy hp bar`
 
 ### Cheats and save editor
@@ -204,19 +204,19 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Shown by: `game: beta hard`, `game: beta hard switched`
 
 ### Randomizer
-- Label: beta
+- Label: stable
 - Rule: The same seed and choices give the same run, on every system. The run survives saving. Nothing the story needs disappears.
   Every seed can be finished: what the story asks for stays where it is, and somebody knows each Psynergy that puzzles need.
   Every treasure, shop and gift holds what the run says, and every place of a Djinni gives one Djinni, all different,
   as strong in a fight as the place's own; a Mimic
   stays a Mimic, and what the draw put on one of the eight in The Lost Age is found nowhere (nothing the story needs).
   Loading a file without a run brings the usual game back.
-- Shown by: `nothing yet`, `game: beta randomizer`, `game: beta randomizer *`, `game: option seed sheet`, `engine: mode_rules`, `engine: random_treasure_equipment`
+- Shown by: `game: beta randomizer`, `game: beta randomizer *`, `game: option seed sheet`, `engine: mode_rules`, `engine: random_treasure_equipment`
 
 ### Challenge Mode
-- Label: beta
+- Label: stable
 - Rule: Only the chosen heroes fight. The choice survives saving.
-- Shown by: `nothing yet`, `game: beta challenge`, `game: beta challenge defeat`, `game: beta challenge revive`, `tbs game: beta challenge finals`, `tbs game: beta challenge lesson loaded`, `tla game: beta challenge lesson`, `tla game: beta challenge full bag`, `game: challenge pick again *`
+- Shown by: `game: beta challenge`, `game: beta challenge defeat`, `game: beta challenge revive`, `tbs game: beta challenge finals`, `tbs game: beta challenge lesson loaded`, `tla game: beta challenge lesson`, `tla game: beta challenge full bag`, `game: challenge pick again *`
 
 ### Music mods
 - Label: beta
