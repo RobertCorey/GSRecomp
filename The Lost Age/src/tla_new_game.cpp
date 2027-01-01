@@ -1068,13 +1068,16 @@ void lesson_djinn_to_leader() {
     call(TLA_ROM(0x080AD3F8u), c.picks[0]);
 }
 
-// The Mars Star in Mars Lighthouse goes to Felix by name (the room's code calls 0x080AED6C(4, 0xDE)) and is gone for good when his bag is
-// full, unless the empty bag it goes into was his. The original does that too, but there Felix comes first and gets that empty bag; left
-// out of the challenge he is behind the picks, so it is mostly theirs, and his own bag fills up with what they have no room for.
-// So what a room gives to a left-out hero with a full bag goes to the first in the party who has room.
+// The Mars Star in Mars Lighthouse goes to Felix by name (the room's code calls 0x080AED6C(4, 0xDE)). First the room takes the empty bag from
+// whoever has it. With a full bag of his own Felix then has no room, and the star was gone for good: the original has this fault. It needs
+// another hero with the empty bag, which the original gives, at the beacon of Jupiter Lighthouse, to the first in the party who has room.
+// So a star for which Felix has no room goes to the first who has; whoever had the empty bag always has.
+// The same for anything else that a room gives by name to a hero left out of a challenge: his bag fills up with what the picks have no
+// room for, so there it happens easily.
+constexpr std::uint32_t kMarsStar = 0xDEu;  // the item: a Mythril Bag with the star in it
 std::uint32_t hero_with_room(std::uint32_t id, std::uint32_t item) {
     gba::GbaBus* b = bus();
-    if (!b || !ch::excluded(id)) return id;
+    if (!b || !((id == kFelix && item == kMarsStar) || ch::excluded(id))) return id;
     const auto room = [&](std::uint32_t hero) {
         for (std::uint32_t slot = 0; slot < 15u; ++slot) {
             const std::uint32_t held = b->read16(ch::record(hero) + 0xD8u + slot * 2u);

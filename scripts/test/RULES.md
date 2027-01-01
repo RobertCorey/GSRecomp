@@ -69,10 +69,13 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
   positions and random numbers are the same after every frame. One thing is put right that the original never gets wrong by itself:
   a hero of The Lost Age whose numbers of set Djinn disagree with the Djinn that are set. Numbers that agree are never touched,
   and it happens only while the player walks about: not in a fight, a menu, a save or between two rooms.
+  One fault of the original is put right on purpose: in Mars Lighthouse the Mars Star was lost, and with it the rest of the story, when
+  Felix had 15 things and another hero the empty Mythril Bag. The star goes to the first hero with room then, and only then; Felix
+  still gets it whenever the original gives it to him.
 - Shown by: `tbs game: travel`, `tbs game: opening`, `tla game: places`, `game: fight`, `original: rooms * x190`, `original: people * x190`,
   `original: events * x190`, `original: menus * x190`, `original: battles * x370`, `tla original: ship * x64`,
   `tla original: recorded * x45`, `tbs full: playon: * x600`, `tbs full: bosses: * x70`, `tbs full: summons: * x48`,
-  `tbs full: levels: * x12`, `tla full: playon: *`, `tla game: djinn counts *`
+  `tbs full: levels: * x12`, `tla full: playon: *`, `tla game: djinn counts *`, `tla game: mars star *`
 
 ### Same on every system
 - Label: stable
