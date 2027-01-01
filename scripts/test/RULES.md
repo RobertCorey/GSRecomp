@@ -219,10 +219,10 @@ front for one game only. All of them have to pass. `nothing yet` keeps the box u
 - Shown by: `game: beta challenge`, `game: beta challenge defeat`, `game: beta challenge revive`, `tbs game: beta challenge finals`, `tbs game: beta challenge lesson loaded`, `tla game: beta challenge lesson`, `tla game: beta challenge full bag`, `game: challenge pick again *`
 
 ### Music mods
-- Label: beta
+- Label: stable
 - Rule: A recording plays where its song would and loops where it loops; without one the original's music plays. A song picked for a
   place or a fight is heard there; with no picks, or while they are not switched on, nothing changes.
-- Shown by: `nothing yet`, `window: music mod`, `game: option music choice`
+- Shown by: `window: music mod`, `game: option music choice`
 
 ### Second screen
 - Label: beta
