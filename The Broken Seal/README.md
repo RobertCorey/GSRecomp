@@ -4,8 +4,8 @@ Part of the Golden Sun Recompiled collection; see the collection
 [README](../README.md) and [BUILDING.md](../BUILDING.md).
 
 GSRecomp (Golden Sun Recompiled) is a native PC port of **Golden Sun** for the
-Game Boy Advance, made by static recompilation, for Windows and Linux
-(including the Steam Deck). The game's ARM/Thumb code is translated ahead of
+Game Boy Advance, made by static recompilation, for Windows, Linux
+(including the Steam Deck), macOS and Android. The game's ARM/Thumb code is translated ahead of
 time into C++ by the collection's shared engine in `../engine/`, then compiled
 into a regular program that runs the game without an emulator's interpreter
 loop and without a GBA BIOS.
@@ -14,19 +14,14 @@ No game data is in this repository or in the releases. You supply your own
 legally obtained Golden Sun (USA/Europe) ROM; the game code is generated from
 it on your machine, and the launcher checks the ROM's SHA-1 first.
 
-> [!WARNING]
-> **Work in progress.** GSRecomp is in public testing (pre-release builds),
-> not a finished release. Bugs and visual/audio inaccuracies are still
-> present, and compatibility is not yet guaranteed.
-
 Playing, settings shared with The Lost Age, music mods and known issues are
 in the collection [README](../README.md); what each version changed is in the
-[release notes](https://github.com/Shmargus/GSRecomp/releases). The game is
+[release notes](https://github.com/RobertCorey/GSRecomp/releases). The game is
 playable from the start to the ending credits.
 
 ## Features
 
-- Native x86-64 build of the game's code, including code the game copies into
+- Native build of the game's code, including code the game copies into
   RAM and its overlays. Code that was not prepared ahead of time is compiled
   on the spot the first time it is reached, then remembered.
 - Runs without a GBA BIOS.

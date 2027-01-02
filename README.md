@@ -16,17 +16,44 @@ supported, along with the Brazilian Portuguese, Polish and Arabic fan translatio
 fan translations for both games and several romhacks (listed below). The
 launcher checks each ROM's SHA-1 unless you enable **Skip the ROM check**.
 
-> [!WARNING]
-> **Work in progress.** Both games are in public testing (pre-release
-> builds). Bugs and visual/audio inaccuracies are still present.
+> [!NOTE]
+> This is an unofficial fork of [Shmargus/GSRecomp](https://github.com/Shmargus/GSRecomp).
+> The original project, and nearly all of the work, is by Shmargus. This fork added the
+> Mac version, many fixes and a large set of tests. Please don't report problems with
+> this fork there.
+
+## Status
+
+Active development has wound down. [Version 1.2.0](https://github.com/RobertCorey/GSRecomp/releases/tag/v1.2.0)
+is the last planned version, and both games can be played with it from start to finish.
+The repository stays open: read it, use it, fork it. Issues are open too, but an answer
+or a fix may not come.
+
+- **Stable:** both games on Windows, Linux, macOS and Android, saves and savestates, wider
+  views, the Quality of Life options, Randomizer, Challenge Mode, Seamless mode, cheats,
+  trackers, music mods, and importing from an older version.
+- **Beta:** the second screen on Android, and other languages and romhacks. They work as
+  far as we know, but had no device or ROM to be tried with.
+- The Android app was tried in an emulator, not on a real phone.
+
+What each feature promises, and the tests that show it, is in
+[scripts/test/RULES.md](scripts/test/RULES.md).
 
 ## Playing
 
-1. Download the Windows or Linux zip from
-   [Releases](https://github.com/Shmargus/GSRecomp/releases) and unzip it.
-   On Android 9 or newer (phones, tablets and Android TV), install the `.apk`
-   from the same page instead; the Android app works like the PC launcher and
-   builds the game on the device. On a Mac, see [macOS](#macos) below.
+1. Download the file for your system from
+   [Releases](https://github.com/RobertCorey/GSRecomp/releases/latest):
+
+   | System | File |
+   |---|---|
+   | Windows 10 or 11, 64-bit | `windows-x64.zip` |
+   | Mac with Apple Silicon, macOS 13.3 or newer | `macos-arm64.zip`, see [macOS](#macos) |
+   | Linux, such as Ubuntu 24.04 or newer, and Steam Deck | `linux-x64.zip`, or `linux-arm64.zip` for ARM |
+   | Android 9 or newer, 64-bit ARM | `android-arm64.apk` |
+
+   Unzip the whole folder first. If Windows says it protected your PC, choose
+   **More info**, then **Run anyway**: the builds are not signed. The Android app
+   works like the PC launcher and builds the game on the device.
 2. Start `GoldenSunLauncher` (`GoldenSunLauncher.exe` on Windows), pick The
    Broken Seal or The Lost Age, and choose that game's ROM. It remembers each.
 3. On first start, and after an update, the launcher builds the game code from
@@ -42,11 +69,10 @@ launcher checks each ROM's SHA-1 unless you enable **Skip the ROM check**.
 
 ### macOS
 
-You need a Mac with Apple Silicon and at least the macOS version the package
-was made on. If the releases have no Mac
-download, make one from the source: [BUILDING.md](BUILDING.md#macos).
+You need a Mac with Apple Silicon and macOS 13.3 or newer. To make the app
+from the source instead, see [BUILDING.md](BUILDING.md#macos).
 
-- Unzip `Golden Sun Recompiled.app` and open it. The app has no Apple
+- Unzip `Golden Sun Recompiled.app`, move it to Applications and open it. The app has no Apple
   Developer ID, so macOS blocks the first start: go to System Settings,
   Privacy & Security, and choose **Open Anyway**.
 - The game code is built with Apple's Command Line Tools. If they are missing,
@@ -58,10 +84,12 @@ download, make one from the source: [BUILDING.md](BUILDING.md#macos).
 - Screen filters and F1 panels in their own windows are not available: they
   need OpenGL, and the Mac version draws with Metal.
 
+### Files and savestates
+
 If something goes wrong, press **F12** in the game right after it: the game
-keeps the last two seconds, and the launcher packs a bug report you can send
-with **Send report**. ROMs live in `ROMs/`, saves and savestates in `Saves/`.
-Control bindings live in `Controls/` and are shared; other F1 settings remain
+keeps the last two seconds, and the launcher packs them as a bug report.
+
+ROMs live in `ROMs/`, saves and savestates in `Saves/`. Control bindings live in `Controls/` and are shared; other F1 settings remain
 per game. On first launch, existing bindings from that game seed the shared
 settings.
 
@@ -82,7 +110,7 @@ build, save and savestates.
 Each game's README describes its features and game-specific build steps:
 [The Broken Seal](The%20Broken%20Seal/README.md) and
 [The Lost Age](The%20Lost%20Age/README.md). The
-[release notes](https://github.com/Shmargus/GSRecomp/releases) list what each
+[release notes](https://github.com/RobertCorey/GSRecomp/releases) list what each
 version changed; updating can make the launcher prepare your game code again.
 
 ## Features
@@ -118,6 +146,8 @@ version changed; updating can make the launcher prepare your game code again.
 
 ## Known issues
 
+Most of these come from the original project's list and were not all checked again.
+
 - Loading a savestate made at a different screen size (for example Extra
   Wide, loaded in Original) can still garble graphics, such as Felix turning
   into a mess of lines. Changing the screen size between Original, Wide or
@@ -129,12 +159,10 @@ version changed; updating can make the launcher prepare your game code again.
 - TLA: world-map quakes can still glitch at the edges; Jupiter Lighthouse's
   beacon stops short of the top of the wider view.
 - TLA: walking can occasionally stutter; we haven't reproduced it yet.
-- TBS: Kolima's pond scenery doesn't follow the water as it drains.
 - Challenge Mode: a save or savestate made after the Djinn lesson and before
   the next fight, once loaded, leaves the lesson's Djinni with the hero who
   was left out. The Djinn menu can give it to somebody else.
-- Performance is still being worked on for both games, including Turbo speed
-  in TLA.
+- Performance can still be uneven, above all Turbo speed in TLA.
 
 ## Layout
 
@@ -167,8 +195,21 @@ See [BUILDING.md](BUILDING.md). In short: the launcher builds a game from its
 cartridge or the gold cog, and **Build Studio.bat** (Linux: **Build Studio.sh**) handles developer builds,
 code regeneration and releases.
 
+## Testing
+
+```sh
+python3 scripts/test/run.py engine                                # needs no ROM
+python3 scripts/test/run.py game --rom <tbs.gba> --rom <tla.gba>  # plays both games
+```
+
+The first also runs on GitHub for every push. [scripts/test/README.md](scripts/test/README.md)
+explains the rest: playing beside the original ROM and comparing every frame, random play, and
+turning a bug into a test.
+
 ## Credits
 
+- **[Shmargus](https://github.com/Shmargus/GSRecomp)**, who made the original project and
+  nearly all of what is here.
 - **Vincent Dortel aka [Juste-D](https://www.youtube.com/@JusteDni)**, for his remastered Golden
   Sun and Golden Sun: The Lost Age soundtracks, his permission to share them
   as a music mod, and his help with the loop points.

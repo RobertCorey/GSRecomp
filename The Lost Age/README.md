@@ -1,6 +1,6 @@
 # TLARecomp
 
-Golden Sun: The Lost Age Recompiled: a native Windows and Linux port of
+Golden Sun: The Lost Age Recompiled: a native Windows, Linux, macOS and Android port of
 **Golden Sun: The Lost Age** for the Game Boy Advance, made by static
 recompilation. The game's ARM/Thumb code is translated ahead of time into C++
 through the collection's shared engine in `../engine/`, and compiled into a PC
@@ -22,9 +22,6 @@ The Chinese fan translations v1.0 and Perfect Edition (SHA-1
 launcher identifies the edition by SHA-1 and keeps each edition's saves.
 The in-game menus are in Chinese. The port skips the patches' bitmap splash
 and boots to the game's Nintendo screen and intro.
-
-> [!WARNING]
-> **Work in progress.** Not a finished release.
 
 ## Windows build
 
