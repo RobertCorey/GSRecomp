@@ -16,7 +16,7 @@ Which download
 --------------
 Windows    windows-x64.zip       64-bit Windows 10 or newer
 Mac        macos-arm64.zip       Apple Silicon (M1 or newer), macOS 13.3 or newer
-Linux      linux-x64.zip         Most PCs; glibc 2.38 or newer, such as Ubuntu 24.04
+Linux      linux-v*.zip          Most PCs; glibc 2.38 or newer, such as Ubuntu 24.04
 Linux      linux-arm64.zip       The same for 64-bit ARM computers
 Android    android-arm64.apk     64-bit ARM, Android 9 or newer, OpenGL ES 3.1
 

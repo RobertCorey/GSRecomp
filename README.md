@@ -46,10 +46,10 @@ What each feature promises, and the tests that show it, is in
 
    | System | File |
    |---|---|
-   | Windows 10 or 11, 64-bit | `windows-x64.zip` |
-   | Mac with Apple Silicon, macOS 13.3 or newer | `macos-arm64.zip`, see [macOS](#macos) |
-   | Linux, such as Ubuntu 24.04 or newer, and Steam Deck | `linux-x64.zip`, or `linux-arm64.zip` for ARM |
-   | Android 9 or newer, 64-bit ARM | `android-arm64.apk` |
+   | Windows 10 or 11, 64-bit | `windows-x64-….zip` |
+   | Mac with Apple Silicon, macOS 13.3 or newer | `macos-arm64-….zip`, see [macOS](#macos) |
+   | Linux, such as Ubuntu 24.04 or newer, and Steam Deck | `linux-v1.2.0-….zip`, or `linux-arm64-….zip` for ARM |
+   | Android 9 or newer, 64-bit ARM | `android-arm64-….apk` |
 
    Unzip the whole folder first. If Windows says it protected your PC, choose
    **More info**, then **Run anyway**: the builds are not signed. The Android app
